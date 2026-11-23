@@ -3109,7 +3109,59 @@ def check_mirror_node() -> str:
     return f"mesh, joints, weights within {gap:.1e}, posed source, plane off the parent, undo ok"
 
 
+def check_held_state() -> str:
+    from bmaya_cli.commands import STATEFUL
+
+    holding = {name for name, handler in COMMANDS.items() if getattr(handler, "holds_state", 0)}
+    assert holding == STATEFUL, holding ^ STATEFUL
+    made = arm_rig()
+    cmds.setKeyframe("lo_r", attribute="rotateY", time=1, value=0)
+    cmds.setKeyframe("lo_r", attribute="rotateY", time=24, value=40)
+    cmds.addAttr("skin_plain", longName="mode", attributeType="enum", enumName="low:high=5")
+    cmds.currentTime(1)
+    cmds.file(modified=False)
+    try:
+        call("diff_mesh", name="arm_r", mark=True)
+        bent = assert_read_only("diff_mesh", name="arm_r", state={"set": ["lo_r.rz=90"]})
+        assert bent["moved"] > 50 and bent["max_move"] > 2, bent
+        assert bent["state"] == {"set": {"lo_r.rz": [0, 90]}}, bent["state"]
+        assert cmds.getAttr("lo_r.rotateZ") == 0, "the pose was not put back"
+        assert call("diff_mesh", name="arm_r")["moved"] == 0, "the mesh stayed bent"
+        assert not cmds.file(query=True, modified=True), "the scene was marked modified"
+
+        later = call("get_object_info", name="lo_r", state={"at": "24"})
+        assert later["state"] == {"at": 24}, later
+        assert cmds.currentTime(query=True) == 1, "the time was not put back"
+
+        keyed = {"set": ["lo_r.ry=-30", "lo_r.r=0,0,10"]}
+        held = call("get_viewport_screenshot", frames="1,24", max_size=200, state=keyed)
+        assert held["state"]["set"]["lo_r.r"] == [[0, -30, 0], [0, 0, 10]], held["state"]
+        assert cmds.listConnections("lo_r.rotateY", source=True), "the key curve was left off"
+        cmds.currentTime(24)
+        assert abs(cmds.getAttr("lo_r.rotateY") - 40) < 1e-6, "keys do not drive the joint"
+        cmds.currentTime(1)
+
+        named = call("get_object_info", name="skin_plain", state={"set": ["skin_plain.mode=high"]})
+        assert named["state"]["set"]["skin_plain.mode"] == [0, 5], named
+        assert cmds.getAttr("skin_plain.mode") == 0
+
+        cmds.setAttr("skin_plain.tx", lock=True)
+        expect_error("get_object_info", "locked", name="lo_r", state={"set": ["skin_plain.tx=1"]})
+        cmds.connectAttr("skin_plain.ty", "up_r.tz")
+        expect_error("get_object_info", "driven by", name="lo_r", state={"set": ["up_r.tz=1"]})
+        expect_error("get_object_info", "no attribute", name="lo_r", state={"set": ["lo_r.nope=1"]})
+        expect_error("get_object_info", "Bad --with", name="lo_r", state={"set": ["lo_r=1"]})
+        expect_error("get_object_info", "takes a number", name="lo_r", state={"set": ["lo_r.rx=a"]})
+        expect_error("get_viewport_screenshot", "--at", frames="1,2", state={"at": "5"})
+        assert cmds.getAttr("lo_r.rotateX") == 0
+        return f"bent {bent['moved']} verts, keyed channel held over 2 frames"
+    finally:
+        cmds.delete(made)
+        cmds.currentTime(1)
+
+
 EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
+    ("held state", check_held_state),
     ("projection", check_projection),
     ("sampling", check_sampling),
     ("bridge dispatch", check_bridge_dispatch),

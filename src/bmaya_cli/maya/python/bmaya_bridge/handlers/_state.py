@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import contextlib
+from collections.abc import Iterator
+from typing import Any
+
+from maya import cmds
+
+from bmaya_bridge import statespec
+from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers._common import scene_kept, text_param
+
+TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
+
+
+def parse_frame(text: str) -> float:
+    value = statespec.number(text)
+    if value is None:
+        raise BridgeError(f"Bad --at '{text}'.", hint="Give one frame number, like --at 14.")
+    return value
+
+
+def child_plugs(plug: str) -> list[str]:
+    node, attr = plug.split(".", 1)
+    children = cmds.attributeQuery(attr, node=node, listChildren=True) or []
+    return [f"{node}.{child}" for child in children]
+
+
+def source_of(plug: str) -> str:
+    found = cmds.listConnections(
+        plug, source=True, destination=False, plugs=True, skipConversionNodes=True
+    )
+    return found[0] if found else ""
+
+
+def check(plug: str) -> list[tuple[str, str]]:
+    """Refuses what cannot be set for a moment; returns the key curves to lift off."""
+    node = plug.split(".", 1)[0]
+    if not cmds.objExists(node):
+        raise BridgeError(f"No node named '{node}'.", hint="`bmaya scene --query NAME` finds it.")
+    if not cmds.objExists(plug):
+        raise BridgeError(
+            f"'{node}' has no attribute '{plug.split('.', 1)[1]}'.",
+            hint=f"bmaya exec \"result = cmds.listAttr('{node}', keyable=True)\" lists them.",
+        )
+    curves = []
+    for each in [plug, *child_plugs(plug)]:
+        if cmds.getAttr(each, lock=True):
+            raise BridgeError(
+                f"'{each}' is locked.", hint="Unlock it first if it really should move."
+            )
+        source = source_of(each)
+        if not source:
+            continue
+        if cmds.nodeType(source.split(".", 1)[0]) not in TIME_CURVES:
+            raise BridgeError(
+                f"'{each}' is driven by '{source}', so it cannot be set.",
+                hint="Set what drives it instead.",
+            )
+        curves.append((source, f"{node}.{cmds.attributeName(each, long=True)}"))
+    return curves
+
+
+def enum_index(plug: str, name: str) -> int:
+    node, attr = plug.split(".", 1)
+    fields = (cmds.attributeQuery(attr, node=node, listEnum=True) or [""])[0].split(":")
+    index = -1
+    for field in fields:
+        label, _, number = field.partition("=")
+        index = int(number) if number else index + 1
+        if label == name:
+            return index
+    raise BridgeError(
+        f"'{plug}' has no option '{name}'.",
+        hint="Options: " + ", ".join(field.partition("=")[0] for field in fields),
+    )
+
+
+def read(plug: str) -> object:
+    value = cmds.getAttr(plug)
+    if isinstance(value, list) and value and isinstance(value[0], tuple):
+        value = list(value[0])
+    return value
+
+
+def write(plug: str, value: object) -> None:
+    kind = cmds.getAttr(plug, type=True)
+    try:
+        if kind == "string":
+            cmds.setAttr(plug, str(value), type="string")
+        elif kind == "enum" and isinstance(value, str):
+            cmds.setAttr(plug, enum_index(plug, value))
+        elif isinstance(value, list):
+            cmds.setAttr(plug, *value)
+        elif isinstance(value, str):
+            raise BridgeError(f"'{plug}' takes a number, not '{value}'.", hint=statespec.SET_HINT)
+        else:
+            cmds.setAttr(plug, value)
+    except RuntimeError as exc:
+        raise BridgeError(
+            f"Could not set '{plug}': {str(exc).strip()}", hint=statespec.SET_HINT
+        ) from None
+
+
+def shown(value: object) -> object:
+    if isinstance(value, float):
+        return round(value, 4)
+    if isinstance(value, list):
+        return [shown(each) for each in value]
+    return value
+
+
+@contextlib.contextmanager
+def held(params: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Puts the scene in the state `params["state"]` asks for and back afterwards.
+
+    Key curves are disconnected while a keyed plug is set, so the value survives the time
+    changes a handler makes. The caller keeps undo off.
+    """
+    state = params.get("state") or {}
+    at = text_param(state, "at")
+    sets = statespec.parse_sets([str(item) for item in state.get("set") or []])
+    if not at and not sets:
+        yield {}
+        return
+    if at and (text_param(params, "frames") or text_param(params, "clip")):
+        raise BridgeError(
+            "--at picks one frame, and --frames or --clip pick others.",
+            hint="Leave out --at; --with holds its values on every frame.",
+        )
+    frame = parse_frame(at) if at else None
+    lifted = {plug: check(plug) for plug, _ in sets}
+    report: dict[str, Any] = {}
+    restore: list[tuple[str, object]] = []
+    detached: list[tuple[str, str]] = []
+    with scene_kept():
+        try:
+            if frame is not None:
+                cmds.currentTime(frame, update=True)
+                report["at"] = shown(frame)
+            changed = {}
+            for plug, value in sets:
+                was = read(plug)
+                for link in lifted[plug]:
+                    if link not in detached:
+                        cmds.disconnectAttr(*link)
+                        detached.append(link)
+                restore.append((plug, was))
+                write(plug, value)
+                changed[plug] = [shown(was), shown(read(plug))]
+            if changed:
+                report["set"] = changed
+            yield report
+        finally:
+            for plug, was in reversed(restore):
+                write(plug, was)
+            for curve, target in detached:
+                cmds.connectAttr(curve, target)

@@ -14,6 +14,20 @@ Exit codes: `0` done, `1` failed, `2` bad arguments, `3` not ready. Code 3 means
 
 With no Maya running, the first command starts one without a window and says so in a `note:` line on stderr. If it answers with exit code 3, wait about 15 seconds and run it again. A Maya started this way is yours to stop: when the work is done, save with `bmaya file save PATH` and run `bmaya stop`.
 
+## Looking at a pose without changing the scene
+
+`object`, `shot`, `views`, `audit`, `diff`, `topo`, `uv` and `skin` reports take `--at FRAME` and `--with NODE.ATTR=VALUE` (repeat it). The command runs with those values and puts every one back afterwards, keyed channels included, with nothing on the undo queue; `state` in the result says what each value was and what it was held at. `playblast` and `motion` take `--with`, held on every frame.
+
+```bash
+bmaya views body --with thigh_l.rx=90 --with body_blendShape.leg_up_l=1 -o leg_up.png
+bmaya diff body --mark                      # the shape at rest
+bmaya diff body --with knee_l.rz=120 -o knee.png   # what bending the knee moves
+bmaya topo body --with foot_l.rx=60         # loop radii in the pose: a thin ankle shows
+bmaya shot --at 14 --camera side -o f14.png
+```
+
+Use it instead of posing in `bmaya exec` and setting the values back, and instead of duplicating posed meshes to look at them. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it.
+
 ## Sending code
 
 `bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel` and `om` (OpenMaya 2) are preloaded. Assign data to `result`; what the code prints comes back as `stdout`. Output is cut at about 8000 characters.

@@ -403,6 +403,22 @@ def test_skin_refuses_flags_that_do_not_go_together(
     capsys.readouterr()
 
 
+def test_reports_take_a_held_state_and_edits_refuse_it(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    bridge = one_maya(home, make_bridge, {**echo("diff_mesh"), **echo("edit_skin")})
+    code, out, _ = run(capsys, "diff", "arm", "--at", "0", "--with", "lo.rz=90", "--with", "a.b=1")
+    assert code == 0
+    assert out["got"]["state"] == {"at": "0", "set": ["lo.rz=90", "a.b=1"]}
+    code, out, _ = run(capsys, "diff", "arm")
+    assert "state" not in out["got"]
+
+    asked = len(bridge.requests)
+    code, out, err = run(capsys, "skin", "arm", "--prune", "0.01", "--with", "lo.rz=90")
+    assert code == commands.EXIT_USAGE and "only with reports" in err
+    assert len(bridge.requests) == asked
+
+
 def test_bones_sends_the_skeleton_of_a_file(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:

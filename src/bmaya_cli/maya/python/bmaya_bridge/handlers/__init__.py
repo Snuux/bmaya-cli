@@ -7,6 +7,7 @@ from typing import Any
 from maya import cmds
 
 from bmaya_bridge.handlers import (
+    _state,
     animation,
     bones,
     clips,
@@ -46,28 +47,43 @@ def without_undo(handler: Handler) -> Handler:
     return run
 
 
+def stateful(handler: Handler) -> Handler:
+    """Runs a read with `--at` / `--with` applied and takes them back afterwards."""
+
+    @functools.wraps(handler)
+    def run(params: dict[str, Any]) -> dict[str, Any]:
+        with _state.held(params) as state:
+            result = handler(params)
+        if state:
+            result["state"] = state
+        return result
+
+    run.holds_state = True  # type: ignore[attr-defined]
+    return run
+
+
 # These leave the scene as it was but still touch undoable state on the way (camera swap,
 # time change, FBX bake). Recording that would make `undo` revert them instead of the
 # agent's last edit.
 UNRECORDED: dict[str, Handler] = {
     "get_scene_info": without_undo(scene.get_scene_info),
-    "get_object_info": without_undo(scene.get_object_info),
-    "get_viewport_screenshot": without_undo(viewport.get_viewport_screenshot),
-    "render_frames": without_undo(viewport.render_frames),
-    "get_model_views": without_undo(views.get_model_views),
-    "audit_mesh": without_undo(mesh.audit_mesh),
-    "diff_mesh": without_undo(mesh.diff_mesh),
+    "get_object_info": without_undo(stateful(scene.get_object_info)),
+    "get_viewport_screenshot": without_undo(stateful(viewport.get_viewport_screenshot)),
+    "render_frames": without_undo(stateful(viewport.render_frames)),
+    "get_model_views": without_undo(stateful(views.get_model_views)),
+    "audit_mesh": without_undo(stateful(mesh.audit_mesh)),
+    "diff_mesh": without_undo(stateful(mesh.diff_mesh)),
     "get_animation_info": without_undo(animation.get_animation_info),
     "get_clips": without_undo(clips.get_clips),
     "plot_animation": without_undo(plot.plot_animation),
-    "get_motion": without_undo(motion.get_motion),
+    "get_motion": without_undo(stateful(motion.get_motion)),
     "get_rig_info": without_undo(rig.get_rig_info),
     "get_bones": without_undo(bones.get_bones),
-    "get_topology": without_undo(topology.get_topology),
-    "get_uv": without_undo(uv.get_uv),
+    "get_topology": without_undo(stateful(topology.get_topology)),
+    "get_uv": without_undo(stateful(uv.get_uv)),
     "scene_status": without_undo(status.scene_status),
     "bake_uv": without_undo(uv.bake_uv),
-    "get_skin_info": without_undo(skin.get_skin_info),
+    "get_skin_info": without_undo(stateful(skin.get_skin_info)),
     "save_skin_weights": without_undo(skin.save_skin_weights),
     "export_fbx": without_undo(export.export_fbx),
     "export_gltf": without_undo(export.export_gltf),

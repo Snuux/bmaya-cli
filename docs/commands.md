@@ -40,6 +40,10 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya guide` | Prints the manual for agents: working loop, Blender-to-Maya map, recipes. |
 | `bmaya install`, `uninstall`, `doctor`, `logs`, `demo` | Maya module, health check, command journal, demo. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
 
+## Held state
+
+The reports `object`, `shot`, `views`, `audit`, `diff`, `topo`, `uv` and `skin` take `--at FRAME` and `--with NODE.ATTR=VALUE`, repeatable; `playblast` and `motion` take `--with`. The command runs at that frame with those values held, then the time and every value go back, nothing is recorded for undo and a saved scene stays unmodified. A value is a number, three numbers for a vector (`hips.t=0,10,0`), `on`/`off`, or an enum option by name. A keyed channel is held by taking its curve off for the command and putting it back after, so the value lasts through the frames a shot or a playblast steps through. Locked channels, channels driven by anything but keys, and `--at` together with `--frames` or `--clip` are refused. The result has `state`: `at`, and `set` with each plug as `[was, held]`. Edits refuse both flags.
+
 ## Output and exit codes
 
 Results go to stdout as one line of JSON, errors to stderr as `error: ...` and `hint: ...`.

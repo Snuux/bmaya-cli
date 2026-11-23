@@ -69,6 +69,31 @@ def add_frames(command: argparse.ArgumentParser, what: str) -> None:
     )
 
 
+def add_state(command: argparse.ArgumentParser, at: bool = True) -> None:
+    group = command.add_argument_group(
+        "scene state for this command only",
+        "Look at or measure a pose, a blend shape or a switch without changing the scene:\n"
+        "the values go back afterwards, keyed channels too, and nothing goes on the undo\n"
+        "queue. `state` in the result lists each value as it was and as it was held.",
+    )
+    if at:
+        group.add_argument(
+            "--at",
+            default="",
+            metavar="FRAME",
+            help="run at this frame, then go back to the current one",
+        )
+    group.add_argument(
+        "--with",
+        dest="with_values",
+        action="append",
+        default=[],
+        metavar="NODE.ATTR=VALUE",
+        help="hold this value while the command runs: thigh_l.rx=90, hips.t=0,10,0, "
+        "body_blendShape.arm_up=1, an enum by name; repeat for more",
+    )
+
+
 def add_target(group: argparse._ArgumentGroup, top_level: bool) -> None:
     default = "" if top_level else argparse.SUPPRESS
     group.add_argument(
@@ -1192,6 +1217,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     demo.add_argument("--out", type=Path, default=Path("demo"), help="output folder")
     demo.add_argument("--session", default="", help="session id when several Mayas run")
+    for reader in (obj, shot, views, audit, diff, topo, uv, skin):
+        add_state(reader)
+    for sampler in (playblast, motion):
+        add_state(sampler, at=False)
     return parser
 
 

@@ -16,6 +16,7 @@ from bmaya_cli.commands import (
     emit,
     manager_for,
     note_autostart,
+    with_state,
 )
 from bmaya_cli.sessions import bmaya_home
 
@@ -131,6 +132,7 @@ def render_all(args: argparse.Namespace, folder: Path) -> tuple[dict[str, Any], 
         "offset": 0,
         "count": FIRST_CHUNK,
     }
+    params = with_state(args, "render_frames", params)
     manager = manager_for(args)
     calls = 0
     try:

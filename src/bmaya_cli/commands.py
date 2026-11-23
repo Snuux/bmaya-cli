@@ -117,7 +117,38 @@ def note_autostart(manager: SessionManager) -> None:
         )
 
 
+STATEFUL = frozenset(
+    {
+        "get_object_info",
+        "get_viewport_screenshot",
+        "render_frames",
+        "get_model_views",
+        "audit_mesh",
+        "diff_mesh",
+        "get_motion",
+        "get_topology",
+        "get_uv",
+        "get_skin_info",
+    }
+)
+
+
+def with_state(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
+    at = getattr(args, "at", "") or ""
+    sets = getattr(args, "with_values", None) or []
+    if not at and not sets:
+        return params
+    if command not in STATEFUL:
+        raise CommandFailed(
+            "--at and --with work only with reports, not with an edit or a save.",
+            hint="Leave them out, or set the values with `bmaya exec` first.",
+            code=EXIT_USAGE,
+        )
+    return {**params, "state": {"at": at, "set": sets}}
+
+
 def call(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
+    params = with_state(args, command, params)
     manager = manager_for(args)
     try:
         return manager.call(command, params)
