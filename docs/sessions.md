@@ -64,7 +64,7 @@ There are no timers. A Maya without a window runs until you stop it:
 bmaya stop
 ```
 
-`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--force`. It never closes a Maya that has a window; that one is yours to close.
+`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--force`. It never closes a Maya that has a window; that one is yours to close. The result names the scene and says with `modified` whether unsaved changes were dropped.
 
 | Variable | Meaning |
 |---|---|

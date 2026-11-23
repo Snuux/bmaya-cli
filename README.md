@@ -11,7 +11,7 @@
 `bmaya` is a command-line tool that lets an AI agent or a script work in Autodesk Maya: inspect the scene, run `maya.cmds`, look at a screenshot, audit meshes, export FBX. Anything with a shell can use it: Claude Code, Codex, Cursor, CI.
 
 - Each command prints one line of JSON and exits. No server to run, no dependencies.
-- Nothing sits in the agent's context: it reads `bmaya --help` or `bmaya guide` when it needs them.
+- Little sits in the agent's context: a short `bmaya guide`, then one topic (modeling, skin, animation, export...) only when the work needs it.
 - Works in the Maya you have open, or starts one without a window when none is running.
 - Several agents can share one Maya: each undoes only its own steps.
 - Errors say what to try next, and every command is journaled before it runs, so a crash leaves a trace.
