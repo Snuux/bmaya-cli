@@ -102,11 +102,11 @@ class SessionManager:
         return self.home / "sessions"
 
     def discover(self) -> list[Session]:
-        entries = self._read_entries()
+        entries = self.read_entries()
         if not entries:
             return []
         with ThreadPoolExecutor(max_workers=min(len(entries), 8)) as pool:
-            probed = list(pool.map(self._probe, entries))
+            probed = list(pool.map(self.probe, entries))
         return sorted((s for s in probed if s is not None), key=lambda s: int(s.id))
 
     def list_sessions(self) -> dict[str, Any]:
@@ -230,7 +230,7 @@ class SessionManager:
         if self._store is not None:
             self._store.save(ClientState(self.current, self._last_used, self._last_command))
 
-    def _read_entries(self) -> list[tuple[Path, dict[str, Any]]]:
+    def read_entries(self) -> list[tuple[Path, dict[str, Any]]]:
         entries: list[tuple[Path, dict[str, Any]]] = []
         if not self.sessions_dir.is_dir():
             return entries
@@ -246,7 +246,7 @@ class SessionManager:
             entries.append((path, data))
         return entries
 
-    def _probe(self, entry: tuple[Path, dict[str, Any]]) -> Session | None:
+    def probe(self, entry: tuple[Path, dict[str, Any]]) -> Session | None:
         path, data = entry
         session_id = str(int(data["pid"]))
         port = int(data["port"])
@@ -260,13 +260,7 @@ class SessionManager:
             busy=False,
             headless=bool(data.get("headless", False)),
         )
-        probe = BridgeClient(
-            port,
-            token,
-            self.label,
-            connect_timeout=self.ping_timeout,
-            read_timeout=self.ping_timeout,
-        )
+        probe = self._ping_client(port, token)
         try:
             info = probe.request("ping")
         except BridgeConnectionError as exc:
@@ -303,6 +297,15 @@ class SessionManager:
         if client is not None:
             client.close()
 
+    def _ping_client(self, port: int, token: str) -> BridgeClient:
+        return BridgeClient(
+            port,
+            token,
+            self.label,
+            connect_timeout=self.ping_timeout,
+            read_timeout=self.ping_timeout,
+        )
+
     def _client_for(self, session: Session) -> BridgeClient:
         with self._lock:
             client = self._clients.get(session.id)
@@ -317,13 +320,7 @@ class SessionManager:
         last = self._last_command.get(session.id, "unknown")
         logger.warning("session %s failed during %s: %s", session.id, last, error)
         path = self.sessions_dir / f"{session.id}.json"
-        probe = BridgeClient(
-            session.port,
-            session.token,
-            self.label,
-            connect_timeout=self.ping_timeout,
-            read_timeout=self.ping_timeout,
-        )
+        probe = self._ping_client(session.port, session.token)
         try:
             probe.request("ping")
         except BridgeConnectionError as ping_error:

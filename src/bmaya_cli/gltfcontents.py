@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from bmaya_cli.contents import (
+    WEIGHT_EPSILON,
     Contents,
     Joint,
     Layout,
@@ -50,7 +51,6 @@ TEXTURE_SLOTS = (
     ("", "occlusionTexture"),
     ("", "emissiveTexture"),
 )
-WEIGHT_EPSILON = 1e-6
 
 
 class GltfError(ModelFileError):
@@ -328,9 +328,8 @@ def read_textures(doc: dict[str, Any], folder: Path) -> list[Texture]:
     return out
 
 
-def read_gltf(path: str | Path) -> Contents:
-    file = Path(path)
-    data = file.read_bytes()
+def load(data: bytes) -> tuple[dict[str, Any], bytes | None]:
+    """The JSON document and the GLB binary chunk, if any, of a glTF 2.0 file."""
     if data[:4] == GLB_MAGIC:
         doc, binary = split_glb(data)
     else:
@@ -342,6 +341,14 @@ def read_gltf(path: str | Path) -> Contents:
     version = str(doc.get("asset", {}).get("version", ""))
     if not version.startswith("2"):
         raise GltfError(f"glTF version {version or '?'} is not read; only glTF 2.0 is.")
+    return doc, binary
+
+
+def read_gltf(path: str | Path) -> Contents:
+    file = Path(path)
+    data = file.read_bytes()
+    doc, binary = load(data)
+    version = str(doc["asset"]["version"])
     buffers = Buffers(doc, file.parent, binary)
     joints, joints_from = read_skeleton(doc, buffers)
     takes = read_takes(doc, buffers)
@@ -368,12 +375,7 @@ def read_gltf_layouts(path: str | Path) -> list[Layout]:
     """TEXCOORD_0 of every mesh as triangles. glTF counts v from the top; Maya from the
     bottom, so v is turned over."""
     file = Path(path)
-    data = file.read_bytes()
-    if data[:4] == GLB_MAGIC:
-        doc, binary = split_glb(data)
-    else:
-        doc = json.loads(data)
-        binary = None
+    doc, binary = load(file.read_bytes())
     buffers = Buffers(doc, file.parent, binary)
     out = []
     for index, node in enumerate(doc.get("nodes", [])):

@@ -9,6 +9,7 @@ Vec = tuple[float, float, float]
 
 MOST_PARTS = 8
 STEP_TOLERANCE = 0.02
+WEIGHT_EPSILON = 1e-6
 
 
 def usual_gap(gaps: dict[float, int]) -> float | None:

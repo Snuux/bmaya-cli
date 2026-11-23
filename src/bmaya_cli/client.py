@@ -43,21 +43,17 @@ class BridgeClient:
         port: int,
         token: str,
         label: str | None = None,
-        host: str = HOST,
         connect_timeout: float = CONNECT_TIMEOUT,
         read_timeout: float = READ_TIMEOUT,
     ) -> None:
         self.port = port
         self.token = token
         self.label = label or default_client_label()
-        self.host = host
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
-        self.reconnects = 0
         self._sock: socket.socket | None = None
         self._next_id = 1
         self._lock = threading.Lock()
-        self._connected_before = False
 
     def request(
         self,
@@ -116,7 +112,7 @@ class BridgeClient:
         if self._sock is not None:
             return self._sock
         try:
-            sock = socket.create_connection((self.host, self.port), timeout=self.connect_timeout)
+            sock = socket.create_connection((HOST, self.port), timeout=self.connect_timeout)
         except ConnectionRefusedError as exc:
             raise BridgeConnectionError(
                 f"Connection refused on port {self.port}", refused=True
@@ -128,10 +124,6 @@ class BridgeClient:
         except OSError as exc:
             raise BridgeConnectionError(f"Cannot connect to port {self.port}: {exc}") from exc
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        if self._connected_before:
-            self.reconnects += 1
-            logger.info("reconnected to bridge on port %s", self.port)
-        self._connected_before = True
         self._sock = sock
         return sock
 

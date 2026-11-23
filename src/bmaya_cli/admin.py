@@ -1,11 +1,9 @@
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
 
 from bmaya_cli import __version__, gltflib
-from bmaya_cli.client import BridgeClient, BridgeCommandError, BridgeConnectionError
 from bmaya_cli.install import (
     InstallError,
     default_maya_app_dir,
@@ -20,12 +18,11 @@ from bmaya_cli.journal import (
     find_crashes,
     find_session_log,
     format_record,
-    pid_alive,
     read_records,
     session_logs,
 )
 from bmaya_cli.launch import MAYA_ENV, MODE_ENV, OFF, autostart_mode, find_maya
-from bmaya_cli.sessions import bmaya_home
+from bmaya_cli.sessions import SessionManager, bmaya_home
 
 DOCTOR_LABEL = "bmaya-doctor"
 # Every command opens its own short connections; in a tail they bury the commands.
@@ -183,51 +180,34 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def report_sessions(home: Path) -> int:
-    registry = sorted((home / "sessions").glob("*.json"))
+    manager = SessionManager(home, DOCTOR_LABEL)
+    registry = sorted(manager.sessions_dir.glob("*.json"))
+    entries = manager.read_entries()
     live = 0
-    print(f"Sessions ({home / 'sessions'}):")
+    print(f"Sessions ({manager.sessions_dir}):")
     if not registry:
         print("  none registered")
+    readable = {path for path, _ in entries}
     for path in registry:
-        try:
-            entry = json.loads(path.read_text(encoding="utf-8"))
-            pid = int(entry["pid"])
-            client = BridgeClient(int(entry["port"]), str(entry["token"]), DOCTOR_LABEL)
-        except (OSError, ValueError, KeyError, TypeError):
+        if path not in readable:
             print(f"  {path.name}: unreadable registry file")
-            continue
-        if not pid_alive(pid):
-            remove_stale(path)
-            print(f"  {pid}: stale entry, Maya is gone; removed {path.name}")
-            continue
+    for entry in entries:
+        path, data = entry
         started = time.perf_counter()
-        try:
-            info = client.request("ping", read_timeout=3.0)
-        except BridgeConnectionError as exc:
-            print(f"  {pid}: Maya is running but the bridge did not answer ({exc})")
-            continue
-        except BridgeCommandError as exc:
-            print(f"  {pid}: the bridge refused the registry token ({exc.type})")
-            continue
-        finally:
-            client.close()
+        session = manager.probe(entry)
         latency = (time.perf_counter() - started) * 1000
+        if session is None:
+            print(f"  {data['pid']}: stale entry, Maya is gone or refused it; removed {path.name}")
+            continue
         live += 1
-        scene = info.get("scene") or "untitled"
-        state = "busy" if info.get("busy") else "idle"
-        kind = "Maya without a window" if info.get("headless") else "Maya"
+        scene = session.scene or "untitled"
+        state = "busy" if session.busy else "idle"
+        kind = "Maya without a window" if session.headless else "Maya"
         print(
-            f"  {pid}: {kind} {info.get('maya_version')}, {scene}, {state}, "
-            f"{info.get('clients', 0)} clients, ping {latency:.0f} ms"
+            f"  {session.id}: {kind} {session.maya_version}, {scene}, {state}, "
+            f"{session.clients} clients, ping {latency:.0f} ms"
         )
     return live
-
-
-def remove_stale(path: Path) -> None:
-    try:
-        path.unlink()
-    except OSError:
-        pass
 
 
 def print_stats(logs: Path) -> int:

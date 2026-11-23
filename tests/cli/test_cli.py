@@ -122,7 +122,6 @@ def test_doctor_pings_live_sessions_and_drops_stale_ones(
 ) -> None:
     stale = home / "sessions" / "4242.json"
     stale.write_text(json.dumps({"pid": 4242, "port": 1, "token": "x"}), encoding="utf-8")
-    monkeypatch.setattr(admin, "pid_alive", lambda pid: pid == live_bridge.pid)
     app_dir = tmp_path / "maya"
     main(["install", "--maya-app-dir", str(app_dir)])
     capsys.readouterr()

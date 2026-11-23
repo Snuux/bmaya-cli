@@ -6,7 +6,6 @@ import struct
 import sys
 import zlib
 from array import array
-from pathlib import Path
 from typing import NamedTuple
 
 from bmaya_cli.contents import ModelFileError
@@ -172,10 +171,6 @@ def parse(data: bytes) -> Document:
             break
         nodes.append(node)
     return Document(version, nodes)
-
-
-def read(path: str | Path) -> Document:
-    return parse(Path(path).read_bytes())
 
 
 def child(node: Node | Document, name: str) -> Node | None:

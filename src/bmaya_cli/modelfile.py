@@ -20,18 +20,25 @@ RATE_TOLERANCE = 0.01
 READS = "binary .fbx (version 7.1 and newer), .glb and .gltf"
 
 
-def read(path: str | Path) -> Contents:
-    file = Path(path)
+def model_format(file: Path) -> str:
+    """`gltf` or `fbx`, by the file's first bytes, else by its suffix."""
     if not file.is_file():
         raise ModelFileError(f"No such file: {file.as_posix()}", "Check the path.")
     with file.open("rb") as stream:
         head = stream.read(len(FBX_MAGIC))
     suffix = file.suffix.lower()
     if head.startswith(GLB_MAGIC) or suffix in (".gltf", ".glb"):
-        return read_gltf(file)
+        return "gltf"
     if head == FBX_MAGIC or suffix == ".fbx":
-        return read_fbx(file)
+        return "fbx"
     raise ModelFileError(f"Not a model file this command reads: {file.name}", f"It reads {READS}.")
+
+
+def read(path: str | Path) -> Contents:
+    file = Path(path)
+    if model_format(file) == "gltf":
+        return read_gltf(file)
+    return read_fbx(file)
 
 
 def maya_name(name: str) -> str:
@@ -44,8 +51,7 @@ def read_layout(path: str | Path, mesh: str, uv_set: str = "") -> dict[str, Any]
     set named `uv_set` when an FBX has one, else the first. The UVs go out unrounded: the
     bridge's hash rounds them, and rounding twice moves values that sit near a tie."""
     file = Path(path)
-    contents = read(file)
-    if contents.format == "fbx":
+    if model_format(file) == "fbx":
         layouts = read_fbx_layouts(file, uv_set)
     else:
         layouts = read_gltf_layouts(file)
@@ -311,12 +317,8 @@ def read_back(path: str, expected: dict[str, Any] | None) -> ReadBack:
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
-    from bmaya_cli.commands import EXIT_OK, CommandFailed, emit
+    from bmaya_cli.commands import EXIT_OK, emit
 
     limit = max(1, min(args.limit or DEFAULT_LIMIT, MAX_LIMIT))
-    try:
-        contents = read(args.path)
-    except ModelFileError as error:
-        raise CommandFailed(error.message, error.hint) from error
-    emit(report(contents, limit, args.axes))
+    emit(report(read(args.path), limit, args.axes))
     return EXIT_OK

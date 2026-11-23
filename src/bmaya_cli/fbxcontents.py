@@ -6,7 +6,17 @@ import math
 from pathlib import Path
 
 from bmaya_cli import fbxfile
-from bmaya_cli.contents import Contents, Joint, Layout, Mesh, Take, Texture, Vec, usual_gap
+from bmaya_cli.contents import (
+    WEIGHT_EPSILON,
+    Contents,
+    Joint,
+    Layout,
+    Mesh,
+    Take,
+    Texture,
+    Vec,
+    usual_gap,
+)
 from bmaya_cli.fbxfile import Document, Node, Value, child, children, props70, split_name
 from bmaya_cli.matrix import (
     Matrix,
@@ -56,7 +66,6 @@ UNITS = {
 }
 ROTATION_ORDERS = ("xyz", "xzy", "yzx", "yxz", "zxy", "zyx")
 JOINT_TYPES = frozenset({"LimbNode", "Limb", "Root"})
-WEIGHT_EPSILON = 1e-6
 
 
 def vec(values: list[Value] | None, default: Vec) -> Vec:

@@ -13,10 +13,16 @@ import subprocess
 import urllib.request
 import zipfile
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from bmaya_cli.install import InstallError, mod_version, module_paths, refuse_link
+from bmaya_cli.install import (
+    InstallError,
+    ModulePaths,
+    mod_version,
+    module_paths,
+    refuse_link,
+    remove_module,
+)
 
 NAME = "maya-glb-io"
 MODULE_NAME = "maya_glb_io"
@@ -44,18 +50,8 @@ Fetch = Callable[[str], bytes]
 Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
-@dataclass(frozen=True)
-class LibraryPaths:
-    module_dir: Path
-    mod_file: Path
-
-
-def library_paths(app_dir: Path) -> LibraryPaths:
-    modules_dir = module_paths(app_dir).modules_dir
-    return LibraryPaths(
-        module_dir=modules_dir / MODULE_NAME,
-        mod_file=modules_dir / f"{MODULE_NAME}.mod",
-    )
+def library_paths(app_dir: Path) -> ModulePaths:
+    return module_paths(app_dir, MODULE_NAME)
 
 
 def download(url: str) -> bytes:
@@ -111,7 +107,7 @@ def render_mod(module_dir: Path) -> str:
     )
 
 
-def install_library(app_dir: Path, fetch: Fetch | None = None) -> LibraryPaths:
+def install_library(app_dir: Path, fetch: Fetch | None = None) -> ModulePaths:
     paths = library_paths(app_dir)
     refuse_link(paths.module_dir)
     data = checked((fetch or download)(URL))
@@ -135,16 +131,7 @@ def install_library(app_dir: Path, fetch: Fetch | None = None) -> LibraryPaths:
 
 
 def uninstall_library(app_dir: Path) -> list[Path]:
-    paths = library_paths(app_dir)
-    refuse_link(paths.module_dir)
-    removed = []
-    if paths.mod_file.is_file():
-        paths.mod_file.unlink()
-        removed.append(paths.mod_file)
-    if paths.module_dir.is_dir():
-        shutil.rmtree(paths.module_dir)
-        removed.append(paths.module_dir)
-    return removed
+    return remove_module(app_dir, MODULE_NAME)
 
 
 def draco_pythons(app_dir: Path) -> list[str]:

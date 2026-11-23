@@ -26,13 +26,13 @@ class ModulePaths:
     mod_file: Path
 
 
-def module_paths(app_dir: Path) -> ModulePaths:
+def module_paths(app_dir: Path, name: str = MODULE_NAME) -> ModulePaths:
     modules_dir = app_dir / "modules"
     return ModulePaths(
         app_dir=app_dir,
         modules_dir=modules_dir,
-        module_dir=modules_dir / MODULE_NAME,
-        mod_file=modules_dir / f"{MODULE_NAME}.mod",
+        module_dir=modules_dir / name,
+        mod_file=modules_dir / f"{name}.mod",
     )
 
 
@@ -103,27 +103,13 @@ def install(app_dir: Path) -> ModulePaths:
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc", MOD_TEMPLATE),
     )
     paths.mod_file.write_text(render_mod(paths.module_dir), encoding="utf-8")
-    remove_legacy(paths.modules_dir)
+    # Two modules in one Maya would start two bridges, so the pre-rename one goes.
+    remove_module(app_dir, LEGACY_MODULE_NAME)
     return paths
 
 
-def remove_legacy(modules_dir: Path) -> list[Path]:
-    """Two modules in one Maya would start two bridges, so the pre-rename one goes."""
-    module_dir = modules_dir / LEGACY_MODULE_NAME
-    mod_file = modules_dir / f"{LEGACY_MODULE_NAME}.mod"
-    refuse_link(module_dir)
-    removed = []
-    if mod_file.is_file():
-        mod_file.unlink()
-        removed.append(mod_file)
-    if module_dir.is_dir():
-        shutil.rmtree(module_dir)
-        removed.append(module_dir)
-    return removed
-
-
-def uninstall(app_dir: Path) -> list[Path]:
-    paths = module_paths(app_dir)
+def remove_module(app_dir: Path, name: str) -> list[Path]:
+    paths = module_paths(app_dir, name)
     refuse_link(paths.module_dir)
     removed = []
     if paths.mod_file.is_file():
@@ -132,7 +118,11 @@ def uninstall(app_dir: Path) -> list[Path]:
     if paths.module_dir.is_dir():
         shutil.rmtree(paths.module_dir)
         removed.append(paths.module_dir)
-    return removed + remove_legacy(paths.modules_dir)
+    return removed
+
+
+def uninstall(app_dir: Path) -> list[Path]:
+    return remove_module(app_dir, MODULE_NAME) + remove_module(app_dir, LEGACY_MODULE_NAME)
 
 
 def installed_version(app_dir: Path) -> str | None:

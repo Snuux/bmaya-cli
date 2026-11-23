@@ -261,7 +261,7 @@ def test_game_exporter_on_an_old_maya_module(
     make_bridge({}).write_registry(home, 111)
     assert main(["export", "--game-exporter"]) == 1
     err = capsys.readouterr().err
-    assert "does not know --game-exporter" in err and "bmaya install" in err
+    assert "No command plan_game_export" in err and "bmaya install" in err
 
 
 ARM = {
@@ -329,4 +329,4 @@ def test_gltf_export_on_an_old_maya_module(
     make_bridge({}).write_registry(home, 111)
     assert main(["export", str(tmp_path / "a.glb")]) == 1
     err = capsys.readouterr().err
-    assert "does not know glTF export" in err and "bmaya install" in err
+    assert "No command export_gltf" in err and "bmaya install" in err

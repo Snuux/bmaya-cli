@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
+from bmaya_cli.contents import ModelFileError
 from bmaya_cli.identity import client_label, sanitize
 from bmaya_cli.journal import pid_alive
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
@@ -24,6 +25,10 @@ STOP_WAIT = 20.0
 STOP_POLL = 0.2
 SHOTS_DIR = "shots"
 SHOTS_KEPT = 30
+
+OLD_MODULE_HINT = (
+    "The Maya module is older than this bmaya: run `bmaya install` and restart that Maya."
+)
 
 # Must mirror bmaya_bridge.errors.BRIDGE_ERROR_TYPES, which this package cannot import.
 # Any other type is a Python exception raised in Maya.
@@ -55,28 +60,32 @@ def report_failure(error: Exception) -> int | None:
     """Exit code for a failure the caller can act on; None for a bug that needs its traceback."""
     if isinstance(error, CommandFailed):
         return report(error.message, error.hint, error.code)
+    if isinstance(error, ModelFileError):
+        return report(error.message, error.hint)
     if isinstance(error, BridgeCommandError):
         return report_command_error(error)
     if isinstance(error, MayaStarting):
         return report(str(error), code=EXIT_RETRY)
     if isinstance(error, BridgeConnectionError):
-        return report(str(error), code=EXIT_RETRY if error.timed_out else EXIT_ERROR)
+        return report(str(error), code=EXIT_RETRY if timed_out(error) else EXIT_ERROR)
     if isinstance(error, (SessionError, OSError)):
         return report(str(error))
     return None
+
+
+def timed_out(error: Exception) -> bool:
+    """A timed-out command keeps running in Maya, so the caller must wait, not resend."""
+    if isinstance(error, BridgeCommandError):
+        return error.type == "Timeout"
+    return isinstance(error, BridgeConnectionError) and error.timed_out
 
 
 def report_command_error(error: BridgeCommandError) -> int:
     message = error.message
     if error.type not in BRIDGE_ERROR_TYPES:
         message = f"{error.type}: {message}"
-    hint = error.hint
-    if error.type == "UnknownCommand":
-        hint = (
-            "The Maya module is older than this bmaya: run `bmaya install` and restart that Maya."
-        )
-    # A timed-out command keeps running in Maya, so the caller must wait, not resend.
-    code = EXIT_RETRY if error.type == "Timeout" else EXIT_ERROR
+    hint = OLD_MODULE_HINT if error.type == "UnknownCommand" else error.hint
+    code = EXIT_RETRY if timed_out(error) else EXIT_ERROR
     report(message, hint, code)
     if error.stdout:
         print("printed before the error:", file=sys.stderr)
@@ -311,14 +320,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
             "--zone reads the moves after the edit, not the mark.",
             f"bmaya diff {args.name} --zone ZONE",
         )
-    if not args.output:
-        return forward(args, "diff_mesh", params)
-    result = call(args, "diff_mesh", params)
-    if "path" not in result:
-        emit(result)
-        return EXIT_OK
-    deliver_png(result, args.output)
-    return EXIT_OK
+    return forward_image(args, "diff_mesh", params)
 
 
 def cmd_topo(args: argparse.Namespace) -> int:
@@ -336,24 +338,22 @@ def cmd_topo(args: argparse.Namespace) -> int:
         "max_size": args.size,
         "tubes": args.tubes,
     }
+    return forward_image(args, "get_topology", params)
+
+
+def forward_image(args: argparse.Namespace, command: str, params: dict[str, Any]) -> int:
+    """JSON on stdout, or with -o the PNG Maya drew moved there; a reply without one is JSON."""
     if not args.output:
-        return forward(args, "get_topology", params)
-    deliver_png(call(args, "get_topology", params), args.output)
+        return forward(args, command, params)
+    result = call(args, command, params)
+    if "path" not in result:
+        emit(result)
+        return EXIT_OK
+    deliver_png(result, args.output)
     return EXIT_OK
 
 
 MODEL_SUFFIXES = (".fbx", ".glb", ".gltf")
-
-
-def file_layout(path: str, mesh: str, uv_set: str) -> dict[str, Any]:
-    """The UV layout of a mesh in a model file, read here where the readers live."""
-    from bmaya_cli.contents import ModelFileError
-    from bmaya_cli.modelfile import read_layout
-
-    try:
-        return read_layout(absolute(path), mesh, uv_set)
-    except ModelFileError as error:
-        raise CommandFailed(error.message, error.hint) from error
 
 
 def cmd_uv(args: argparse.Namespace) -> int:
@@ -388,13 +388,12 @@ def cmd_uv(args: argparse.Namespace) -> int:
     }
     if args.against:
         if args.against.lower().endswith(MODEL_SUFFIXES):
-            params["against"] = file_layout(args.against, args.name, args.uv_set)
+            from bmaya_cli.modelfile import read_layout
+
+            params["against"] = read_layout(absolute(args.against), args.name, args.uv_set)
         else:
             params["against_mesh"] = args.against
-    if not args.output:
-        return forward(args, "get_uv", params)
-    deliver_png(call(args, "get_uv", params), args.output)
-    return EXIT_OK
+    return forward_image(args, "get_uv", params)
 
 
 def cmd_remesh(args: argparse.Namespace) -> int:
@@ -429,18 +428,13 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
 def cmd_anim(args: argparse.Namespace) -> int:
     if not args.plot:
         if args.frames or args.clip or args.attrs or args.output:
-            raise CommandFailed(
+            raise usage(
                 "--frames, --clip, --attrs and -o go with --plot.",
-                hint="bmaya anim NAME --plot -o curves.png",
-                code=EXIT_USAGE,
+                "bmaya anim NAME --plot -o curves.png",
             )
         return forward(args, "get_animation_info", {"name": args.name})
     if not args.name:
-        raise CommandFailed(
-            "--plot needs the node to plot.",
-            hint="bmaya anim hand_r_ctrl --plot -o curves.png",
-            code=EXIT_USAGE,
-        )
+        raise usage("--plot needs the node to plot.", "bmaya anim hand_r_ctrl --plot -o curves.png")
     params = {
         "name": args.name,
         "attrs": args.attrs,
@@ -522,13 +516,9 @@ def cmd_skin(args: argparse.Namespace) -> int:
 
 def file_skeleton(path: str) -> dict[str, Any]:
     """The joints of a model file, read here because the readers live in the command line."""
-    from bmaya_cli.contents import ModelFileError
     from bmaya_cli.modelfile import read
 
-    try:
-        contents = read(absolute(path))
-    except ModelFileError as error:
-        raise CommandFailed(error.message, error.hint) from error
+    contents = read(absolute(path))
     if not contents.joints:
         raise CommandFailed(
             f"{Path(path).name} has no skeleton.",
@@ -671,7 +661,7 @@ def cmd_wait(args: argparse.Namespace) -> int:
             emit(manager.call("late_result", {"wait": max(0.0, min(WAIT_STEP, left))}))
             return EXIT_OK
         except BridgeCommandError as error:
-            if error.type != "Timeout" or deadline - time.monotonic() <= 0:
+            if not timed_out(error) or deadline - time.monotonic() <= 0:
                 raise
 
 

@@ -17,6 +17,7 @@ from bmaya_cli.commands import (
     emit,
     manager_for,
     note_autostart,
+    timed_out,
     with_state,
 )
 from bmaya_cli.sessions import bmaya_home
@@ -146,12 +147,8 @@ def render_all(args: argparse.Namespace, folder: Path) -> tuple[dict[str, Any], 
             if params["offset"] >= reply["total"]:
                 return reply, calls
             params["count"] = next_count(reply["ms_per_frame"])
-    except BridgeCommandError as error:
-        if error.type == "Timeout":
-            raise still_rendering(folder, params["offset"]) from error
-        raise
-    except BridgeConnectionError as error:
-        if error.timed_out:
+    except (BridgeCommandError, BridgeConnectionError) as error:
+        if timed_out(error):
             raise still_rendering(folder, params["offset"]) from error
         raise
     finally:

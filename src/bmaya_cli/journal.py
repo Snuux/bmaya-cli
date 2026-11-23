@@ -31,10 +31,6 @@ class Crash:
     crash_tail: list[str]
 
 
-def logs_dir(home: Path) -> Path:
-    return home / "logs"
-
-
 def session_logs(directory: Path) -> list[SessionLog]:
     if not directory.is_dir():
         return []

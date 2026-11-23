@@ -76,7 +76,6 @@ def test_reconnects_after_bridge_restarts(make_bridge: BridgeFactory) -> None:
         client.request("get_scene_info")
     make_bridge({"get_scene_info": lambda params: {"n": 2}}, port=port)
     assert client.request("get_scene_info") == {"n": 2}
-    assert client.reconnects == 1
 
 
 def test_connection_dropped_mid_request(make_bridge: BridgeFactory) -> None:

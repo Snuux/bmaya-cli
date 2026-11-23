@@ -10,16 +10,19 @@ from typing import Any
 
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
 from bmaya_cli.commands import (
+    EXIT_ERROR,
     EXIT_OK,
     EXIT_RETRY,
-    EXIT_USAGE,
+    OLD_MODULE_HINT,
     CommandFailed,
     absolute,
     emit,
     manager_for,
     note_autostart,
+    timed_out,
+    usage,
 )
-from bmaya_cli.modelfile import ReadBack, read_back
+from bmaya_cli.modelfile import ReadBack, listing, read_back
 from bmaya_cli.sessions import SessionManager
 
 ISSUES_SHOWN = 40
@@ -29,10 +32,6 @@ FILE_ONLY_FLAGS = ("preset", "selection", "animation", "start", "end", "clips")
 GLTF_SUFFIXES = (".glb", ".gltf")
 FBX_ONLY_FLAGS = ("preset", "copy_textures")
 UDIM_TOKENS = ("<udim>", "<uvtile>", "<f>", "u<u>_v<v>")
-
-
-def listing(items: list[Any], limit: int) -> dict[str, Any]:
-    return {"items": items[:limit], "shown": min(len(items), limit), "total": len(items)}
 
 
 def checked(reply: dict[str, Any], back: ReadBack) -> dict[str, Any]:
@@ -64,49 +63,34 @@ def is_gltf(path: str) -> bool:
     return Path(path).suffix.lower() in GLTF_SUFFIXES
 
 
-def old_module(what: str) -> CommandFailed:
-    return CommandFailed(
-        f"This Maya does not know {what} yet.",
-        hint="The Maya module is older than this bmaya: run `bmaya install` and restart that Maya.",
-    )
-
-
 def export_gltf(args: argparse.Namespace, params: dict[str, Any]) -> dict[str, Any]:
     """Exports through maya-glb-io and reads the file back."""
     manager = manager_for(args)
     try:
         reply = manager.call("export_gltf", params)
-    except BridgeCommandError as error:
-        if error.type == "UnknownCommand":
-            raise old_module("glTF export") from error
-        raise
     finally:
         note_autostart(manager)
     return checked(reply, read_back(reply["path"], reply.get("expected")))
 
 
-def refuse(message: str, hint: str) -> CommandFailed:
-    return CommandFailed(message, hint, code=EXIT_USAGE)
-
-
 def check_arguments(args: argparse.Namespace) -> None:
     if args.game_exporter:
         if args.path:
-            raise refuse(
+            raise usage(
                 "Give FILE.fbx or --game-exporter, not both.",
                 "--game-exporter writes to the paths set on the Game Exporter nodes.",
             )
         used = [flag for flag in FILE_ONLY_FLAGS if getattr(args, flag)]
         if used:
             names = ", ".join("--" + flag for flag in used)
-            raise refuse(
+            raise usage(
                 f"{names} cannot go with --game-exporter.",
                 "The Game Exporter nodes carry their own preset, set and frames. --clip NAME "
                 "narrows the export to one clip.",
             )
         return
     if not args.path:
-        raise refuse(
+        raise usage(
             "Give the file to write, or --game-exporter.",
             "bmaya export hero.fbx --preset godot, or bmaya export --game-exporter to export "
             "the way the scene's Game Exporter nodes are set up.",
@@ -115,20 +99,20 @@ def check_arguments(args: argparse.Namespace) -> None:
         used = [flag for flag in FBX_ONLY_FLAGS if getattr(args, flag)]
         if used:
             names = ", ".join("--" + flag.replace("_", "-") for flag in used)
-            raise refuse(
+            raise usage(
                 f"{names} cannot go with a glTF file.",
                 "glTF has no presets: it is Y-up, in metres, with textures embedded in .glb and "
                 "copied next to .gltf.",
             )
         return
     if args.clips:
-        raise refuse(
+        raise usage(
             "--clips goes with a .glb or .gltf file.",
             "An FBX gets one take: export each clip with --clip NAME, or all of them with "
             "--game-exporter.",
         )
     if args.copy_textures:
-        raise refuse(
+        raise usage(
             "--copy-textures goes with --game-exporter.",
             "Drop it, or export with --game-exporter.",
         )
@@ -194,11 +178,7 @@ def stopped(
             "what is left with --clip NAME.",
             code=EXIT_RETRY,
         )
-    hint = f"Written before it: {done}."
-    if "UnknownCommand" in error:
-        hint = (
-            "The Maya module is older than this bmaya: run `bmaya install` and restart that Maya."
-        )
+    hint = OLD_MODULE_HINT if "UnknownCommand" in error else f"Written before it: {done}."
     return CommandFailed(f"Game Exporter export stopped at {job['path']}: {error}", hint=hint)
 
 
@@ -211,10 +191,10 @@ def export_one(
     try:
         reply = manager.call("export_game_file", params)
     except BridgeCommandError as error:
-        code = EXIT_RETRY if error.type == "Timeout" else 1
+        code = EXIT_RETRY if timed_out(error) else EXIT_ERROR
         raise stopped(job, written, f"{error.type}: {error.message}", code) from error
     except BridgeConnectionError as error:
-        code = EXIT_RETRY if error.timed_out else 1
+        code = EXIT_RETRY if timed_out(error) else EXIT_ERROR
         raise stopped(job, written, str(error), code) from error
     return reply, read_back(reply["path"], job["expected"])
 
@@ -263,10 +243,6 @@ def export_game(args: argparse.Namespace) -> dict[str, Any]:
         session, plan = manager.call_session("plan_game_export", params)
         manager.override = session.id
         return export_jobs(manager, plan, args.copy_textures)
-    except BridgeCommandError as error:
-        if error.type == "UnknownCommand":
-            raise old_module("--game-exporter") from error
-        raise
     finally:
         note_autostart(manager)
 
