@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from bmaya_cli.journal import (
+    command_stats,
     describe_pending,
     find_crashes,
     find_session_log,
@@ -13,7 +14,7 @@ from bmaya_cli.journal import (
     session_logs,
 )
 
-from .conftest import CRASH_CODE, record
+from .conftest import CRASH_CODE, record, write_journal
 
 
 def test_session_logs_are_sorted_and_skip_other_files(logs: Path) -> None:
@@ -72,3 +73,22 @@ def test_pid_alive_tells_running_from_finished_processes() -> None:
     )
     assert not pid_alive(int(finished.stdout))
     assert not pid_alive(0)
+
+
+def test_stats_count_runs_failures_times_and_errors(tmp_path: Path) -> None:
+    write_journal(
+        tmp_path,
+        "20261112-090000-1.log",
+        [
+            record("start", id=1, client="a", command="exec", params={}),
+            record("end", id=1, ms=10, ok=True),
+            record("start", id=2, client="a", command="exec", params={}),
+            record("end", id=2, ms=30, ok=False, error={"message": "boom\nmore"}),
+            record("start", id=3, client="b", command="shot", params={}),
+        ],
+    )
+    stats = command_stats(tmp_path)
+    assert stats.sessions == 1
+    assert stats.runs == {"exec": 2, "shot": 1}
+    assert stats.failed == {"exec": 1} and stats.times == {"exec": [10.0, 30.0]}
+    assert stats.clients == {"a": 2, "b": 1} and stats.errors == {("exec", "boom"): 1}

@@ -15,6 +15,7 @@ from bmaya_cli.install import (
     uninstall,
 )
 from bmaya_cli.journal import (
+    command_stats,
     describe_pending,
     find_crashes,
     find_session_log,
@@ -229,8 +230,35 @@ def remove_stale(path: Path) -> None:
         pass
 
 
+def print_stats(logs: Path) -> int:
+    stats = command_stats(logs)
+    total = sum(stats.runs.values())
+    print(f"{total} commands in {stats.sessions} journals in {logs}")
+    if not total:
+        return 0
+    print()
+    print(f"  {'command':28} {'runs':>6} {'failed':>7} {'median ms':>10}")
+    for command, count in stats.runs.most_common():
+        spent = sorted(stats.times.get(command) or [0.0])
+        median = spent[len(spent) // 2]
+        print(f"  {command:28} {count:6} {stats.failed[command]:7} {median:10.0f}")
+    print()
+    print(
+        "clients: "
+        + ", ".join(f"{name or '?'} {count}" for name, count in stats.clients.most_common(8))
+    )
+    if stats.errors:
+        print()
+        print("most frequent errors:")
+        for (command, message), count in stats.errors.most_common(12):
+            print(f"  {count:4}  {command}: {message}")
+    return 0
+
+
 def cmd_logs(args: argparse.Namespace) -> int:
     logs = bmaya_home() / "logs"
+    if args.stats:
+        return print_stats(logs)
     session = args.session
     if args.crashes:
         found = [crash for crash in find_crashes(logs) if session in (None, crash.log.pid)]

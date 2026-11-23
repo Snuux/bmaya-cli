@@ -108,16 +108,17 @@ def test_only_newest_sessions_are_kept(home: Path) -> None:
     logs.mkdir()
     for index in range(35):
         stem = f"20260101-0000{index:02d}-100"
-        (logs / f"{stem}.log").write_text("{}\n", encoding="utf-8")
+        (logs / f"{stem}.log").write_text('{"event":"start"}\n', encoding="utf-8")
         (logs / f"{stem}.crash.log").write_text("", encoding="utf-8")
     (logs / "server-42.log").write_text("server\n", encoding="utf-8")
     journal = Journal(logs, crash_log=False)
     journal.close()
     sessions = sorted(path.name for path in logs.glob("*-*-*.log") if ".crash" not in path.name)
-    assert len(sessions) == 30
+    assert len(sessions) == 31
     assert journal.path.name in sessions
-    assert "20260101-000000-100.log" not in sessions
-    assert not (logs / "20260101-000005-100.crash.log").exists()
+    assert "20260101-000004-100.log" not in sessions
+    assert "20260101-000005-100.log" in sessions
+    assert not (logs / "20260101-000004-100.crash.log").exists()
     assert (logs / "20260101-000034-100.crash.log").exists()
     assert (logs / "server-42.log").exists()
 
@@ -133,3 +134,23 @@ def test_writes_from_many_threads_stay_whole_lines(journal: Journal) -> None:
     for thread in threads:
         thread.join()
     assert len(read_journal(journal.path)) == 1600
+
+
+def test_prune_keeps_journals_that_ran_commands_and_drops_old_empty_ones(tmp_path: Path) -> None:
+    from bmaya_bridge import journal
+
+    def write(stem: str, started: bool, age: float) -> Path:
+        path = tmp_path / f"{stem}.log"
+        event = '{"event":"start"}\n' if started else '{"event":"bridge_start"}\n'
+        path.write_text(event, encoding="utf-8")
+        os.utime(path, (1000.0 - age, 1000.0 - age))
+        return path
+
+    busy = [write(f"20261101-00000{index}-1", True, 0) for index in range(4)]
+    old_empty = write("20261102-000000-2", False, journal.EMPTY_SECONDS + 1)
+    new_empty = write("20261103-000000-3", False, 10)
+    journal.prune(tmp_path, keep=3, now=1000.0)
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
+        [path.name for path in busy[1:]] + [new_empty.name]
+    )
+    assert not old_empty.exists()

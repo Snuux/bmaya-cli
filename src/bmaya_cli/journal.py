@@ -1,9 +1,10 @@
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 SESSION_LOG = re.compile(r"^(\d{8}-\d{6})-(\d+)\.log$")
 LIFECYCLE = ("bridge_start", "bridge_stop")
@@ -48,6 +49,44 @@ def session_logs(directory: Path) -> list[SessionLog]:
 def find_session_log(directory: Path, pid: int) -> SessionLog | None:
     matching = [log for log in session_logs(directory) if log.pid == pid]
     return matching[-1] if matching else None
+
+
+class CommandStats(NamedTuple):
+    sessions: int
+    runs: Counter[str]
+    failed: Counter[str]
+    times: dict[str, list[float]]
+    clients: Counter[str]
+    errors: Counter[tuple[str, str]]
+
+
+def command_stats(directory: Path) -> CommandStats:
+    """Every journaled command: how often each ran and failed, how long it took, who sent it,
+    and the errors that came back most."""
+    runs: Counter[str] = Counter()
+    failed: Counter[str] = Counter()
+    times: dict[str, list[float]] = {}
+    clients: Counter[str] = Counter()
+    errors: Counter[tuple[str, str]] = Counter()
+    logs = session_logs(directory)
+    for log in logs:
+        started: dict[Any, dict[str, Any]] = {}
+        for record in read_records(log.path):
+            if record.get("event") == "start":
+                started[record.get("id")] = record
+                runs[str(record.get("command"))] += 1
+                clients[str(record.get("client") or "")] += 1
+            elif record.get("event") == "end" and record.get("id") in started:
+                command = str(started.pop(record.get("id")).get("command"))
+                times.setdefault(command, []).append(float(record.get("ms") or 0))
+                if not record.get("ok"):
+                    failed[command] += 1
+                    error = record.get("error") or {}
+                    message = (
+                        str(error.get("message", "")) if isinstance(error, dict) else str(error)
+                    )
+                    errors[(command, message.splitlines()[0][:100] if message else "")] += 1
+    return CommandStats(len(logs), runs, failed, times, clients, errors)
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:

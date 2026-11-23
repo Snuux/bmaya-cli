@@ -44,3 +44,7 @@ Show the last 50 records of one session:
 ```bash
 bmaya logs --session 1234 --tail 50
 ```
+
+## What agents ran
+
+`bmaya logs --stats` counts every command in the kept journals: how often each ran and failed, its median time, which clients sent them and the errors that came back most. The newest 30 journals that ran a command are kept; one of a Maya that ran none is deleted after a day.
