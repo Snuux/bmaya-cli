@@ -259,7 +259,10 @@ def cmd_logs(args: argparse.Namespace) -> int:
     logs = bmaya_home() / "logs"
     if args.stats:
         return print_stats(logs)
-    session = args.session
+    if not str(args.session).isdigit() and args.session != "":
+        print(f"error: --session takes a Maya pid, not {args.session!r}", file=sys.stderr)
+        return 2
+    session = int(args.session) if args.session != "" else None
     if args.crashes:
         found = [crash for crash in find_crashes(logs) if session in (None, crash.log.pid)]
         if not found:

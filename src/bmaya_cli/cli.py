@@ -1325,7 +1325,12 @@ def build_parser() -> argparse.ArgumentParser:
         module="admin",
         for_maya=False,
     )
-    logs.add_argument("--session", type=int, help="pid of the Maya session (default: newest)")
+    logs.add_argument(
+        "--session",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="pid of the Maya session (default: newest)",
+    )
     logs.add_argument("--tail", type=int, default=LOG_TAIL, help="records to show (default 20)")
     logs.add_argument("--crashes", action="store_true", help="list crashed sessions instead")
     logs.add_argument(
@@ -1345,10 +1350,8 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_demo",
         "build, check and export a prop in a running Maya (plain text)",
         module="demo",
-        for_maya=False,
     )
     demo.add_argument("--out", type=Path, default=Path("demo"), help="output folder")
-    demo.add_argument("--session", default="", help="session id when several Mayas run")
     for reader in (obj, shot, views, audit, diff, topo, uv, skin):
         add_state(reader)
     for sampler in (playblast, motion):

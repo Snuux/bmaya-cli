@@ -714,7 +714,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
     while pid_alive(pid) and time.monotonic() < deadline:
         time.sleep(STOP_POLL)
     manager.forget(session.id)
-    emit({"stopped": session.id, "scene": reply.get("scene", ""), "exited": not pid_alive(pid)})
+    emit({**reply, "stopped": session.id, "exited": not pid_alive(pid)})
     return EXIT_OK
 
 

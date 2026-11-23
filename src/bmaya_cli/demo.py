@@ -228,13 +228,11 @@ def describe_error(exc: Exception) -> str:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
-    return run_demo(args.out, args.session)
+    from bmaya_cli.commands import label_of
 
-
-def run_demo(out_dir: Path, session_id: str = "") -> int:
-    manager = SessionManager(override=session_id)
+    manager = SessionManager(label=label_of(args), override=getattr(args, "session", "") or "")
     try:
-        return Demo(manager, out_dir).run()
+        return Demo(manager, args.out).run()
     except SessionError as exc:
         print(f"Cannot run the demo: {exc}")
         print(

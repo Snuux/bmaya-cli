@@ -722,9 +722,12 @@ def test_wait_prints_the_late_result_and_keeps_asking_while_it_runs(
             raise answer
         return answer
 
-    one_maya(home, make_bridge, {"late_result": late})
+    one_maya(home, make_bridge, {"late_result": late, "get_scene_info": lambda params: {}})
+    run(capsys, "scene")
     code, out, _ = run(capsys, "wait")
     assert (code, out, answers) == (0, {"done": 1}, [])
+    state = json.loads((home / "clients" / "tester.json").read_text(encoding="utf-8"))
+    assert list(state["last_command"].values()) == ["get_scene_info"]
 
 
 def test_sessions_never_starts_maya_and_names_the_caller(
@@ -787,14 +790,13 @@ def test_start_waits_for_the_new_maya_and_makes_it_current(
 def test_stop_ends_the_maya_and_forgets_it(
     home: Path, make_bridge: BridgeFactory, capsys: Output, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bridge = one_maya(
-        home, make_bridge, {"stop": lambda params: {"stopped": True, "scene": "untitled"}}
-    )
+    reply = {"stopped": True, "scene": "untitled", "modified": True}
+    bridge = one_maya(home, make_bridge, {"stop": lambda params: reply})
     monkeypatch.setattr(commands, "pid_alive", lambda pid: False)
     run(capsys, "use", "111")
     code, out, _ = run(capsys, "stop", "--force")
     assert code == 0
-    assert out == {"stopped": "111", "scene": "untitled", "exited": True}
+    assert out == {"stopped": "111", "scene": "untitled", "modified": True, "exited": True}
     assert bridge.requests[-1]["params"] == {"force": True}
     assert json.loads((home / "clients" / "tester.json").read_text(encoding="utf-8")) == {
         "current": None,

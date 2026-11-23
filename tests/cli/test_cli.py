@@ -33,10 +33,12 @@ def test_command_flags_parse() -> None:
     logs = parser.parse_args(["logs", "--session", "12", "--tail", "5", "--crashes"])
     assert (logs.session, logs.tail, logs.crashes) == (12, 5, True)
     defaults = parser.parse_args(["logs"])
-    assert (defaults.session, defaults.tail, defaults.crashes) == (None, 20, False)
+    assert (defaults.session, defaults.tail, defaults.crashes) == ("", 20, False)
     demo = parser.parse_args(["demo"])
     assert demo.out == Path("demo")
     assert parser.parse_args(["demo", "--out", "x"]).out == Path("x")
+    before = parser.parse_args(["--session", "7", "--client", "me", "demo"])
+    assert (before.session, before.client) == ("7", "me")
 
 
 def test_unknown_command_is_rejected() -> None:
@@ -73,7 +75,10 @@ def test_logs_for_one_session(home: Path, logs: Path, capsys: pytest.CaptureFixt
     out = capsys.readouterr().out
     assert "end #1 ok in 3.2 ms" in out
     assert "start #2 execute_maya_code by claude-1" in out
+    assert main(["--session", "111", "logs", "--tail", "2"]) == 0
+    assert capsys.readouterr().out == out
     assert main(["logs", "--session", "999"]) == 1
+    assert main(["--session", "abc", "logs"]) == 2
 
 
 def test_logs_crashes_lists_unfinished_command_and_crash_log(

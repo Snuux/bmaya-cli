@@ -206,7 +206,8 @@ class SessionManager:
         session = self.resolve()
         client = self._client_for(session)
         self._last_used = session.id
-        self._last_command = {session.id: command}
+        if command != "late_result":
+            self._last_command[session.id] = command
         self._remember()
         try:
             return session, client.request(command, params)
