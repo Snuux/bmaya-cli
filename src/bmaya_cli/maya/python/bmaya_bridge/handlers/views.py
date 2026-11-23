@@ -512,6 +512,26 @@ def grown(box: Box | None, other: Box | None) -> Box | None:
     )
 
 
+def overlapping(meshes: list[str], parts: list[softrender.Part]) -> tuple[str, str] | None:
+    """Two meshes whose boxes share more than half of the smaller one."""
+    boxes = [softrender.bounds([part]) for part in parts]
+    for first in range(len(parts)):
+        for second in range(first + 1, len(parts)):
+            one, two = boxes[first], boxes[second]
+            if one is None or two is None or part_name(meshes[first]) == part_name(meshes[second]):
+                continue
+            shared = 1.0
+            smaller = 1.0
+            for axis in range(3):
+                shared *= max(
+                    0.0, min(one[1][axis], two[1][axis]) - max(one[0][axis], two[0][axis])
+                )
+                smaller *= max(1e-9, min(one[1][axis] - one[0][axis], two[1][axis] - two[0][axis]))
+            if shared > 0.5 * smaller:
+                return part_name(meshes[first]), part_name(meshes[second])
+    return None
+
+
 def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str]]:
     """Per mesh, the vertices a zone holds, and the nodes framed by their own box. A zone
     (`#ids`, `@node:r`, `joint>share`, `a+b`) frames its vertices; among plain names a joint
@@ -657,6 +677,13 @@ def get_model_views(
         for points in row_points
     ]
     row_boxes = [softrender.bounds(each) for each in row_parts]
+    named = [name for name in text_param(params, "names").split(",") if name.strip()]
+    stacked = overlapping(meshes, row_parts[0]) if len(named) > 1 and not marks else None
+    if stacked:
+        notes.append(
+            f"{stacked[0]} and {stacked[1]} lie over each other; "
+            f"bmaya views {stacked[0]} --compare {stacked[1]} draws them side by side"
+        )
     whole: Box | None = None
     for each in row_boxes:
         whole = grown(whole, each)

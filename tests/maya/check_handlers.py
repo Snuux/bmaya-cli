@@ -3208,7 +3208,11 @@ def check_views_rows() -> str:
         assert cmds.getAttr("lo_r.rotateZ") == 0 and cmds.getAttr("up_r.rotateY") == 0
 
         single = call("get_model_views", names="arm_r", views="front", max_size=400)
-        assert "rows" not in single, single
+        assert "rows" not in single and "note" not in single, single
+        twin = cmds.duplicate("arm_r", name="arm_twin")[0]
+        both = call("get_model_views", names=f"arm_r,{twin}", views="front", max_size=400)
+        assert "--compare arm_twin" in both["note"], both
+        cmds.delete(twin)
         fitted = call("get_model_views", names="arm_r", views="front", fit="lo_r", max_size=400)
         assert fitted["size"][0] < single["size"][0] * 0.8, (fitted["size"], single["size"])
         assert fitted["fitted"] == "lo_r", fitted
