@@ -191,3 +191,50 @@ def deformers(shape: str) -> dict[str, Any] | None:
             entry["influences"] = len(cmds.skinCluster(node, query=True, influence=True) or [])
         entries.append(entry)
     return {"items": entries, "shown": len(entries), "total": len(entries)}
+
+
+def said(found: dict[str, Any]) -> str:
+    if found["kind"] == "driven key":
+        return "a driven key on " + ", ".join(found.get("by") or [found["curve"]])
+    if found["kind"] == "constraint":
+        return f"a {found['type']}"
+    if found["kind"] == "network":
+        reads = found.get("from")
+        return "a node network" + (" reading " + ", ".join(reads[:2]) if reads else "")
+    if found["kind"] == "connection":
+        return found["from"]
+    return f"an {found['kind']}"
+
+
+def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list[str]:
+    """What a game file cannot carry: blend shape weights and joints that Maya nodes drive."""
+    issues = []
+    for transform in meshes:
+        shapes = cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []
+        nodes = cmds.ls(cmds.listHistory(shapes, pruneDagObjects=True) or [], type="blendShape")
+        for node in nodes:
+            driven = []
+            for item in blend_targets(node)["items"]:
+                found = item.get("driven")
+                if found and found["kind"] != "keys":
+                    driven.append(f"{item['target']} by {said(found)}")
+            if driven:
+                issues.append(
+                    f"{(cmds.ls(transform) or [transform])[0]}: {len(driven)} blend shape weights "
+                    f"of {node} are driven in Maya ({'; '.join(driven[:3])}"
+                    f"{'; ...' if len(driven) > 3 else ''}); the file keeps the targets but not "
+                    "what drives them, so drive them in the engine"
+                )
+    if not animation:
+        moved = []
+        for joint in joints:
+            found = driven_attributes(joint)
+            if found:
+                moved.append(f"{(cmds.ls(joint) or [joint])[0]} by {said(found['items'][0])}")
+        if moved:
+            issues.append(
+                f"{len(moved)} joints are set by Maya nodes ({'; '.join(moved[:3])}"
+                f"{'; ...' if len(moved) > 3 else ''}); without --animation the file holds only "
+                "the pose they have now, so drive them in the engine"
+            )
+    return issues

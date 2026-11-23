@@ -3368,7 +3368,18 @@ def check_drivers() -> str:
         expect_error(
             "get_object_info", "bmaya object", name="arm_r", state={"set": ["arm_bs.arm_bend=1"]}
         )
-        return "constraint, driven key, a node network, deformer order"
+
+        cmds.select("arm_r", "skin_root")
+        target = str(WORK_DIR / "drivers.fbx")
+        still = call("export_fbx", path=target, selection_only=True)["issues"]
+        lost = [line for line in still if "driven in Maya" in line]
+        assert len(lost) == 1, still
+        assert "arm_bend by a node network reading lo_r.rotateZ" in lost[0], lost
+        joints = [line for line in still if "joints are set by Maya nodes" in line]
+        assert joints and "lo_r by a driven key on drv_loc.translateY" in joints[0], still
+        moving = call("export_fbx", path=target, selection_only=True, animation=True)["issues"]
+        assert not any("joints are set" in line for line in moving), moving
+        return "constraint, driven key, a node network, deformer order, export losses"
     finally:
         cmds.delete(made + [loc, box, "arm_bend"])
 

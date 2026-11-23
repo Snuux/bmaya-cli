@@ -18,6 +18,9 @@ Units are not converted. `FBXExportConvertUnitString` has no effect in Maya 2027
 
 The path must end in `.fbx`. Missing folders are created, and the selection is restored after export.
 
+
+Both FBX and glTF exports list in `issues` what the file cannot carry: blend shape weights driven by Maya nodes (the targets are written, the driver is not), and, without `--animation`, joints that constraints, driven keys or node networks set (only their current pose is written). Drive those in the engine. `bmaya object NAME` shows each driver.
+
 ## Checks before writing
 
 The meshes that go into the file are checked first:

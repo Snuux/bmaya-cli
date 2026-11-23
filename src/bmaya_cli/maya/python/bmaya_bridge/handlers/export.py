@@ -7,7 +7,7 @@ from typing import Any
 from maya import cmds, mel
 
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _gltf
+from bmaya_bridge.handlers import _drivers, _gltf
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -269,8 +269,14 @@ def expectation(
     }
 
 
-def check_shapes(nodes: list[str], ignore: bool) -> list[str]:
+def check_shapes(nodes: list[str], ignore: bool, animation: bool = False) -> list[str]:
     blocking, issues = preflight(nodes)
+    meshes = mesh_transforms(nodes)
+    joints = skin_joints(meshes)
+    for node in nodes:
+        below = cmds.listRelatives(node, allDescendents=True, type="joint", fullPath=True) or []
+        joints += [joint for joint in below if joint not in joints]
+    issues += _drivers.export_losses(meshes, joints, animation)
     if blocking and not ignore:
         shown = "; ".join(blocking[:REFUSALS_SHOWN])
         more = len(blocking) - REFUSALS_SHOWN
@@ -327,7 +333,7 @@ def export_fbx(params: dict[str, Any]) -> dict[str, Any]:
         if clip:
             options["clip"] = clip
 
-    issues = check_shapes(nodes, bool_param(params, "ignore_checks"))
+    issues = check_shapes(nodes, bool_param(params, "ignore_checks"), animation)
     expected = expectation(nodes, options)
     ensure_fbx_plugin()
     reloaded = bool_param(params, "reload_fbx") and reload_fbx_plugin()
@@ -406,7 +412,7 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
     selection_only = bool_param(params, "selection_only")
     animations = gltf_animations(params, path)
     nodes = export_roots(selection_only)
-    issues = check_shapes(nodes, bool_param(params, "ignore_checks"))
+    issues = check_shapes(nodes, bool_param(params, "ignore_checks"), bool(animations))
     if cmds.upAxis(query=True, axis=True) == "z":
         issues.append(
             "the scene is Z-up and glTF is Y-up: the file is not turned, so it lies on its back "
