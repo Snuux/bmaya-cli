@@ -3275,6 +3275,56 @@ def check_bm_helpers() -> str:
         cmds.delete(made)
 
 
+def check_transfer_shapes() -> str:
+    body = cmds.polySphere(name="tr_body", subdivisionsX=24, subdivisionsY=16)[0]
+    puff = cmds.duplicate(body, name="puff")[0]
+    cmds.select(f"{puff}.vtx[*]")
+    tops = [
+        f"{puff}.vtx[{index}]"
+        for index in range(cmds.polyEvaluate(puff, vertex=True))
+        if cmds.pointPosition(f"{puff}.vtx[{index}]")[1] > 0.5
+    ]
+    cmds.move(0, 0.3, 0, tops, relative=True)
+    cmds.blendShape(puff, body, name="tr_body_bs", frontOfChain=True)
+    cmds.delete(puff)
+    cmds.select(clear=True)
+    root = cmds.joint(name="tr_root")
+    cmds.skinCluster(root, body)
+    cloth = cmds.polySphere(name="tr_cloth", radius=1.05, subdivisionsX=13, subdivisionsY=9)[0]
+    cmds.select(clear=True)
+    cloth_root = cmds.joint(name="tr_cloth_root")
+    cmds.skinCluster(cloth_root, cloth)
+    cmds.move(0, 0, 3, root, cloth_root)
+    try:
+        cmds.flushUndo()
+        done = call("transfer_shapes", name=body, to=cloth, follow=True)
+        assert done["made"] == "tr_cloth_blendShape" and done["source"] == "tr_body_bs", done
+        entry = done["targets"]["items"][0]
+        assert entry["target"] == "puff" and 0 < entry["verts"] < 117, entry
+        assert abs(entry["max_move"] - 0.3) < 0.02 and "far" not in done, done
+        cmds.undo()
+        assert not cmds.objExists("tr_cloth_blendShape"), "undo left the new blend shape"
+        cmds.redo()
+        assert cmds.getAttr("tr_cloth_blendShape.puff") == 0
+
+        top = cmds.pointPosition("tr_cloth.vtx[105]")
+        cmds.setAttr("tr_body_bs.puff", 1)
+        assert cmds.getAttr("tr_cloth_blendShape.puff") == 1
+        moved = cmds.pointPosition("tr_cloth.vtx[105]")
+        assert abs(moved[1] - top[1] - 0.3) < 0.02 and abs(moved[2] - 3) < 1e-3, (top, moved)
+        cmds.setAttr("tr_body_bs.puff", 0)
+
+        again = call("transfer_shapes", name=body, to=cloth)
+        assert again["targets"]["total"] == 0 and "puff" in again["skipped"][0], again
+        expect_error("transfer_shapes", "no target", name=body, to=cloth, targets="nope")
+        plain = cmds.polyCube(name="tr_plain")[0]
+        expect_error("transfer_shapes", "no blend shape", name=plain, to=body)
+        cmds.delete(plain)
+        return f"{entry['verts']} verts took the target, follows the source weight, undo clean"
+    finally:
+        cmds.delete(body, cloth, root, cloth_root)
+
+
 def check_drivers() -> str:
     made = arm_rig()
     loc = cmds.spaceLocator(name="drv_loc")[0]
@@ -3400,6 +3450,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("set_pose", check_set_pose),
     ("orient_joints", check_orient_joints),
     ("mirror_node", check_mirror_node),
+    ("transfer_shapes", check_transfer_shapes),
     ("get_topology", check_get_topology),
     ("get_uv", check_get_uv),
     ("bake_uv", check_bake_uv),

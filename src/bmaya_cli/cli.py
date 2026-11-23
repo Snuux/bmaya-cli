@@ -1155,6 +1155,32 @@ def build_parser() -> argparse.ArgumentParser:
     undo.add_argument("steps", nargs="?", type=int, default=1, help="how many steps (default 1)")
     undo.add_argument("--force", action="store_true", help="also undo the user's UI changes")
 
+    transfer = add(
+        "transfer",
+        "cmd_transfer",
+        "carry blend shape targets to another mesh, of any topology",
+        "Copies the blend shape targets of SOURCE to TARGET by closest point: each vertex of\n"
+        "TARGET, as it is before its deformers, takes the offsets of the nearest point on\n"
+        "SOURCE's base surface, blended across that triangle. Use it for clothes that must\n"
+        "follow body shapes, or after a retopology or an added loop. The meshes must overlap\n"
+        "in world space; `far` counts vertices farther than 5% of SOURCE's size from it.\n\n"
+        "The targets go into TARGET's first blend shape, or a new one in front of its other\n"
+        "deformers, under the same names, at weight 0; a name TARGET already has is skipped.\n"
+        "--follow connects each new weight to SOURCE's, so TARGET follows whatever drives the\n"
+        "source. In-between targets are left out and counted. One undo step.",
+        examples(
+            "bmaya transfer body shirt",
+            "bmaya transfer body shirt --targets breast,hips --follow",
+            "bmaya transfer body_old body_new        # after adding loops",
+        ),
+    )
+    transfer.add_argument("source", help="the mesh whose blend shape has the targets")
+    transfer.add_argument("target", help="the mesh that receives them")
+    transfer.add_argument("--targets", default="", metavar="A,B", help="only these targets")
+    transfer.add_argument(
+        "--follow", action="store_true", help="drive the new weights by the source's"
+    )
+
     wait = add(
         "wait",
         "cmd_wait",

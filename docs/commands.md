@@ -26,6 +26,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya bones ROOT --orient world\|xy\|=-zy [--up AXIS]` | New joint axes, joints kept in place, skins compensated so meshes do not move. |
 | `bmaya pose ROOT --bind` | Puts the skeleton at the pose its meshes were bound in. |
 | `bmaya mirror NAME [--axis x\|x=POS] [--name NEW]` | The other side of a mesh across a world plane, right side out; a skinned mesh brings its twin joints and its weights. A joint mirrors its chain. |
+| `bmaya transfer SOURCE TARGET [--targets A,B] [--follow]` | Blend shape targets carried to a mesh of any topology by closest point on the source's base surface; `--follow` drives the new weights by the source's. One undo step. |
 | `bmaya rig [ROOT]` | A rig's controls: keyable and driven attributes, values, limits, rotate order, keys, IK handles, constraints, ik/fk switches, character sets. |
 | `bmaya motion [NAME ...] [--frames 0:30\|--clip NAME] [--loop] [--contacts A,B] [--values] [--attrs A,B]` | Checks motion frame by frame: pops, flips, foot slide, sinking, loop seam, Euler jumps, keys off frames or outside clips. Reports measurements, and values per frame on request. |
 | `bmaya export FILE.fbx [--preset unity\|unreal\|godot] [--selection] [--animation] [--clip NAME]` | FBX export with an engine preset. `--clip` bakes one clip's frames into its own take. Meshes that would come out empty or inside out stop it; the written file is read back and what it lacks is listed in `issues`. |

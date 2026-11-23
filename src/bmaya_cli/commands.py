@@ -591,6 +591,16 @@ def cmd_mirror(args: argparse.Namespace) -> int:
     return forward(args, "mirror_node", params)
 
 
+def cmd_transfer(args: argparse.Namespace) -> int:
+    params = {
+        "name": args.source,
+        "to": args.target,
+        "targets": args.targets,
+        "follow": args.follow,
+    }
+    return forward(args, "transfer_shapes", params)
+
+
 def cmd_motion(args: argparse.Namespace) -> int:
     params = {
         "names": ",".join(args.names),
