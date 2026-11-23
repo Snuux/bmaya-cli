@@ -147,13 +147,38 @@ def with_state(args: argparse.Namespace, command: str, params: dict[str, Any]) -
     return {**params, "state": {"at": at, "set": sets}}
 
 
+# A parameter the bridge answers with a key of its own; an older bridge ignores the
+# parameter and leaves the key out, which would pass off an unchanged result as the asked one.
+ECHOES = (("state", "state", "--at/--with"), ("rows", "rows", "--row"), ("zone", "zone", "--zone"))
+
+
+def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -> None:
+    missing = [flag for key, echo, flag in ECHOES if params.get(key) and echo not in result]
+    if command == "get_model_views" and "compare" not in result:
+        if params.get("fit") and "fitted" not in result:
+            missing.append("--fit")
+        if (params.get("frames") or params.get("clip")) and "rows" not in result:
+            missing.append("--frames/--clip")
+    if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
+        missing.remove("--zone")
+    if missing:
+        raise CommandFailed(
+            f"This Maya runs an older bmaya bridge, which ignored {', '.join(missing)}: the "
+            "result would not show what was asked.",
+            hint="Run `bmaya install`, then restart that Maya (or `bmaya stop` a Maya without "
+            "a window and run the command again).",
+        )
+
+
 def call(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
     params = with_state(args, command, params)
     manager = manager_for(args)
     try:
-        return manager.call(command, params)
+        result = manager.call(command, params)
     finally:
         note_autostart(manager)
+    check_echoes(command, params, result)
+    return result
 
 
 def forward(args: argparse.Namespace, command: str, params: dict[str, Any]) -> int:

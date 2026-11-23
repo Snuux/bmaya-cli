@@ -13,6 +13,7 @@ from bmaya_cli.commands import (
     EXIT_USAGE,
     CommandFailed,
     absolute,
+    check_echoes,
     emit,
     manager_for,
     note_autostart,
@@ -138,6 +139,7 @@ def render_all(args: argparse.Namespace, folder: Path) -> tuple[dict[str, Any], 
     try:
         while True:
             session, reply = manager.call_session("render_frames", params)
+            check_echoes("render_frames", params, reply)
             manager.override = session.id
             calls += 1
             params["offset"] += reply["rendered"]

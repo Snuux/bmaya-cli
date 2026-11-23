@@ -27,8 +27,19 @@ def caller(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BMAYA_AUTOSTART", "off")
 
 
+def echoed(params: dict[str, Any]) -> dict[str, Any]:
+    """What a current bridge adds for the parameters it took."""
+    result: dict[str, Any] = {"got": params}
+    for key, answer in (("state", "state"), ("rows", "rows"), ("zone", "zone"), ("fit", "fitted")):
+        if params.get(key):
+            result[answer] = params[key]
+    if params.get("frames") or params.get("clip"):
+        result.setdefault("rows", [])
+    return result
+
+
 def echo(command: str) -> dict[str, Any]:
-    return {command: lambda params: {"got": params}}
+    return {command: echoed}
 
 
 def written_crate(params: dict[str, Any]) -> dict[str, Any]:
@@ -270,7 +281,7 @@ def test_views_maps_its_flags_and_moves_the_png(
 
     def views(params: dict[str, Any]) -> dict[str, Any]:
         temp.write_bytes(PNG)
-        return {"path": str(temp), "width": 1600, "height": 1600, "got": params}
+        return {"path": str(temp), "width": 1600, "height": 1600, **echoed(params)}
 
     one_maya(home, make_bridge, {"get_model_views": views})
     target = tmp_path / "hand.png"
@@ -688,6 +699,15 @@ def test_maya_that_is_still_starting_exits_with_retry_code(
     code, _, err = run(capsys, "scene")
     assert code == commands.EXIT_RETRY
     assert "Run the command again in about 15 seconds" in err
+
+
+def test_an_old_bridge_that_ignores_new_flags_is_named(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, {"get_model_views": lambda params: {"got": params}})
+    code, _, err = run(capsys, "views", "a", "--with", "k.rz=9", "--row", "", "--fit", "k")
+    assert code == commands.EXIT_ERROR
+    assert "--at/--with, --row, --fit" in err and "bmaya install" in err
 
 
 def test_wait_prints_the_late_result_and_keeps_asking_while_it_runs(
