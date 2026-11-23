@@ -15,6 +15,7 @@ Positions are in the scene unit and come as numpy arrays, one row per vertex, wo
     bm.triangles(mesh)            (T, 3) vertex triples
     bm.mirror(mesh, axis="x", at=0.0)  per vertex, its twin across the plane, and how far off
     bm.closest(mesh, xyz)         nearest points on the surface and their face ids
+    bm.zone(mesh, "thigh_l")       vertex ids of a zone: joint, joint>0.2, #0:20, @node:5, a+b
     bm.skin(mesh)                 weights and linear skinning: .names, .weights, .bind,
                                   .pose(bind_xyz) and .unpose(shown_xyz)
 """
@@ -29,7 +30,7 @@ from numpy.typing import ArrayLike
 
 from bmaya_bridge import undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _skin
+from bmaya_bridge.handlers import _skin, _zone
 
 AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
@@ -283,6 +284,11 @@ class Skin:
         rows = np.c_[cm, np.ones(len(cm))]
         inverse = np.linalg.inv(self.vertex_matrices())
         return np.einsum("va,vab->vb", rows, inverse)[:, :3] * scale()
+
+
+def zone(mesh: str, spec: str) -> np.ndarray:
+    """The vertex ids a zone holds, the same zones `views --fit` and `diff --zone` take."""
+    return np.array(_zone.required(mesh_path(mesh).fullPathName(), spec), dtype=int)
 
 
 def skin(mesh: str) -> Skin:

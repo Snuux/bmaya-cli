@@ -298,8 +298,10 @@ def build_parser() -> argparse.ArgumentParser:
         'framing, so they compare at a glance: --row "thigh_l.rx=90 knee_l.rz=120" holds\n'
         'those values for one row (spaces between them; an empty --row "" is the scene as\n'
         "it is; up to 8), --frames or --clip gives a row per frame (thinned to 8). The scene\n"
-        "goes back afterwards. --fit frames the views on these nodes and everything under\n"
-        "them, a joint on its chain, with at least a quarter of the model in view.",
+        "goes back afterwards. --fit frames the views on nodes and everything under them,\n"
+        "or on a zone, with at least a quarter of the model in view: a joint frames the\n"
+        "vertices it and its children move (thigh_l>0.2 for another share), #0:20,45 vertex\n"
+        "numbers, @knee_l:5 a ball around a node; join zones with +.",
         examples(
             "bmaya views crate -o crate.png",
             "bmaya views hand --views all -o hand.png",
@@ -361,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_frames(views, "a row of views per frame (thinned to 8)")
     views.add_argument(
-        "--fit", default="", metavar="A,B", help="frame the views on these nodes and their children"
+        "--fit", default="", metavar="A,B|ZONE", help="frame the views on these nodes or a zone"
     )
 
     playblast = add(
@@ -435,12 +437,18 @@ def build_parser() -> argparse.ArgumentParser:
         "two meshes as they are now, like a copy made before the edit.\n\n"
         "-o draws the mesh from several sides like `bmaya views`, each vertex colored by how\n"
         "far it moved: blue for not at all, through green and yellow, to red for the longest\n"
-        "move. Use it to see that an edit stayed where it should.",
+        "move. Use it to see that an edit stayed where it should.\n\n"
+        "--zone ZONE adds `zone`: the moves inside a part of the mesh and, under `outside`,\n"
+        "the moves everywhere else, so an edit meant for one part that reached the rest shows\n"
+        "as a count. A zone is a joint (the vertices it and the joints below it move by half or\n"
+        "more; thigh_l>0.2 for another share), vertex numbers (#0:20,45), a ball around a node\n"
+        "(@knee_l:5, radius in scene units), or several joined with +.",
         examples(
             "bmaya diff crate --mark        # before the edit",
             "bmaya diff crate               # after it",
             "bmaya diff crate -o moved.png --views front,top",
             "bmaya diff crate --against crate_backup",
+            "bmaya diff body --zone breast_l+breast_r   # did the edit stay on the chest?",
         ),
     )
     diff.add_argument("name", help="the mesh")
@@ -453,6 +461,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     diff.add_argument("--views", default="", metavar="A,B", help="views for -o, as in bmaya views")
     diff.add_argument("--size", type=int, default=0, help="longest side of the -o sheet")
+    diff.add_argument(
+        "--zone",
+        default="",
+        metavar="ZONE",
+        help="split the moves into this zone and the rest: thigh_l, thigh_l>0.2, #0:20,45, "
+        "@knee_l:5, a+b",
+    )
 
     topo = add(
         "topo",

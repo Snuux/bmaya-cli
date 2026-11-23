@@ -55,6 +55,17 @@ Get-Content build_crate.py -Raw | bmaya exec
 bmaya exec -f build_crate.py
 ```
 
+### Zones
+
+A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames it, `diff --zone ZONE` splits the moves into the zone and `outside`, `bm.zone(mesh, ZONE)` gives its vertex ids.
+
+- `thigh_l`: the vertices thigh_l and the joints below it move by half or more; `thigh_l>0.2` for another share.
+- `#0:20,45`: vertex numbers, ranges with both ends.
+- `@knee_l:5`: within 5 scene units of the node.
+- `a+b`: both.
+
+After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.
+
 ### The `bm` helpers
 
 `bm` is preloaded next to `cmds`: small helpers for the things scripts keep writing by hand. Positions are numpy arrays in the scene unit, world space, one row per vertex.
@@ -69,6 +80,7 @@ bmaya exec -f build_crate.py
 | `bm.edges`, `bm.neighbors`, `bm.triangles` | topology as index arrays |
 | `bm.mirror(mesh, "x", at=0)` | each vertex's twin across the plane and how far off it is |
 | `bm.closest(mesh, xyz)` | nearest surface points and their face ids |
+| `bm.zone(mesh, "thigh_l")` | vertex ids of a zone |
 | `bm.skin(mesh)` | `.names`, `.weights` (N, J), `.bind`, `.pose(bind_xyz)` (linear skinning with the joints as they stand), `.unpose(shown_xyz)` (an edit made in a pose, carried back before the skin) |
 
 ```bash

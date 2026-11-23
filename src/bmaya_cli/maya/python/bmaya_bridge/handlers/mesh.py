@@ -22,6 +22,7 @@ from bmaya_bridge.handlers._common import (
 )
 from bmaya_bridge.handlers._shapes import shape_problems
 from bmaya_bridge.handlers._skin import audit_skin
+from bmaya_bridge.handlers._zone import required
 from bmaya_bridge.meshcheck import Face, Vec
 
 MAX_MESHES = 50
@@ -533,6 +534,36 @@ def compare_marks(before: Mark, after: Mark) -> dict[str, Any]:
     return result
 
 
+def move_summary(before: list[Vec], after: list[Vec], tolerance: float) -> dict[str, Any]:
+    found = meshcheck.moves(before, after, tolerance)
+    summary: dict[str, Any] = {"verts": len(before), "moved": found.moved}
+    if found.box:
+        summary["max_move"] = rnd(found.max_move)
+        summary["moved_box"] = rnd_list(found.box[0] + found.box[1])
+    return summary
+
+
+def zone_moves(shape: str, spec: str, before: Mark, after: Mark) -> dict[str, Any]:
+    """The moves inside a zone and outside it: an edit meant for one part that reached the
+    rest shows under `outside`."""
+    inside = required(shape, spec)
+    kept = set(inside)
+    outside = [vertex for vertex in range(len(after.points)) if vertex not in kept]
+    tolerance = max(1e-9, MOVE_TOLERANCE * max(size_of(after.points) + [0.0]))
+    zone = move_summary(
+        [before.points[vertex] for vertex in inside],
+        [after.points[vertex] for vertex in inside],
+        tolerance,
+    )
+    zone["zone"] = spec
+    zone["outside"] = move_summary(
+        [before.points[vertex] for vertex in outside],
+        [after.points[vertex] for vertex in outside],
+        tolerance,
+    )
+    return zone
+
+
 def diff_mesh(params: dict[str, Any]) -> dict[str, Any]:
     name = text_param(params, "name")
     shape = single_mesh(name)
@@ -563,6 +594,9 @@ def diff_mesh(params: dict[str, Any]) -> dict[str, Any]:
         before = in_current_unit(found)
     result = {"name": after.name, "against": before.name if against else "mark"}
     result.update(compare_marks(before, after))
+    zone = text_param(params, "zone")
+    if zone and not result["topology_changed"]:
+        result["zone"] = zone_moves(shape, zone, before, after)
     if bool_param(params, "image"):
         draw_moves(shape, before, after, result, params, against)
     return result

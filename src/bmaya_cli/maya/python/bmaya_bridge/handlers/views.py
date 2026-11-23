@@ -10,9 +10,17 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from bmaya_bridge import framespec, skinweights, softrender, statespec, uvcheck
+from bmaya_bridge import framespec, skinweights, softrender, statespec, uvcheck, zonespec
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _sampling, _skin, _state, _timeline, framing, viewport
+from bmaya_bridge.handlers import (
+    _sampling,
+    _skin,
+    _state,
+    _timeline,
+    _zone,
+    framing,
+    viewport,
+)
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -504,25 +512,27 @@ def grown(box: Box | None, other: Box | None) -> Box | None:
     )
 
 
-def weighted_vertices(fit_paths: list[str], meshes: list[str]) -> tuple[list[list[int]], list[str]]:
-    """Per mesh, the vertices that the fitted joints and the joints below them move by half
-    or more; and the fitted nodes that are not joints moving any vertex, framed by their box."""
-    joints = [path for path in fit_paths if cmds.nodeType(path) == "joint"]
-    below = cmds.listRelatives(joints, allDescendents=True, type="joint", fullPath=True) or []
-    chain = set(cmds.ls(joints + below)) if joints else set()
-    picked: list[list[int]] = []
-    for shape in meshes:
-        rows = skin_rows(shape) if chain else None
-        picked.append(
-            [
-                vertex
-                for vertex, row in enumerate(rows or [])
-                if sum(weight for name, weight in row.items() if name in chain) >= 0.5
-            ]
-        )
-    moving = set(cmds.ls(joints)) if any(picked) else set()
-    plain = [path for path in fit_paths if cmds.ls(path)[0] not in moving]
-    return picked, plain
+def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str]]:
+    """Per mesh, the vertices a zone holds, and the nodes framed by their own box. A zone
+    (`#ids`, `@node:r`, `joint>share`, `a+b`) frames its vertices; among plain names a joint
+    frames the vertices it and the joints below it move by half or more, and a joint that moves
+    none, like any other node, its box and everything under it."""
+    if not text:
+        return [], []
+    if any(mark in text for mark in "#@>+"):
+        zones = zonespec.parse(text)
+        picked = [_zone.vertices(shape, zones) for shape in meshes]
+        if not any(picked):
+            raise BridgeError(
+                f"The zone '{text}' holds no vertex of these meshes.", hint=zonespec.ZONE_HINT
+            )
+        return picked, []
+    paths = framing.fit_nodes(text)
+    joints = [each for each in paths if cmds.nodeType(each) == "joint"]
+    zones = [zonespec.Zone("joint", node=each) for each in joints]
+    picked = [_zone.vertices(shape, zones) for shape in meshes] if zones else []
+    moving = joints if any(picked) else []
+    return picked, [each for each in paths if each not in moving]
 
 
 def padded(fit: Box, whole: Box) -> Box:
@@ -580,7 +590,7 @@ def get_model_views(
     notes: list[str] = []
     meshes = drawable(meshes, notes)
     rows = plan_rows(params)
-    fit_paths = framing.fit_nodes(text_param(params, "fit"))
+    fit_text = text_param(params, "fit")
     section_text = text_param(params, "section")
     tile_count = len(views) + (1 if section_text else 0)
     if len(rows) > 1:
@@ -610,7 +620,7 @@ def get_model_views(
     row_points: list[list[list[Vec]]] = []
     row_states: list[dict[str, Any]] = []
     fit_box: Box | None = None
-    picked, plain = weighted_vertices(fit_paths, meshes) if fit_paths else ([], [])
+    picked, plain = fit_targets(fit_text, meshes)
     per_unit = _sampling.linear_scale()
     for row in rows:
         with _state.holding(row.sets, row.frame) as report:
@@ -762,8 +772,8 @@ def get_model_views(
         result["rows"] = [
             {"label": row.label, **row_states[index]} for index, row in enumerate(rows)
         ]
-    if fit_paths:
-        result["fitted"] = [display_name(path) for path in fit_paths]
+    if fit_text:
+        result["fitted"] = fit_text
     if light:
         result["light"] = light
     if offscreen and not drawn:

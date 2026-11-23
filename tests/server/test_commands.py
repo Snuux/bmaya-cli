@@ -334,8 +334,10 @@ def test_mesh_edits_map_their_arguments(
             "image": False,
             "views": "",
             "max_size": 0,
+            "zone": "",
         }
     }
+    assert run(capsys, "diff", "crate", "--zone", "#0:3+arm")[1]["got"]["zone"] == "#0:3+arm"
     assert run(capsys, "diff", "crate", "--against", "old")[1]["got"]["against"] == "old"
     assert run(capsys, "remesh", "rock", "--to", "quads", "--faces", "800")[1] == {
         "got": {"name": "rock", "to": "quads", "edge": 0, "faces": 800, "keep_hard_edges": False}

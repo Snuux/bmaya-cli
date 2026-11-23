@@ -279,7 +279,13 @@ def cmd_diff(args: argparse.Namespace) -> int:
         "image": bool(args.output),
         "views": args.views,
         "max_size": args.size,
+        "zone": args.zone,
     }
+    if args.mark and args.zone:
+        raise usage(
+            "--zone reads the moves after the edit, not the mark.",
+            f"bmaya diff {args.name} --zone ZONE",
+        )
     if not args.output:
         return forward(args, "diff_mesh", params)
     result = call(args, "diff_mesh", params)

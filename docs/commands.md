@@ -11,7 +11,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya playblast OUT.gif\|OUT.mp4\|DIR [--frames\|--clip] [--camera C] [--fit A,B]` | Renders every frame and joins them into a GIF or MP4 with ffmpeg (PNG frames without it). For people to watch. |
 | `bmaya views [NAME ...] [-o FILE] [--views front,right,top,persp\|all] [--style parts\|silhouette\|xray\|weights\|influence\|shaded] [--joint J] [--section x\|y=12.5] [--no-wire] [--size N] [--compare OTHER\|mark] [--row STATE ...\|--frames\|--clip] [--fit A,B]` | Draws a model from several sides in one PNG: a color per mesh, edges on top, width and height on the straight-on views. `silhouette` for the shape, `xray` and `--section` for what is inside, `weights --joint J` and `influence` for skin weights, `shaded` for Maya's own render. `--compare` puts another mesh, or the mesh before an edit, beside it with both silhouettes overlaid. `--row` (a state per row) or `--frames` (a frame per row) stacks rows framed alike; `--fit` frames the views on a joint's part of the mesh or on nodes. |
 | `bmaya audit [NAME ...] [--symmetry x\|y\|z]` | Game-readiness check: counts, faces by kind, size, n-gons, non-manifold geometry, flipped or inward normals, UVs and their overlaps, materials, history, transforms, stray and instanced shapes, the opposite flag, skin weights, mirror symmetry. |
-| `bmaya diff NAME [--mark] [--against OTHER] [-o FILE] [--views A,B] [--size N]` | What an edit changed in a mesh: counts, size, area, volume, moved vertices and where they are. `-o` draws each vertex colored by how far it moved. |
+| `bmaya diff NAME [--mark] [--against OTHER] [--zone ZONE] [-o FILE] [--views A,B] [--size N]` | What an edit changed in a mesh: counts, size, area, volume, moved vertices and where they are. `--zone` splits the moves into a part of the mesh and the rest. `-o` draws each vertex colored by how far it moved. |
 | `bmaya topo NAME [--ids] [--gap G] [-o FILE [--tubes A,B]]` | Edge flow: shells, valence, closed edge loops around tubes, the tubes, and joint places in the middle of each run of close loops. `-o` draws them over the mesh. |
 | `bmaya uv NAME [--texture PNG] [--against MESH\|FILE] [-o FILE] \| --bake position,normal -o DIR` | UV layout: shells, texel density, coverage, overlaps, stretch, padding, a layout hash, textures, whether each texture fits the layout; a picture of the layout over the textures; position and normal maps baked into UV space. |
 | `bmaya remesh NAME [--to tris --edge L \| --to quads --faces N]` | Rebuilds the topology: even triangles, or quads with Maya's Retopologize. |
@@ -39,6 +39,10 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID]` | Starts a Maya, stops one that runs without a window. |
 | `bmaya guide` | Prints the manual for agents: working loop, Blender-to-Maya map, recipes. |
 | `bmaya install`, `uninstall`, `doctor`, `logs`, `demo` | Maya module, health check, command journal, demo. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
+
+## Zones
+
+`views --fit`, `diff --zone` and `bm.zone` in `exec` name part of a mesh with one string: a joint (`thigh_l`, the vertices it and the joints below it move by half or more; `thigh_l>0.2` for another share), vertex numbers (`#0:20,45`), a ball around a node (`@knee_l:5`, radius in scene units), or several joined with `+`. A zone that holds no vertex of the mesh is refused. `diff --zone` adds `zone` with `verts`, `moved`, `max_move`, `moved_box` inside it and the same under `outside` for the rest.
 
 ## Held state
 

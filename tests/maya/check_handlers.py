@@ -3187,7 +3187,7 @@ def check_views_rows() -> str:
         assert "rows" not in single, single
         fitted = call("get_model_views", names="arm_r", views="front", fit="lo_r", max_size=400)
         assert fitted["size"][0] < single["size"][0] * 0.8, (fitted["size"], single["size"])
-        assert fitted["fitted"] == ["lo_r"], fitted
+        assert fitted["fitted"] == "lo_r", fitted
 
         frames = call("get_model_views", names="arm_r", views="front", frames="1:24", max_size=800)
         assert len(frames["rows"]) == 8 and frames["rows"][-1] == {"label": "frame 24", "at": 24}
@@ -3275,7 +3275,38 @@ def check_bm_helpers() -> str:
         cmds.delete(made)
 
 
+def check_zones() -> str:
+    made = arm_rig()
+    try:
+        lower = bm_run("result = bm.zone('arm_r', 'lo_r').tolist()")
+        wider = bm_run("result = len(bm.zone('arm_r', 'lo_r>0.1'))")
+        assert 0 < len(lower) < wider < 156, (len(lower), wider)
+        ball = bm_run("result = len(bm.zone('arm_r', '@lo_r:1.5'))")
+        both = bm_run("result = len(bm.zone('arm_r', '#0:3+@lo_r:1.5'))")
+        assert 0 < ball < both <= ball + 4, (ball, both)
+
+        call("diff_mesh", name="arm_r", mark=True)
+        cmds.move(0, 0.5, 0, f"arm_r.vtx[{lower[0]}]", relative=True)
+        stayed = call("diff_mesh", name="arm_r", zone="lo_r")["zone"]
+        assert stayed["moved"] == 1 and stayed["outside"]["moved"] == 0, stayed
+        away = min(set(range(156)) - set(lower))
+        cmds.move(0, 0.5, 0, f"arm_r.vtx[{away}]", relative=True)
+        leaked = call("diff_mesh", name="arm_r", zone="lo_r")["zone"]
+        assert leaked["outside"]["moved"] == 1 and leaked["outside"]["max_move"] == 0.5, leaked
+
+        framed = call("get_model_views", names="arm_r", views="front", fit="#0:3", max_size=400)
+        assert framed["fitted"] == "#0:3", framed
+        expect_error("diff_mesh", "no vertex", name="arm_r", zone="up_l")
+        expect_error("diff_mesh", "not a joint", name="arm_r", zone="skin_plain")
+        expect_error("diff_mesh", "past the last", name="arm_r", zone="#500")
+        expect_error("get_model_views", "holds no vertex", names="arm_r", fit="@skin_plain:0.01")
+        return f"joint {len(lower)} verts, a ball, ids, moves outside the zone caught"
+    finally:
+        cmds.delete(made)
+
+
 EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
+    ("zones", check_zones),
     ("bm helpers", check_bm_helpers),
     ("held state", check_held_state),
     ("views rows", check_views_rows),
