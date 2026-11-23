@@ -15,7 +15,6 @@ NO_WEIGHT = 1e-6
 SUM_TOLERANCE = 1e-3
 CHANGE_TOLERANCE = 1e-7
 SAMPLES = 10
-DEFAULT_PRUNE = 0.01
 ROUND_DIGITS = 6
 SIDES = {"l": "r", "r": "l", "left": "right", "right": "left", "lf": "rt", "rt": "lf"}
 SEPARATORS = re.compile(r"([_.:\-| ]+)")
@@ -240,14 +239,6 @@ def other_side(name: str) -> str:
     word = found.group(1)
     twin = SIDES[word.lower()]
     return name[: found.start()] + swap_case(word, twin) + name[found.end() :]
-
-
-def mirrored_row(row: Row) -> Row:
-    mixed: Row = {}
-    for name, weight in row.items():
-        twin = other_side(name)
-        mixed[twin] = mixed.get(twin, 0.0) + weight
-    return mixed
 
 
 def renamer(spec: str) -> Callable[[str], str]:

@@ -11,7 +11,8 @@ import math
 from collections.abc import Sequence
 from typing import NamedTuple
 
-from bmaya_bridge.skeleton import largest_eigenvector
+from bmaya_bridge.skeleton import centroid, largest_eigenvector, length, sub
+from bmaya_bridge.uvcheck import shell_faces
 
 Vec = tuple[float, float, float]
 Edge = tuple[int, int]
@@ -77,48 +78,21 @@ def border_edges(faces: Sequence[Sequence[int]]) -> int:
 
 
 def shells(faces: Sequence[Sequence[int]]) -> int:
-    parent: dict[int, int] = {}
-
-    def root(vertex: int) -> int:
-        while parent.setdefault(vertex, vertex) != vertex:
-            parent[vertex] = parent[parent[vertex]]
-            vertex = parent[vertex]
-        return vertex
-
-    for face in faces:
-        first = root(face[0])
-        for vertex in face[1:]:
-            other = root(vertex)
-            if other != first:
-                parent[other] = first
-    return len({root(vertex) for vertex in parent})
+    return len(shell_faces(faces))
 
 
-def sub(a: Vec, b: Vec) -> Vec:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def length(a: Vec) -> float:
-    return math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
-
-
-def mean(points: Sequence[Vec]) -> Vec:
-    count = float(len(points))
-    return (
-        sum(point[0] for point in points) / count,
-        sum(point[1] for point in points) / count,
-        sum(point[2] for point in points) / count,
-    )
+def spread_matrix(points: Sequence[Vec], center: Vec) -> list[list[float]]:
+    offsets = [sub(point, center) for point in points]
+    return [
+        [sum(offset[row] * offset[column] for offset in offsets) for column in range(3)]
+        for row in range(3)
+    ]
 
 
 def main_axis(points: Sequence[Vec]) -> Vec:
     """The direction the points spread along most (first principal component)."""
-    middle = mean(points)
-    offsets = [sub(point, middle) for point in points]
-    spread = [
-        [sum(offset[row] * offset[column] for offset in offsets) for column in range(3)]
-        for row in range(3)
-    ]
+    middle = centroid(points)
+    spread = spread_matrix(points, middle)
     x, y, z = largest_eigenvector(spread)
     size = length((x, y, z)) or 1.0
     return (x / size, y / size, z / size)
@@ -126,11 +100,7 @@ def main_axis(points: Sequence[Vec]) -> Vec:
 
 def ring_normal(points: Sequence[Vec], center: Vec) -> Vec:
     """The normal of the plane a loop lies in: the axis the points spread along least."""
-    offsets = [sub(point, center) for point in points]
-    spread = [
-        [sum(offset[row] * offset[column] for offset in offsets) for column in range(3)]
-        for row in range(3)
-    ]
+    spread = spread_matrix(points, center)
     biggest = max(spread[index][index] for index in range(3)) or 1.0
     flipped = [
         [(biggest if row == column else 0.0) * 1.0001 - spread[row][column] for column in range(3)]
@@ -178,7 +148,7 @@ def loops(points: Sequence[Vec], faces: Sequence[Sequence[int]]) -> list[Loop]:
             continue
         ids = sorted({vertex for edge in walked for vertex in edge})
         ring = [points[index] for index in ids]
-        center = mean(ring)
+        center = centroid(ring)
         radius = sum(length(sub(point, center)) for point in ring) / len(ring)
         found.append(Loop(ids, center, radius, ring_normal(ring, center), walk_order(walked)))
     return found
@@ -336,4 +306,4 @@ def joint_loops(tube: Tube, shortest: int = RUN_LENGTH) -> list[list[int]]:
 
 
 def joint_place(loops_at: list[int], found: Sequence[Loop]) -> Vec:
-    return mean([found[index].center for index in loops_at])
+    return centroid([found[index].center for index in loops_at])

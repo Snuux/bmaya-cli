@@ -7,7 +7,10 @@ Thresholds scale with the size of what is checked, so they hold for a coin and a
 from __future__ import annotations
 
 import math
+from statistics import median
 from typing import Any, NamedTuple
+
+from bmaya_bridge.skeleton import rounded, sub
 
 Vec = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -57,26 +60,11 @@ class Setup(NamedTuple):
 
 
 def rnd(value: float, digits: int = 2) -> float | int:
-    rounded = round(float(value), digits)
-    if rounded == int(rounded):
-        return int(rounded)
-    return rounded
+    return rounded(value, digits)
 
 
 def label(value: float) -> float | int:
     return rnd(value, 3)
-
-
-def distance(a: Vec, b: Vec) -> float:
-    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2)
-
-
-def minus(a: Vec, b: Vec) -> Vec:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def length(a: Vec) -> float:
-    return math.sqrt(a[0] ** 2 + a[1] ** 2 + a[2] ** 2)
 
 
 def turn(a: Quat, b: Quat) -> float:
@@ -98,14 +86,6 @@ def multiply(a: Quat, b: Quat) -> Quat:
         aw * bz + ax * by - ay * bx + az * bw,
         aw * bw - ax * bx - ay * by - az * bz,
     )
-
-
-def median(values: list[float]) -> float:
-    ordered = sorted(values)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return ordered[middle]
-    return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
 def reference_size(points: list[Vec]) -> float:
@@ -173,7 +153,7 @@ def track_stats(track: Track, setup: Setup) -> dict[str, Any]:
     peak = 0.0
     peak_at = setup.frames[0]
     for index, following in steps_of(setup):
-        moved = distance(track.positions[index], track.positions[following])
+        moved = math.dist(track.positions[index], track.positions[following])
         path += moved
         speed = moved / per_frame(setup, index)
         if speed > peak:
@@ -194,7 +174,7 @@ def span_pops(track: Track, setup: Setup, first: int, last: int) -> list[dict[st
     turns = []
     for index in range(first, last):
         frames = per_frame(setup, index)
-        moves.append(distance(track.positions[index], track.positions[index + 1]) / frames)
+        moves.append(math.dist(track.positions[index], track.positions[index + 1]) / frames)
         turns.append(turn(track.rotations[index], track.rotations[index + 1]) / frames)
 
     issues = []
@@ -260,7 +240,7 @@ def planted_steps(track: Track, setup: Setup) -> list[int]:
 
 
 def velocity(track: Track, setup: Setup, index: int) -> Vec:
-    moved = minus(track.positions[index + 1], track.positions[index])
+    moved = sub(track.positions[index + 1], track.positions[index])
     frames = per_frame(setup, index)
     return (moved[0] / frames, moved[1] / frames, moved[2] / frames)
 
@@ -315,8 +295,8 @@ def contact_report(
 
         slides = []
         for index in steps:
-            drift = minus(horizontal(velocity(track, setup, index), setup.up), belt)
-            slides.append((index, length(drift)))
+            drift = sub(horizontal(velocity(track, setup, index), setup.up), belt)
+            slides.append((index, math.hypot(*drift)))
         sliding = [index for index, speed in slides if speed > SLIDE_SPEED * setup.size]
         speeds = dict(slides)
         for run in index_runs(sliding):
@@ -343,7 +323,7 @@ def contact_report(
                     "depth": rnd((ground - min(heights[i] for i in run)) * setup.unit),
                 }
             )
-    report["treadmill_speed"] = rnd(length(belt) * setup.fps * setup.unit)
+    report["treadmill_speed"] = rnd(math.hypot(*belt) * setup.fps * setup.unit)
     return report, issues
 
 
@@ -357,10 +337,10 @@ def loop_report(
     issues: list[dict[str, Any]] = []
     first = setup.spans[0][0] if setup.spans else 0
     last = setup.spans[-1][1] if setup.spans else len(setup.frames) - 1
-    travel = minus(root.positions[last], root.positions[first])
+    travel = sub(root.positions[last], root.positions[first])
 
     def relative(track: Track, index: int) -> tuple[Vec, Quat]:
-        offset = minus(track.positions[index], root.positions[index])
+        offset = sub(track.positions[index], root.positions[index])
         spin = multiply(conjugate(root.rotations[index]), track.rotations[index])
         return offset, spin
 
@@ -379,7 +359,7 @@ def loop_report(
             continue
         start_offset, start_spin = relative(track, first)
         end_offset, end_spin = relative(track, last)
-        move = distance(start_offset, end_offset)
+        move = math.dist(start_offset, end_offset)
         spun = turn(start_spin, end_spin)
         if move > LOOP_MOVE * setup.size or spun > LOOP_TURN:
             issues.append(
@@ -395,18 +375,18 @@ def loop_report(
         if contacts and track.path in contacts:
             continue
         speeds = [relative_velocity(track, index) for index in range(first, last)]
-        changes = [length(minus(speeds[i + 1], speeds[i])) for i in range(len(speeds) - 1)]
+        changes = [math.hypot(*sub(speeds[i + 1], speeds[i])) for i in range(len(speeds) - 1)]
         out_speed = speeds[0]
         in_speed = speeds[-1]
-        jump = length(minus(out_speed, in_speed))
+        jump = math.hypot(*sub(out_speed, in_speed))
         if jump > max(LOOP_SPEED_RATIO * max(changes), LOOP_SPEED_FLOOR * setup.size):
             issues.append(
                 {
                     "type": "loop_speed",
                     "node": track.name,
                     "frames": [label(setup.frames[first]), label(setup.frames[last])],
-                    "speed_out": rnd(length(out_speed) * setup.fps * setup.unit),
-                    "speed_in": rnd(length(in_speed) * setup.fps * setup.unit),
+                    "speed_out": rnd(math.hypot(*out_speed) * setup.fps * setup.unit),
+                    "speed_in": rnd(math.hypot(*in_speed) * setup.fps * setup.unit),
                 }
             )
     return {"root": root.name, "root_travel": [rnd(v * setup.unit) for v in travel]}, issues

@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.statespec import number
 
 MAX_FRAMES = 5000
 SPEC_HINT = (
@@ -19,11 +20,8 @@ def label(value: float) -> str:
 
 
 def parse_number(text: str, spec: str) -> float:
-    try:
-        value = float(text)
-    except ValueError:
-        raise BridgeError(f"Bad frame spec '{spec}'.", hint=SPEC_HINT) from None
-    if not math.isfinite(value):
+    value = number(text)
+    if value is None:
         raise BridgeError(f"Bad frame spec '{spec}'.", hint=SPEC_HINT)
     return value
 

@@ -89,7 +89,10 @@ def test_joints_pair_across_sides_by_name(name: str, twin: str) -> None:
 
 
 def test_a_mirrored_row_moves_weights_to_the_other_side() -> None:
-    assert skinweights.mirrored_row({"arm_r": 0.6, "spine": 0.4}) == {"arm_l": 0.6, "spine": 0.4}
+    assert skinweights.renamed_row({"arm_r": 0.6, "spine": 0.4}, skinweights.other_side) == {
+        "arm_l": 0.6,
+        "spine": 0.4,
+    }
 
 
 def test_rename_takes_a_pattern_and_pairs() -> None:

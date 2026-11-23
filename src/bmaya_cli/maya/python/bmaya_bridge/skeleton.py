@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 from collections.abc import Callable, Sequence
+from statistics import median
 from typing import Any, NamedTuple
 
 from bmaya_bridge.skinweights import other_side
@@ -319,14 +320,6 @@ def common_ratio(ratios: list[float]) -> float:
 
 def over(offsets: list[float], tolerance: float) -> int:
     return sum(1 for offset in offsets if offset > tolerance)
-
-
-def median(values: list[float]) -> float:
-    ordered = sorted(values)
-    middle = len(ordered) // 2
-    if len(ordered) % 2:
-        return ordered[middle]
-    return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
 def refined_fit(source: list[Vec], target: list[Vec], tolerance: float) -> Fit | None:

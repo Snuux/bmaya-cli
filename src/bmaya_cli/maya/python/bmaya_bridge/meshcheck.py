@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from typing import NamedTuple
 
-from bmaya_bridge.uvcheck import face_area_3d
+from bmaya_bridge.uvcheck import face_area_3d, signed_area
 
 Vec = tuple[float, float, float]
 Face = list[int]
@@ -129,20 +129,13 @@ def symmetry(points: list[Vec], axis: int, at: float, tolerance: float) -> Symme
         twin[axis] = 2.0 * at - point[axis]
         tx, ty, tz = twin
         cx, cy, cz = cell_of((tx, ty, tz), tolerance)
-        found = False
-        for x in (cx - 1, cx, cx + 1):
-            for y in (cy - 1, cy, cy + 1):
-                for z in (cz - 1, cz, cz + 1):
-                    for ox, oy, oz in cells.get((x, y, z), ()):
-                        if (ox - tx) ** 2 + (oy - ty) ** 2 + (oz - tz) ** 2 <= limit:
-                            found = True
-                            break
-                    if found:
-                        break
-                if found:
-                    break
-            if found:
-                break
+        found = any(
+            (ox - tx) ** 2 + (oy - ty) ** 2 + (oz - tz) ** 2 <= limit
+            for x in (cx - 1, cx, cx + 1)
+            for y in (cy - 1, cy, cy + 1)
+            for z in (cz - 1, cz, cz + 1)
+            for ox, oy, oz in cells.get((x, y, z), ())
+        )
         if not found:
             unmatched.append(point)
     return Symmetry(len(points) - len(unmatched), len(unmatched), unmatched[:SAMPLES])
@@ -183,13 +176,4 @@ def move_shares(before: list[Vec], after: list[Vec], tolerance: float) -> list[f
 
 def flipped_uv_faces(face_uvs: list[list[tuple[float, float]]]) -> int:
     """Faces whose UVs run the other way round than the face: mirrored in the texture."""
-    flipped = 0
-    for uvs in face_uvs:
-        area = 0.0
-        for index in range(len(uvs)):
-            u, v = uvs[index]
-            next_u, next_v = uvs[(index + 1) % len(uvs)]
-            area += u * next_v - next_u * v
-        if area < -1e-12:
-            flipped += 1
-    return flipped
+    return sum(1 for uvs in face_uvs if signed_area(uvs) < -5e-13)

@@ -11,10 +11,10 @@ No character in these means anything to bash or PowerShell, so they need no quot
 
 from __future__ import annotations
 
-import math
 from typing import NamedTuple
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.statespec import number
 
 ZONE_HINT = (
     "A zone is a joint (thigh_l, or thigh_l=0.2 for another weight share), vertex numbers "
@@ -40,11 +40,8 @@ def bad(text: str, why: str = "") -> BridgeError:
 
 
 def finite(text: str, whole: str) -> float:
-    try:
-        value = float(text)
-    except ValueError:
-        raise bad(whole) from None
-    if not math.isfinite(value):
+    value = number(text)
+    if value is None:
         raise bad(whole)
     return value
 
