@@ -3342,6 +3342,23 @@ def check_transfer_shapes() -> str:
         assert abs(moved[1] - top[1] - 0.3) < 0.02 and abs(moved[2] - 3) < 1e-3, (top, moved)
         cmds.setAttr("tr_body_bs.puff", 0)
 
+        cmds.select(cloth, cloth_root)
+        written = str(WORK_DIR / "cloth.fbx")
+        exported = call("export_fbx", path=written, selection_only=True)
+        assert any("puff by tr_body_bs.puff" in line for line in exported["issues"]), exported
+        before = set(cmds.ls(type="blendShape"))
+        mel.eval("FBXImportMode -v add")
+        cmds.file(written, i=True, type="FBX", namespace="back")
+        loaded = [node for node in cmds.ls(type="blendShape") if node not in before]
+        assert loaded and "puff" in (cmds.aliasAttr(loaded[0], query=True) or []), loaded
+        mesh = cmds.ls("back:tr_cloth", long=True)[0]
+        rest = cmds.pointPosition(f"{mesh}.vtx[105]")
+        cmds.setAttr(f"{loaded[0]}.puff", 1)
+        lifted = cmds.pointPosition(f"{mesh}.vtx[105]")
+        assert abs(lifted[1] - rest[1] - 0.3) < 0.02, (rest, lifted)
+        cmds.delete(cmds.ls("back:*"))
+        cmds.namespace(removeNamespace="back")
+
         again = call("transfer_shapes", name=body, to=cloth)
         assert again["targets"]["total"] == 0 and "puff" in again["skipped"][0], again
         expect_error("transfer_shapes", "no target", name=body, to=cloth, targets="nope")

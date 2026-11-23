@@ -35,6 +35,18 @@ def is_leaf(node: str) -> bool:
     )
 
 
+def is_control(plug: str) -> bool:
+    """A value someone sets by hand: a channel of a DAG node, or a keyable attribute of any
+    node, like another blend shape's weight. A utility node's output is neither."""
+    owner = plug.split(".", 1)[0]
+    if is_leaf(owner):
+        return True
+    try:
+        return bool(cmds.getAttr(plug, keyable=True))
+    except (RuntimeError, ValueError):
+        return False
+
+
 def leaf_sources(node: str) -> tuple[list[str], list[str]]:
     """The plugs on DAG nodes a network of utility nodes reads, and the node types passed."""
     found: list[str] = []
@@ -61,7 +73,7 @@ def leaf_sources(node: str) -> tuple[list[str], list[str]]:
             for index in range(1, len(pairs), 2):
                 upstream = pairs[index]
                 owner = upstream.split(".", 1)[0]
-                if is_leaf(owner) or cmds.nodeType(owner) == "time":
+                if is_control(upstream) or cmds.nodeType(owner) == "time":
                     name = short(upstream)
                     if name not in found:
                         found.append(name)
@@ -101,7 +113,7 @@ def describe(plug: str) -> dict[str, Any] | None:
         entry: dict[str, Any] = {"kind": "driven key", "curve": node}
         if drivers:
             owner = drivers[0].split(".", 1)[0]
-            entry["by"] = [short(drivers[0])] if is_leaf(owner) else leaf_sources(owner)[0]
+            entry["by"] = [short(drivers[0])] if is_control(drivers[0]) else leaf_sources(owner)[0]
         return entry
     if cmds.objectType(node, isAType="constraint"):
         targets = cmds.listConnections(node + ".target", source=True, destination=False) or []
@@ -113,7 +125,7 @@ def describe(plug: str) -> dict[str, Any] | None:
         return {"kind": "constraint", "node": node, "type": kind, "targets": names}
     if kind == "expression":
         return {"kind": "expression", "node": node}
-    if is_leaf(node):
+    if is_control(source):
         return {"kind": "connection", "from": short(source)}
     sources, through = leaf_sources(node)
     entry = {"kind": "network", "node": node, "through": through}
