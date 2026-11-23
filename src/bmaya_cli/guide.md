@@ -55,6 +55,33 @@ Get-Content build_crate.py -Raw | bmaya exec
 bmaya exec -f build_crate.py
 ```
 
+### The `bm` helpers
+
+`bm` is preloaded next to `cmds`: small helpers for the things scripts keep writing by hand. Positions are numpy arrays in the scene unit, world space, one row per vertex.
+
+| Helper | Gives |
+|---|---|
+| `bm.points(mesh)` | vertices as shown, deformers applied |
+| `bm.points(mesh, bind=True)` | vertices before any deformer (the Orig mesh) |
+| `bm.set_points(mesh, xyz, bind=False)` | writes vertices as one undo step; a deformed mesh takes only `bind=True` |
+| `bm.matrix(node)` | 4x4 world matrix, rows x, y, z, position |
+| `bm.turn(node, "y", 30)`, `bm.aim(joint, "z", 45)`, `bm.twist(joint, 20)` | turn around a world axis through the pivot; swing a bone toward a world direction (all the way without degrees); turn a joint around its bone |
+| `bm.edges`, `bm.neighbors`, `bm.triangles` | topology as index arrays |
+| `bm.mirror(mesh, "x", at=0)` | each vertex's twin across the plane and how far off it is |
+| `bm.closest(mesh, xyz)` | nearest surface points and their face ids |
+| `bm.skin(mesh)` | `.names`, `.weights` (N, J), `.bind`, `.pose(bind_xyz)` (linear skinning with the joints as they stand), `.unpose(shown_xyz)` (an edit made in a pose, carried back before the skin) |
+
+```bash
+bmaya exec <<'PY'
+s = bm.skin("body")
+shown = bm.points("body")
+fixed = shown + offsets            # an edit worked out in the pose
+bm.set_points("body_target", s.unpose(fixed))
+PY
+```
+
+Use them instead of writing your own skinning math, `MItMeshEdge` loops or matrix-to-rotate conversions. `bm.skin` refuses dual quaternion skinning, and its `bind` leaves out blend shape offsets in front of the skin.
+
 ## Dedicated commands first
 
 - `bmaya audit [NAME ...]` instead of hand-written topology checks, `bmaya topo NAME` instead of walking edge loops yourself.

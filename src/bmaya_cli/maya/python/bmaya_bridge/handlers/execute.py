@@ -43,6 +43,13 @@ def clip(text: str) -> tuple[str, bool]:
     return f"{text[:head]}\n... [{cut} chars cut] ...\n{text[-tail:]}", True
 
 
+def helpers() -> object:
+    """`bm`, imported on first use: it loads numpy, which a plain `exec` does not need."""
+    from bmaya_bridge.handlers import _bm
+
+    return _bm
+
+
 def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
     code = params.get("code") or ""
     if not code.strip():
@@ -67,6 +74,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         "cmds": cmds,
         "mel": mel,
         "om": om,
+        "bm": helpers(),
     }
     out = io.StringIO()
     err = io.StringIO()

@@ -3199,7 +3199,84 @@ def check_views_rows() -> str:
         cmds.delete(made)
 
 
+def bm_run(code: str) -> Any:  # noqa: ANN401
+    return call("execute_maya_code", code=code).get("result")
+
+
+def check_bm_helpers() -> str:
+    made = arm_rig()
+    try:
+        skinning = bm_run(
+            "import numpy as np\n"
+            "cmds.setAttr('lo_r.rz', 70)\n"
+            "cmds.setAttr('up_r.ry', -25)\n"
+            "s = bm.skin('arm_r')\n"
+            "shown = bm.points('arm_r')\n"
+            "posed = s.pose(s.bind)\n"
+            "back = s.unpose(shown)\n"
+            "result = [float(abs(posed - shown).max()), float(abs(back - s.bind).max()),\n"
+            "          s.weights.shape[1], float(abs(s.weights.sum(1) - 1).max())]\n"
+        )
+        assert skinning[0] < 1e-6 and skinning[1] < 1e-6, skinning
+        assert skinning[2] == 4 and skinning[3] < 1e-6, skinning
+        cmds.setAttr("lo_r.rz", 0)
+        cmds.setAttr("up_r.ry", 0)
+
+        turned = bm_run(
+            "import numpy as np\n"
+            "bm.turn('lo_r', 'y', 90)\n"
+            "end = bm.matrix('end_r')[3, :3]\n"
+            "bm.turn('lo_r', 'y', -90)\n"
+            "bm.aim('lo_r', 'y')\n"
+            "up = bm.bone('lo_r')\n"
+            "bm.aim('lo_r', 'x')\n"
+            "bm.twist('up_r', 30)\n"
+            "result = [end.round(4).tolist(), up.round(6).tolist(),\n"
+            "          bm.bone('up_r').round(6).tolist()]"
+        )
+        assert turned[0] == [6, 0, -4], turned
+        assert turned[1] == [0, 1, 0] and turned[2] == [1, 0, 0], turned
+        cmds.setAttr("up_r.rotate", 0, 0, 0)
+        cmds.setAttr("lo_r.rotate", 0, 0, 0)
+
+        cmds.flushUndo()
+        call(
+            "execute_maya_code",
+            code="bm.set_points('arm_r', bm.points('arm_r', bind=True) * 2, bind=True)",
+        )
+        wide = bm_run("result = float(bm.points('arm_r')[:, 0].max())")
+        assert abs(wide - 20) < 1e-6, wide
+        cmds.undo()
+        assert abs(bm_run("result = float(bm.points('arm_r')[:, 0].max())") - 10) < 1e-6
+        expect_error(
+            "execute_maya_code", "deformed", code="bm.set_points('arm_r', bm.points('arm_r'))"
+        )
+
+        shape = bm_run(
+            "twins, gaps = bm.mirror('skin_plain', 'x')\n"
+            "near, faces = bm.closest('skin_plain', [[0, 0, 5], [0.2, 0, 0]])\n"
+            "result = [int(gaps.max() < 1e-6), sorted(set(twins.tolist())) == list(range(8)),\n"
+            "          near.round(4).tolist(), len(bm.edges('skin_plain')),\n"
+            "          len(bm.triangles('skin_plain')),\n"
+            "          sorted(bm.neighbors('skin_plain')[0].tolist())]"
+        )
+        assert shape[0] == 1 and shape[1] is True, shape
+        assert shape[2][0] == [0, 0, 0.5] and shape[3] == 12 and shape[4] == 12, shape
+        assert len(shape[5]) == 3, shape
+
+        cmds.currentUnit(linear="m")
+        try:
+            metres = bm_run("result = float(bm.points('arm_r')[:, 0].max())")
+            assert abs(metres - 0.1) < 1e-9, metres
+        finally:
+            cmds.currentUnit(linear="cm")
+        return "skinning matches Maya to 1e-6, turns, undoable points, mirror, closest, metres"
+    finally:
+        cmds.delete(made)
+
+
 EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
+    ("bm helpers", check_bm_helpers),
     ("held state", check_held_state),
     ("views rows", check_views_rows),
     ("projection", check_projection),

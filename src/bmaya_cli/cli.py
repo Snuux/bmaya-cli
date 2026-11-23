@@ -184,7 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
         "(OpenMaya 2) are already imported. Assign to a variable named `result` to get a value\n"
         "back; what the code prints comes back as `stdout`.\n\n"
         "The code comes from the argument, from -f FILE, or from stdin. Use stdin or a file for\n"
-        "anything with quotes or several lines, so the shell does not mangle it.",
+        "anything with quotes or several lines, so the shell does not mangle it.\n\n"
+        "`bm` holds helpers that return numpy arrays in the scene unit: bm.points(mesh),\n"
+        "bm.points(mesh, bind=True), bm.set_points (one undo step), bm.matrix, bm.turn,\n"
+        "bm.aim, bm.twist, bm.edges, bm.neighbors, bm.triangles, bm.mirror, bm.closest and\n"
+        "bm.skin(mesh) with .weights, .pose() and .unpose(). print(bm.__doc__) lists them.",
         examples(
             'bmaya exec "result = cmds.ls(selection=True)"',
             "bmaya exec -f build_barrel.py",
@@ -193,6 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
             "result = cmds.ls(cube, long=True)",
             "PY",
             "Get-Content build.py -Raw | bmaya exec     # PowerShell",
+            "bmaya exec \"result = bm.points('body').max(axis=0).tolist()\"",
         ),
     )
     execute.add_argument(
