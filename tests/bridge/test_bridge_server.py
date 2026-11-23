@@ -191,6 +191,34 @@ def test_timeout_reply_while_job_keeps_running(
     client.close()
 
 
+def test_a_command_queued_behind_another_says_it_waits(
+    make_bridge: Callable[..., BridgeServer],
+) -> None:
+    started = threading.Event()
+    release = threading.Event()
+
+    def blocking(params: dict[str, Any]) -> dict[str, Any]:
+        started.set()
+        release.wait(10)
+        return {}
+
+    bridge = make_bridge({"blocking": blocking, "echo": echo}, timeout=0.2)
+    first = Client(bridge.port, bridge.token, name="first")
+    second = Client(bridge.port, bridge.token, name="second")
+    worker = threading.Thread(target=lambda: first.call("blocking"))
+    worker.start()
+    assert started.wait(5)
+    reply = second.call("echo", {"n": 1})
+    assert "waiting behind another client's command" in reply["error"]["message"]
+    queued = second.call("late_result", {"wait": 0})
+    assert "waiting" in queued["error"]["message"], queued
+    release.set()
+    worker.join(5)
+    assert second.call("late_result", {"wait": 5})["ok"] is True
+    first.close()
+    second.close()
+
+
 def test_two_clients_are_served_concurrently(make_bridge: Callable[..., BridgeServer]) -> None:
     started = threading.Event()
     release = threading.Event()

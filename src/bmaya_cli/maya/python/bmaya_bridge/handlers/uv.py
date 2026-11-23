@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import glob
 import math
 import os
-import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import maya.api.OpenMaya as om
@@ -36,7 +34,6 @@ FITS_MOST = 4
 MOST_FACES = 250_000
 BAKE_MOST = 2048
 IMAGE_MEGABYTES = 4096
-TILE_TOKENS = re.compile(r"<udim>|<uvtile>|<u>|<v>|<f>|u<u>_v<v>", re.IGNORECASE)
 DEFAULT_SIZE = 1024
 SHEET = 1600
 STRETCH_LIMIT = 2.0
@@ -120,14 +117,12 @@ def texture_entry(node: str, shader: str) -> dict[str, Any]:
         "node": node,
         "path": path.replace("\\", "/"),
         "slot": slot,
-        "found": bool(path) and os.path.isfile(path),
     }
-    first = path if entry["found"] else ""
-    if path and (cmds.getAttr(node + ".uvTilingMode") or TILE_TOKENS.search(path)):
-        tiles = sorted(glob.glob(TILE_TOKENS.sub("*", path)))
-        entry["tiles"] = len(tiles)
-        entry["found"] = bool(tiles)
-        first = tiles[0] if tiles else ""
+    files = viewport.texture_files(node)
+    entry["found"] = bool(files)
+    if path and (cmds.getAttr(node + ".uvTilingMode") or viewport.TILE_TOKENS.search(path)):
+        entry["tiles"] = len(files)
+    first = files[0] if files else ""
     if first:
         size = qt_gui().QImageReader(first).size()
         if size.width() > 0:

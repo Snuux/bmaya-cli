@@ -2610,8 +2610,16 @@ def check_orient_joints() -> str:
         twist = cmds.joint(name="or_twist_r", position=(6.0, 0.0, 0.5))
         cmds.parent(twist, "or_lo_r")
         cmds.reorder(twist, front=True)
+        tip_holder = cmds.group(empty=True, name="or_tip_gap", parent="or_end_r")
+        cmds.select(clear=True)
+        tip = cmds.joint(name="or_tip_r", position=(9.0, 0.0, 0.0))
+        cmds.parent(tip, tip_holder)
         places = {joint: world_at(joint) for joint in ("or_lo_r", "or_end_r", "or_twist_r")}
         kept = call("orient_joints", names="or_arm_r", orient="xy")
+        tip_axes = joint_axes("or_tip_r")
+        end_axes = joint_axes("or_end_r")
+        tip_off = max(abs(tip_axes[r][c] - end_axes[r][c]) for r in range(3) for c in range(3))
+        assert tip_off < 1e-6, ("a leaf under a transform follows its joint", tip_axes, end_axes)
         for joint, at in places.items():
             gap_off = max(abs(a - b) for a, b in zip(world_at(joint), at, strict=True))
             assert gap_off < 1e-4, (joint, at, world_at(joint))

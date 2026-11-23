@@ -8,6 +8,8 @@ from __future__ import annotations
 import math
 from typing import NamedTuple
 
+from bmaya_bridge.uvcheck import face_area_3d
+
 Vec = tuple[float, float, float]
 Face = list[int]
 
@@ -46,22 +48,9 @@ def face_volume(points: list[Vec], face: Face) -> float:
     return total
 
 
-def face_area(points: list[Vec], face: Face) -> float:
-    ax, ay, az = points[face[0]]
-    total = 0.0
-    for index in range(1, len(face) - 1):
-        bx, by, bz = points[face[index]]
-        cx, cy, cz = points[face[index + 1]]
-        ux, uy, uz = bx - ax, by - ay, bz - az
-        vx, vy, vz = cx - ax, cy - ay, cz - az
-        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-        total += math.sqrt(nx * nx + ny * ny + nz * nz) / 2.0
-    return total
-
-
 def measure(points: list[Vec], faces: list[Face]) -> tuple[float, float]:
     """Surface area and enclosed volume; the volume means something for a closed mesh only."""
-    area = sum(face_area(points, face) for face in faces)
+    area = sum(face_area_3d([points[index] for index in face]) for face in faces)
     volume = sum(face_volume(points, face) for face in faces) / 6.0
     return area, volume
 

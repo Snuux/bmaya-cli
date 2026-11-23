@@ -30,6 +30,13 @@ def test_a_cube_measures_its_area_and_volume() -> None:
     assert abs(volume - 1.0) < 1e-9
 
 
+def test_a_concave_face_is_not_counted_twice() -> None:
+    ell = [(2.0, 1.0, 0.0), (1.0, 1.0, 0.0), (1.0, 2.0, 0.0), (0.0, 2.0, 0.0), (0.0, 0.0, 0.0)]
+    ell.append((2.0, 0.0, 0.0))
+    area, _ = meshcheck.measure(ell, [list(range(6))])
+    assert abs(area - 3.0) < 1e-9
+
+
 def test_a_closed_cube_winds_one_way_and_outward() -> None:
     assert meshcheck.winding(CUBE_POINTS, CUBE_FACES) == meshcheck.Winding(0, 0, 1)
 

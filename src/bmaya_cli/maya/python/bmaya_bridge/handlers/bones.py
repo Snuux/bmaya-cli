@@ -724,8 +724,8 @@ def orient_joints(params: dict[str, Any]) -> dict[str, Any]:
                 axes = aimed_axes(skeleton.sub(point_of(old[child]), at), orient)
                 if len(joint_children_of(joint)) > 1:
                     aimed.append({"name": display_name(joint), "at": display_name(child)})
-            elif parent in new_axes:
-                axes = new_axes[parent]
+            elif joint_parent(joint) in new_axes:
+                axes = new_axes[joint_parent(joint)]
             else:
                 axes = axes_of(old[joint])
         new_axes[joint] = axes

@@ -110,10 +110,11 @@ class Dispatcher:
         self.journal.event("timeout", id=request_id, command=command, seconds=self.timeout)
         self.late[client] = job
         late = Job(request_id, client, command, handler, params)
+        state = "running" if job.started else "waiting behind another client's command"
         late.error = {
             "type": TIMEOUT,
             "message": (
-                f"'{command}' is still running in Maya after {self.timeout:g} seconds. "
+                f"'{command}' is still {state} in Maya after {self.timeout:g} seconds. "
                 "Its result will not be returned."
             ),
             "hint": "It was not cancelled, so do not send it again. `bmaya wait` prints its "

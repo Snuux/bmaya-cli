@@ -222,7 +222,9 @@ class BridgeServer:
             return error_response(
                 request_id,
                 TIMEOUT,
-                f"'{job.command}' is still running in Maya, since {job.started}.",
+                f"'{job.command}' is still running in Maya, since {job.started}."
+                if job.started
+                else f"'{job.command}' is still waiting in Maya behind another client's command.",
                 "Run `bmaya wait` again; do not send the command again.",
             )
         if job.error is not None:

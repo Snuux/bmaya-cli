@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import glob
 import math
 import os
+import re
 import tempfile
 import time
 from collections.abc import Callable, Iterator
@@ -31,6 +33,7 @@ from bmaya_bridge.handlers.framing import FIT_SAMPLES, fit_frames, fit_nodes, fi
 from bmaya_bridge.handlers.trail import Trail, TrailPainter, build_trail, trail_nodes, trail_span
 
 MAX_FRAMES = 12
+TILE_TOKENS = re.compile(r"<udim>|<uvtile>|<u>|<v>|<f>|u<u>_v<v>", re.IGNORECASE)
 SEQUENCE_SECONDS = 30.0
 MAX_SEQUENCE = 1500
 CHUNK_DEFAULT = 12
@@ -507,11 +510,22 @@ def texture_limit() -> int:
     return int(cmds.getAttr("hardwareRenderingGlobals.textureMaxResolution"))
 
 
+def texture_files(node: str) -> list[str]:
+    """The image files a file node reads: every tile of a UDIM texture, [] when none is on disk."""
+    path = cmds.getAttr(node + ".fileTextureName") or ""
+    if path and (cmds.getAttr(node + ".uvTilingMode") or TILE_TOKENS.search(path)):
+        return sorted(glob.glob(TILE_TOKENS.sub("*", path)))
+    return [path] if path and os.path.isfile(path) else []
+
+
 def has_textures_over(limit: int) -> bool:
+    # QImageReader reads the header only; getAttr .outSize loads the whole image.
+    reader = qt_gui().QImageReader
     for node in cmds.ls(type="file") or []:
-        size = cmds.getAttr(node + ".outSize")[0]
-        if max(size) > limit:
-            return True
+        for path in texture_files(node)[:1]:
+            size = reader(path).size()
+            if max(size.width(), size.height()) > limit:
+                return True
     return False
 
 
