@@ -1,0 +1,25 @@
+# Export and model files
+
+Before export: freeze transforms and delete history on game assets, `bmaya cleanup NAME` if `bmaya audit` lists geometry issues, then `bmaya audit` again. Without `--selection` the whole scene is exported.
+
+Which way to export: with Game Exporter nodes in the scene (`bmaya clip` shows `exporters`), `--game-exporter`; otherwise `bmaya export FILE` with `--clip NAME` per clip, or one glTF with `--clips`.
+
+## FBX
+
+- `bmaya export FILE.fbx --preset unity|unreal|godot` instead of `cmds.file(type="FBX export")` or `FBXExport`. FBX units are not converted: the scene unit is what the importer sees. `--preset unreal` triangulates and writes smoothing groups. Add `--selection`, `--animation`, `--start N --end N` (frame 0 works), or `--clip NAME` to bake one clip into a take of that name.
+- It refuses a mesh with no faces or one that would come out inside out, then reads the written file back: check `issues` in the result before telling the user the export worked.
+- `issues` also names what the file cannot carry: blend shape weights that Maya nodes drive (correctives, a driven key, a network) and, without `--animation`, joints that constraints, driven keys or node networks set. The engine needs its own drivers for those.
+- `bmaya export --game-exporter [NODE]` when the scene has Game Exporter nodes (File > Game Exporter): it exports as their Export button does, a file per clip with one take each, and checks every file. `--clip NAME` for one clip, `--copy-textures` to put a model's textures next to its FBX. Use it instead of scripting the Game Exporter.
+
+## glTF
+
+- `bmaya export FILE.glb` (or `.gltf`) writes glTF through maya-glb-io, an optional library: `bmaya doctor` says whether it is installed, `bmaya install --gltf` installs it. The file is Y-up and in metres whatever the scene unit; textures are embedded in `.glb` and copied next to `.gltf`. Every node that moves is sampled each frame, keys, constraints and IK alike; keys that linear interpolation reproduces are then left out, so a hold is two keys.
+- `--clips` writes every clip of the scene as its own named animation in one file, which engines and web viewers want; `--clip NAME` and `--animation` work as for FBX. `--preset` does not apply. The file is read back and checked like an FBX.
+- A Z-up scene is reported in `issues`: the file is not turned. A texture file not on disk is left out and named in `issues`. A node imported from a glTF under a changed name is written under its glTF name again.
+- `bmaya file import FILE.glb` brings a glTF in: meshes, materials, skin, morph targets, animation. Each animation becomes a clip (a bookmark) listed in `clips`; animations that overlap in time are laid out one after another. `bmaya undo` takes it back. Embedded textures go to the project's `sourceimages`. Names Maya cannot hold are changed (`mixamorig:Hips` becomes `mixamorig_Hips`): use the Maya names in commands. A Draco file needs the decoder: `bmaya install --draco` adds it (it runs pip, so ask the user first).
+
+## Reading a file without Maya
+
+`bmaya inspect FILE.fbx` (or `.glb`, `.gltf`) reads a model file without Maya: unit, up axis, fps, meshes and their counts, skin, the skeleton with bind positions (`--axes` adds each joint's axes), takes with frame ranges, textures and whether they are found. Use it to check what an export wrote, or to read a file from the game, instead of importing it or opening Blender. A glTF stores no frame rate: with `fps_from: keys` the rate is a guess from key spacing, trust `seconds`.
+
+`bmaya bones ROOT --against FILE` and `bmaya uv NAME --against FILE` compare a skeleton or a UV layout with a file.

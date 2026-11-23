@@ -76,7 +76,7 @@ An agent does not know the tool exists until told. Paste this into your project'
 ## Maya
 
 Autodesk Maya is driven with the `bmaya` command in the shell.
-Run `bmaya guide` once before the first use; `bmaya --help` lists the commands.
+Run `bmaya guide` once before the first use: a short manual, with `bmaya guide TOPIC` for modeling, skinning, animation, export and the rest. `bmaya --help` lists the commands by group.
 Every command prints one line of JSON on stdout. Errors go to stderr as `error:` and `hint:` lines; follow the hint.
 Exit code 3 means Maya is still starting or still busy: wait and check `bmaya sessions`, do not send the command again.
 Pass multi-line code through stdin (`bmaya exec <<'PY' ... PY`) or `bmaya exec -f FILE`, not as an argument.
@@ -105,7 +105,7 @@ Pictures are PNG files an agent opens and reads: viewport shots and contact shee
 
 That sheet is `bmaya views --style influence --views front,right,persp -o views.png`, drawn in a Maya without a window: a color per joint of the skin. The character is from Kenney's [Animated Characters](https://kenney.nl/assets) (CC0).
 
-[All commands with their options](docs/commands.md) are on one page, with the exit codes. `bmaya COMMAND --help` explains each one with examples, and `bmaya guide` prints the manual for agents.
+[All commands with their options](docs/commands.md) are on one page, with the exit codes. `bmaya COMMAND --help` explains each one with examples, and `bmaya guide` prints the manual for agents, one topic at a time.
 
 ## Security
 

@@ -1,0 +1,39 @@
+# Looking without changing the scene
+
+## Hold values for one command
+
+`object`, `shot`, `views`, `audit`, `diff`, `topo`, `uv` and `skin` take `--at FRAME` and `--with NODE.ATTR=VALUE` (repeat it; rotations in degrees, `bmaya rig` or `bmaya bones` shows which axis bends a joint). The command runs with those values and puts every one back afterwards, keyed channels included, with nothing on the undo queue. `state` in the result says what each value was and what it was held at. With `--frames` or `--clip` the values are held on every frame, keyed channels too; `playblast` and `motion` take `--with` the same way.
+
+```bash
+bmaya views body --with thigh_l.rx=90 --with body_blendShape.leg_up_l=1 -o leg_up.png
+bmaya diff body --mark                             # the shape at rest
+bmaya diff body --with knee_l.rz=120 -o knee.png   # what bending the knee moves
+bmaya topo body --with foot_l.rx=60                # loop radii in the pose: a thin ankle shows
+bmaya shot --at 14 --camera side -o f14.png
+```
+
+Use these instead of posing in `exec` and setting the values back. A value set with `exec` on a keyed channel lasts only until the frame is set again, and `shot`, `views --frames`, `motion` and `playblast` set it: the picture then shows the keyed pose, not yours. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it (`bmaya object NAME` names it).
+
+## Several states on one sheet
+
+`bmaya views NAME --row "" --row "thigh_l.rx=90" --row "thigh_l.rx=90 knee_l.rz=120"` draws a row of views per state (values separated by spaces, `""` is the scene as it is), all framed alike so they compare. `--frames 0,14,22` or `--clip NAME` gives a row per frame instead. Never duplicate posed meshes or glue shots together yourself.
+
+## Zones
+
+A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames it, `diff --zone ZONE` splits the moves into the zone and `outside`, `bm.zone(mesh, ZONE)` gives its vertex ids.
+
+- `thigh_l`: the vertices thigh_l and the joints below it move by half or more; `thigh_l=0.2` for another share.
+- `vtx:0:20,45`: vertex numbers, ranges with both ends.
+- `near:knee_l:5`: within 5 scene units of the node.
+- `a+b`: both.
+
+`--fit NODE` on a node that is not a joint frames it and what is under it. After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.
+
+## Shots
+
+- `bmaya shot -o shot.png` renders the viewport. `--camera NAME` gives a fixed view; `--fit NAME` frames the named nodes on every frame through a temporary copy of the camera, so a character that walks away stays in view and the camera is not moved. Prefer it to `viewFit`.
+- `--frames 1,6,12,18,24` puts up to 12 frames on one contact sheet; a range `0:32` (both ends) or `0:32:4` is thinned evenly to 12 tiles; `--clip NAME` takes a clip's frames. Use it to review animation instead of many single shots.
+- `--aspect 1:1 --light unlit` sets the frame shape and lighting for that one shot and puts everything back. `unlit` shows texture and base colors as they are, `soft` adds an even studio light, `scene` uses the scene's lights. Use these instead of building lights, swapping materials or changing color management.
+- `--trail hand_r,foot_l` draws the world path of up to 4 nodes (`bmaya guide anim`).
+- A Maya without a window renders offscreen from `persp` or `--camera`, in the shape of the render resolution. Frame with `--fit NAME` or `cmds.viewFit("persp", all=True)`. UI commands (`modelPanel`, `playblast`, `getPanel`) fail there.
+- Shots draw geometry only: a bare skeleton shows nothing. Give it proxy meshes or look at it through `--trail`.

@@ -12,4 +12,4 @@
 - [Export](export.md): FBX presets, checks before and after, the Game Exporter, reading a file without Maya, glTF.
 - [Troubleshooting](troubleshooting.md): common messages, the crash journal, where state is kept.
 
-Agents read `bmaya guide` instead: the working loop, a Blender-to-Maya map and recipes.
+Agents read `bmaya guide` instead: a short core (working loop, which command does what, rules), and `bmaya guide TOPIC` for one area with its recipes.

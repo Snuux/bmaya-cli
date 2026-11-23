@@ -32,9 +32,33 @@ a typical loop:
   bmaya undo                                # take your last step back
   bmaya stop                                # end a Maya you started, after saving
 
-`bmaya COMMAND --help` explains one command. `bmaya guide` prints the manual
-for agents: the working loop, a Blender-to-Maya map and recipes.
+`bmaya COMMAND --help` explains one command. `bmaya guide` prints the short manual
+for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 """
+
+GROUPS = (
+    ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
+    ("change it", "code", ("exec", "undo", "file")),
+    ("modeling", "model", ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "uv")),
+    ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
+    ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
+    ("export", "export", ("export",)),
+    ("sessions", "sessions", ("wait", "sessions", "use", "start", "stop")),
+    ("tool", "", ("guide", "install", "uninstall", "doctor", "logs", "demo")),
+)
+
+TOPICS = ("look", "code", "model", "uv", "skin", "bones", "anim", "export", "sessions", "blender")
+
+COMMAND_TOPICS = {
+    "uv": "uv",
+    "skin": "skin",
+    "transfer": "skin",
+    "bones": "bones",
+    "pose": "bones",
+    "mirror": "bones",
+    "views": "model",
+    "inspect": "export",
+}
 
 Runner = Callable[[argparse.Namespace], int]
 
@@ -119,7 +143,10 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"bmaya {__version__}")
-    commands = parser.add_subparsers(dest="command", metavar="COMMAND", title="commands")
+    commands = parser.add_subparsers(
+        dest="command", metavar="COMMAND", title="commands", help="one of the commands below"
+    )
+    summaries: dict[str, str] = {}
 
     # Accepted before and after the command name. The copy on a command has no default, so
     # it does not wipe a value given before the name.
@@ -136,9 +163,9 @@ def build_parser() -> argparse.ArgumentParser:
         module: str = "commands",
         for_maya: bool = True,
     ) -> argparse.ArgumentParser:
+        summaries[name] = summary
         command = commands.add_parser(
             name,
-            help=summary,
             description=details or summary,
             epilog=epilog,
             parents=[maya] if for_maya else [],
@@ -186,7 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     execute = add(
         "exec",
         "cmd_exec",
-        "run Python inside Maya (cmds, mel and om are preloaded)",
+        "run Python inside Maya (cmds, mel, om and the bm helpers are preloaded)",
         "Runs Python on Maya's main thread as one undo step. `cmds`, `mel` and `om`\n"
         "(OpenMaya 2) are already imported. Assign to a variable named `result` to get a value\n"
         "back; what the code prints comes back as `stdout`.\n\n"
@@ -1245,9 +1272,12 @@ def build_parser() -> argparse.ArgumentParser:
     add(
         "guide",
         "cmd_guide",
-        "print the manual for agents (plain text, not JSON)",
+        "print the manual for agents, or one topic of it (plain text, not JSON)",
+        "Without a topic: the short manual, enough for the usual work. A topic explains one\n"
+        "area in full, with recipes: " + ", ".join(TOPICS) + ". `all` prints everything.",
+        examples("bmaya guide", "bmaya guide skin", "bmaya guide all"),
         for_maya=False,
-    )
+    ).add_argument("topic", nargs="?", default="", choices=("", *TOPICS, "all"), metavar="TOPIC")
 
     install = add(
         "install",
@@ -1323,6 +1353,16 @@ def build_parser() -> argparse.ArgumentParser:
         add_state(reader)
     for sampler in (playblast, motion):
         add_state(sampler, at=False)
+    lines = []
+    for title, topic, names in GROUPS:
+        lines.append(f"{title} [bmaya guide {topic}]:" if topic else f"{title}:")
+        lines.extend(f"    {name:<10} {summaries[name]}" for name in names)
+        for name in names:
+            more = COMMAND_TOPICS.get(name, topic)
+            command = commands.choices[name]
+            if more and command.epilog:
+                command.epilog += f"\n\nmore: bmaya guide {more}"
+    parser.epilog = "\n".join(lines) + "\n\n" + EPILOG
     return parser
 
 

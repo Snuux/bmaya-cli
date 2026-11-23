@@ -1,0 +1,71 @@
+# Animating
+
+Writing keys is plain `bmaya exec`. You cannot watch the motion, so check it in numbers and in pictures after every change:
+
+1. Before keying: `bmaya scene` for fps and the playback range, `bmaya clip` for the clips, `bmaya rig ROOT` for the controls you may key. Set the fps (`cmds.currentUnit(time="ntsc")`) before the first key.
+2. Block the key poses with stepped tangents, a few poses per `exec`. Look at them on one sheet: `bmaya shot --frames 0,8,16,24 --fit hero`.
+3. Switch to auto or spline tangents, then check:
+   - `bmaya motion root --clip walk --loop --contacts foot_l,foot_r`: fix each issue or know why it stays. Stepped keys pop by design, so run it after splining.
+   - `bmaya shot --clip walk --camera side --fit hero --trail hand_r,foot_l`: arcs and spacing.
+   - `bmaya anim hips --plot -o hips.png`: eases, overshoot, holds, cycle ends.
+4. Register the clip: `bmaya clip walk --add 0:32`.
+5. `bmaya playblast walk.gif --clip walk --camera side --fit hero` when the user wants to watch it.
+
+For game clips the last frame of a cycle repeats the first pose (`motion --loop` checks it), and every animated channel has a key on the first and last frame of its clip; otherwise the pose at the clip's edge leans toward the next clip on the timeline.
+
+## Commands
+
+- `bmaya anim [NAME]` reports curves, key ranges, fps, clips, the skeleton and skin clusters. `bmaya anim hips --plot -o curves.png` draws a node's curves like the Graph Editor: a panel each for translate, rotate, scale and the rest, dots on keys, red ticks on Euler jumps. `--attrs ty,rx` and `--frames` / `--clip` narrow it.
+- `bmaya clip` lists the clips (Game Exporter rows and time slider bookmarks, one entry per name) with ranges, lengths and keys, and `issues`: a row and a bookmark of one name with different ranges, overlaps, export off, bookmarks with no row (not exported), clips with no keys, keys far from every clip. Every command that takes `--frames` also takes `--clip NAME`.
+- `bmaya clip NAME --add 0:90` makes a clip on frames 0 to 90: a bookmark, and a Game Exporter row when the scene has an animation Game Exporter node (made in File > Game Exporter, Animation Clips tab), so `export --clip NAME` and `export --game-exporter` find it. `--add 90` puts 90 frames after the last clip, `--gap` apart; `--set 0:120` moves its row and bookmark; `--remove` takes it out (`--keys`: the keys inside too). One undo step each. Never set `animClips` attributes or bookmark nodes by hand: without a window the bookmark API fails, and a bookmark made before its plug-in loads becomes an unknown node.
+- `bmaya rig [ROOT]` before animating someone else's rig: which controls to key, which attributes are `driven` (keys on them do nothing), limits, rotate orders, IK handles with their pole and driver, switches like `ik` that blend IK and FK.
+- `bmaya motion root --clip walk --loop --contacts foot_l,foot_r` checks motion frame by frame: pops, flips, foot slide, sinking, a loop seam that does not close, Euler jumps, keys between frames, outside clips or missing on a clip's edge. Each issue names the node, the frames and how big it is. Run it after every change; a picture shows a pose, not a one-frame pop. `--values` adds world positions per frame, `--attrs rx,ik` lists attributes per frame.
+- Pass `motion` the nodes of the clip you check (a group means everything under it, a skeleton's top joint the whole skeleton). Without names it takes the selection or every animated node, so other characters' cycles show up as issues. Put every node that touches the ground in `--contacts`, toes included: the joints or the controls, whichever moves with the foot. `--fit` takes any node; give it the character's top node or mesh.
+- `bmaya shot --clip walk --trail hand_r,foot_l --camera side` draws the world path of up to 4 nodes: a dot per frame shows spacing (close is slow, far apart fast), a bigger numbered dot marks each key, a ring shows where the node is on each tile.
+- `bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame into a GIF or MP4 with ffmpeg, for the user. Never step `currentTime` and call `shot` per frame. You cannot watch it yourself: judge motion with `motion` and contact sheets. Long ranges take 0.2-0.4 s a frame; run them in the background.
+
+## Recipes
+
+```python
+# set fps and range first, then key
+cmds.currentUnit(time="ntsc")  # 30 fps; "film" is 24
+cmds.playbackOptions(minTime=1, maxTime=24, animationStartTime=1, animationEndTime=24)
+cmds.setKeyframe("crate", attribute="translateY", time=1, value=0)
+cmds.setKeyframe("crate", attribute="translateY", time=12, value=50)
+cmds.setKeyframe("crate", attribute="translateY", time=24, value=0)
+cmds.keyTangent("crate", attribute="translateY", edit=True, time=(12, 12),
+                inTangentType="auto", outTangentType="auto")
+cmds.keyTangent("crate", attribute="rotateY", edit=True,
+                inTangentType="linear", outTangentType="linear")  # also: step, spline, clamped, flat
+```
+
+Changing `currentUnit(time=...)` after keying retimes the keys. To keep key frame numbers, pass `updateAnimation=False`.
+
+```python
+# key a pose on several controls at once, stepped while blocking
+pose = {"hips_ctrl": {"translateY": -4}, "hand_r_ctrl": {"translateX": 12, "rotateZ": -30}}
+for node, values in pose.items():
+    for attr, value in values.items():
+        cmds.setKeyframe(node, attribute=attr, time=12, value=value)
+controls = list(pose)
+cmds.keyTangent(controls, edit=True, outTangentType="step")
+# later, to spline: cmds.keyTangent(controls, edit=True, inTangentType="auto", outTangentType="auto")
+```
+
+```python
+# close a cycle: every curve gets its first-frame value keyed on the last frame
+# (copyKey/pasteKey across several nodes can paste onto the wrong curves)
+controls, start, end = ["hips_ctrl", "hand_r_ctrl"], 0, 32
+for curve in cmds.keyframe(controls, query=True, name=True) or []:
+    value = cmds.keyframe(curve, query=True, eval=True, time=(start, start))[0]
+    cmds.setKeyframe(curve, time=end, value=value)
+cmds.setInfinity(controls, preInfinite="cycle", postInfinite="cycle")  # loops the preview
+```
+
+```python
+# Euler flips after rotating by hand, keys between frames, IK and constraints baked to joints
+cmds.filterCurve(cmds.listConnections(controls, type="animCurveTA"))
+cmds.snapKey(controls, timeMultiple=1)
+joints = cmds.ls("|root", dagObjects=True, type="joint", long=True)
+cmds.bakeResults(joints, time=(0, 32), simulation=True, sampleBy=1, preserveOutsideKeys=True)
+```

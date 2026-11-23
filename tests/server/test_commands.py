@@ -10,7 +10,7 @@ from fake_bridge import FakeBridge, FakeError
 from test_launch import FakeLauncher
 
 from bmaya_cli import commands, sessions
-from bmaya_cli.cli import build_parser, main
+from bmaya_cli.cli import TOPICS, build_parser, main
 
 PNG = b"\x89PNG\r\n\x1a\n fake"
 Output = pytest.CaptureFixture[str]
@@ -816,8 +816,14 @@ def test_stop_refusal_is_passed_on(home: Path, make_bridge: BridgeFactory, capsy
 
 def test_guide_and_help_cover_every_command(capsys: Output) -> None:
     assert main(["guide"]) == 0
+    core = capsys.readouterr().out
+    assert core.startswith("# Driving Maya with bmaya")
+    assert len(core) < 7000
+    for topic in TOPICS:
+        assert f"- `{topic}`:" in core
+    assert main(["guide", "all"]) == 0
     guide = capsys.readouterr().out
-    assert guide.startswith("# Driving Maya with bmaya")
+    assert guide.startswith(core)
     assert main([]) == 0
     overview = capsys.readouterr().out
     assert "bmaya guide" in overview

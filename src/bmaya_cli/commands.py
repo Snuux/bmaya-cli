@@ -719,6 +719,10 @@ def cmd_stop(args: argparse.Namespace) -> int:
 
 
 def cmd_guide(args: argparse.Namespace) -> int:
-    text = Path(__file__).with_name("guide.md").read_text(encoding="utf-8")
-    sys.stdout.write(text)
+    from bmaya_cli.cli import TOPICS
+
+    folder = Path(__file__).with_name("guide")
+    names = {"": ["core"], "all": ["core", *TOPICS]}.get(args.topic, [args.topic])
+    texts = [(folder / f"{name}.md").read_text(encoding="utf-8") for name in names]
+    sys.stdout.write("\n".join(texts))
     return EXIT_OK

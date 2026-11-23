@@ -1,0 +1,113 @@
+# Modeling
+
+Building geometry is plain `bmaya exec`. You cannot see the model, so check it in numbers and in pictures after every step that changes its shape:
+
+1. Before building: `bmaya scene` for the unit and up axis. Decide the real size first and build to it.
+2. Build in small steps, one `exec` each, with Maya's tools (recipes below), not vertex by vertex: booleans, mirror, bevel, extrude, bridge, and `remesh`, `reduce`, `cleanup` for whole-mesh work.
+3. After each step:
+   - `bmaya views NAME -o views.png` and open it.
+   - `bmaya audit NAME`: counts, size, and what is wrong for a game (n-gons, non-manifold, inward normals, UVs, history, stray or instanced shapes, the opposite flag).
+   - `bmaya diff NAME` when the step edited an existing mesh (`bmaya diff NAME --mark` before it).
+4. Before export: `bmaya cleanup NAME` if the audit lists geometry issues, freeze transforms, delete history, `bmaya audit` again (`bmaya guide export`).
+
+## Reading a `views` sheet
+
+Front, right, top and a three-quarter view on one sheet, a color per mesh, edges on top, width and height written on the straight-on views.
+
+- `parts` in the result says which name has which color. Parts that should be one mesh, or that float apart, show here.
+- A dark face is seen from behind: its normal points away. On a closed model that means reversed normals; `bmaya cleanup` turns them out.
+- `front` looks from +Z in a Y-up scene, `right` from +X, `top` from above. Sizes are in scene units: compare them with the size you meant.
+- `--views all` adds back, left, bottom and a three-quarter view from behind. `--views front,right` gives bigger tiles.
+- `--style silhouette` shows the outline alone: the fastest check of proportions. `--style xray` shows hidden edges too, so parts inside parts show.
+- `--section x` (or `y`, `z`, `x=12.5`) cuts the model and looks at the cut: wall thickness, what is inside, what pokes through. The cut line is red.
+- `--style shaded --light soft` is Maya's own render, for materials and textures. It shows the whole scene; the other styles draw only the meshes you name.
+- Past about 10000 triangles per 400 px tile the edges are left out and `note` says so. Name fewer meshes or views.
+
+## Commands
+
+- `bmaya audit NAME --symmetry x` checks that every vertex has a twin across the plane through the mesh's pivot and gives a few that have none. Run it after editing one side of a mirrored model.
+- `bmaya diff NAME --mark` remembers a mesh; `bmaya diff NAME` after the edit gives counts, size, area and volume before and after, and for an unchanged topology how many vertices moved, how far, the box they are in, and `uv_changed`. `--against OTHER` compares two meshes. `bmaya diff crate -o moved.png` colors each vertex by how far it moved, blue none to red most: look at it after an edit meant to stay local. `--zone` (`bmaya guide look`) counts moves outside a part.
+- `bmaya views NAME --compare OTHER -o both.png` draws a mesh beside another in each view, with a third tile of both silhouettes over each other (grey both, blue only NAME, orange only OTHER) and `compare.differ`, the share of pixels where they disagree. `--compare mark` compares with the `diff --mark` of the mesh: before and after an edit.
+- `bmaya topo NAME` reads the edge flow: closed loops around tubes (fingers, arms) with centres and radii, the tubes they make, and joint places, the middle loop of each run of three or more close loops. `-o loops.png` draws them, `--tubes 0,3` frames a close-up. Use it instead of writing a loop walker.
+- `bmaya remesh NAME --to tris --edge 0.5` rebuilds the mesh as even triangles; `--to quads --faces 800` runs Retopologize. UVs and skin weights are lost: remesh before unwrapping and skinning, or remesh a copy and `bmaya skin COPY --copy-from OLD`.
+- `bmaya reduce NAME --tris 5000` (or `--percent 50`) lowers the triangle count and keeps the shape; `--keep-uvs`, `--keep-borders`, `--keep-hard-edges`, `--keep-quads` pin what matters.
+- `bmaya cleanup NAME` merges vertices on one spot, removes zero-area faces, zero-length edges and lamina faces, makes the faces wind one way, turns normals outward, and clears the opposite flag a negative-scale freeze leaves (Maya draws such a mesh right, a game gets it inside out).
+
+`remesh`, `reduce` and `cleanup` work on one mesh, are one undo step each, answer with `before`, `after` and the audit `issues` left, and mark the mesh first. On exit code 3 do not resend: `bmaya wait` prints the result, `bmaya diff NAME` shows what changed.
+
+## Recipes
+
+Each block is one `bmaya exec` call, tested in Maya 2027.
+
+```python
+# create, place, freeze, clean
+crate = cmds.polyCube(name="crate", width=100, height=100, depth=100)[0]
+cmds.xform(crate, translation=(0, 50, 0))
+cmds.makeIdentity(crate, apply=True, translate=True, rotate=True, scale=True)
+cmds.delete(crate, constructionHistory=True)
+result = cmds.ls(crate, long=True)
+```
+
+```python
+# extrude a face, bevel edges, move vertices
+cmds.polyExtrudeFacet("crate.f[1]", localTranslateZ=5, localScale=(0.5, 0.5, 1))
+cmds.polyBevel3("crate.e[0:3]", fraction=0.3, segments=2, chamfer=True)
+cmds.move(0, 2, 0, "crate.vtx[0:3]", relative=True)
+cmds.delete("crate", constructionHistory=True)
+```
+
+```python
+# boolean: 1 union, 2 difference, 3 intersection
+wall = cmds.polyCube(name="wall", width=4, height=3, depth=0.4)[0]
+hole = cmds.polyCylinder(name="hole", radius=0.6, height=2, axis=(0, 0, 1))[0]
+cut = cmds.polyCBoolOp(wall, hole, operation=2, name="wall_cut")[0]
+cmds.delete(cut, constructionHistory=True)
+```
+
+```python
+# mirror: model the +X half with the middle open, then mirror across X and weld the seam
+cmds.delete("half.f[5]")  # the face on the mirror plane
+cmds.polyMirrorFace("half", axis=0, axisDirection=1, mirrorAxis=2, mergeMode=1,
+                    mergeThreshold=0.001)
+cmds.delete("half", constructionHistory=True)
+# then: bmaya audit half --symmetry x
+```
+
+```python
+# edge loop, fill a hole, bridge two border edges, weld close vertices
+cmds.polySplitRing("box.e[4]", splitType=1, weight=0.5)
+cmds.polyCloseBorder("box")
+cmds.polyBridgeEdge("strips.e[3]", "strips.e[6]", divisions=0)
+cmds.polyMergeVertex("box", distance=0.001)
+```
+
+```python
+# smooth, soften or harden edges by angle, make all faces wind one way
+cmds.polySmooth("rock", divisions=1)
+cmds.polySoftEdge("rock", angle=30)  # 0 hardens every edge, 180 softens every edge
+cmds.polyNormal("rock", normalMode=2, userNormalMode=0)  # 0 reverses, 2 conforms
+```
+
+```python
+# sit a prop on the ground and put its pivot at the base
+low = cmds.exactWorldBoundingBox("prop")
+cmds.move(0, -low[1], 0, "prop", relative=True)
+center = cmds.objectCenter("prop")
+cmds.xform("prop", worldSpace=True, pivots=(center[0], 0, center[2]))
+```
+
+```python
+# material
+mat = cmds.shadingNode("lambert", asShader=True, name="crate_mat")
+sg = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="crate_matSG")
+cmds.connectAttr(mat + ".outColor", sg + ".surfaceShader", force=True)
+cmds.setAttr(mat + ".color", 0.8, 0.2, 0.1, type="double3")
+cmds.sets("crate", edit=True, forceElement=sg)
+```
+
+```python
+# triangle check (bmaya audit also reports tris)
+before = cmds.polyEvaluate("crate", face=True), cmds.polyEvaluate("crate", triangle=True)
+cmds.polyTriangulate("crate", constructionHistory=False)
+result = before
+```
