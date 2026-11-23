@@ -111,24 +111,12 @@ def shown(value: object) -> object:
 
 
 @contextlib.contextmanager
-def held(params: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    """Puts the scene in the state `params["state"]` asks for and back afterwards.
+def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dict[str, Any]]:
+    """Goes to the frame and holds the values, then puts the time and every value back.
 
     Key curves are disconnected while a keyed plug is set, so the value survives the time
     changes a handler makes. The caller keeps undo off.
     """
-    state = params.get("state") or {}
-    at = text_param(state, "at")
-    sets = statespec.parse_sets([str(item) for item in state.get("set") or []])
-    if not at and not sets:
-        yield {}
-        return
-    if at and (text_param(params, "frames") or text_param(params, "clip")):
-        raise BridgeError(
-            "--at picks one frame, and --frames or --clip pick others.",
-            hint="Leave out --at; --with holds its values on every frame.",
-        )
-    frame = parse_frame(at) if at else None
     lifted = {plug: check(plug) for plug, _ in sets}
     report: dict[str, Any] = {}
     restore: list[tuple[str, object]] = []
@@ -156,3 +144,21 @@ def held(params: dict[str, Any]) -> Iterator[dict[str, Any]]:
                 write(plug, was)
             for curve, target in detached:
                 cmds.connectAttr(curve, target)
+
+
+@contextlib.contextmanager
+def held(params: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    """Puts the scene in the state `params["state"]` asks for and back afterwards."""
+    state = params.get("state") or {}
+    at = text_param(state, "at")
+    sets = statespec.parse_sets([str(item) for item in state.get("set") or []])
+    if not at and not sets:
+        yield {}
+        return
+    if at and (text_param(params, "frames") or text_param(params, "clip")):
+        raise BridgeError(
+            "--at picks one frame, and --frames or --clip pick others.",
+            hint="Leave out --at; --with holds its values on every frame.",
+        )
+    with holding(sets, parse_frame(at) if at else None) as report:
+        yield report

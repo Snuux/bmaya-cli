@@ -34,6 +34,17 @@ A mesh with no geometry (a skinned mesh whose Orig shape was deleted) is left ou
 
 ## Comparing shapes
 
+### Rows of states
+
+`--row STATE`, repeated, draws a row of the same views for each state: STATE is `--with` values separated by spaces (`"thigh_l.rx=90 knee_l.rz=120"`), and `""` is the scene as it is. `--frames SPEC` or `--clip NAME` draws a row per frame instead, thinned evenly to 8. Every row is framed on the box around all of them, so a pose that sticks out shows as sticking out; the measures on each tile are that row's own size. Tiles are labelled `STATE | view`, and `rows` in the result lists each row with what it held. Values and the time go back afterwards. Up to 8 rows; their tiles count toward the drawing limits.
+
+`--fit A,B` frames the views on part of the model. A joint frames the vertices it and the joints below it move by half or more (on every row); a node that moves no vertex, or any other node, frames its own box and everything under it. The frame is at least a quarter of the whole model on each side, and the tiles carry no measures, which would describe the frame rather than the model.
+
+```bash
+bmaya views body --row "" --row "foot_l.rx=60" --row "foot_l.rx=82" --views right,back --fit leg_stretch_l -o pointe.png
+bmaya views body --clip walk --views right --style silhouette -o walk.png
+```
+
 `bmaya views NAME --compare OTHER -o both.png` draws, for each view, NAME, then OTHER, then both silhouettes over each other: grey where both cover, blue where only NAME does, orange where only OTHER does, the colors of their own tiles. OTHER is moved so the centers of the two boxes meet; `compare.moved` says how far, in scene units. `compare.differ` is, per view, the share of covered pixels where the two disagree: 0 for the same outline. Styles `parts`, `xray` and `silhouette`; no `--section` or `--light`.
 
 `--compare mark` compares one mesh with its `bmaya diff --mark`: the shape before and after an edit, from the same sides, each where it was (nothing is moved).

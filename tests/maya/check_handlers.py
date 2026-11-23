@@ -3160,8 +3160,48 @@ def check_held_state() -> str:
         cmds.currentTime(1)
 
 
+def tile_of(path: str, column: int, row: int, size: int) -> bytes:
+    from bmaya_bridge.handlers._qt import qt_gui
+
+    image = qt_gui().QImage(path).copy(column * size, row * size, size, size)
+    return bytes(image.constBits())
+
+
+def check_views_rows() -> str:
+    made = arm_rig()
+    cmds.setKeyframe("lo_r", attribute="rotateY", time=1, value=0)
+    cmds.setKeyframe("lo_r", attribute="rotateY", time=24, value=60)
+    cmds.currentTime(1)
+    try:
+        rows = ["", "lo_r.rz=90", "lo_r.rz=90 up_r.ry=-40"]
+        sheet = assert_read_only(
+            "get_model_views", names="arm_r", views="front,top", rows=rows, max_size=600
+        )
+        assert (sheet["width"], sheet["height"]) == (400, 600), sheet
+        assert [row["label"] for row in sheet["rows"]] == ["as is", *rows[1:]], sheet["rows"]
+        assert sheet["rows"][2]["set"] == {"lo_r.rz": [0, 90], "up_r.ry": [0, -40]}, sheet
+        assert tile_of(sheet["path"], 0, 0, 200) != tile_of(sheet["path"], 0, 1, 200)
+        assert cmds.getAttr("lo_r.rotateZ") == 0 and cmds.getAttr("up_r.rotateY") == 0
+
+        single = call("get_model_views", names="arm_r", views="front", max_size=400)
+        assert "rows" not in single, single
+        fitted = call("get_model_views", names="arm_r", views="front", fit="lo_r", max_size=400)
+        assert fitted["size"][0] < single["size"][0] * 0.8, (fitted["size"], single["size"])
+        assert fitted["fitted"] == ["lo_r"], fitted
+
+        frames = call("get_model_views", names="arm_r", views="front", frames="1:24", max_size=800)
+        assert len(frames["rows"]) == 8 and frames["rows"][-1] == {"label": "frame 24", "at": 24}
+        assert cmds.currentTime(query=True) == 1
+        expect_error("get_model_views", "--row", names="arm_r", rows=["lo_r.rz=1"], frames="1")
+        expect_error("get_model_views", "rows", names="arm_r", rows=[""] * 9)
+        return f"3 states x 2 views, a row per frame, fit {fitted['size']}"
+    finally:
+        cmds.delete(made)
+
+
 EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("held state", check_held_state),
+    ("views rows", check_views_rows),
     ("projection", check_projection),
     ("sampling", check_sampling),
     ("bridge dispatch", check_bridge_dispatch),

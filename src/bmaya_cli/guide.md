@@ -26,7 +26,9 @@ bmaya topo body --with foot_l.rx=60         # loop radii in the pose: a thin ank
 bmaya shot --at 14 --camera side -o f14.png
 ```
 
-Use it instead of posing in `bmaya exec` and setting the values back, and instead of duplicating posed meshes to look at them. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it.
+Several states on one sheet: `bmaya views NAME --row "" --row "thigh_l.rx=90" --row "thigh_l.rx=90 knee_l.rz=120"` draws a row of views per state (values separated by spaces, `""` is the scene as it is), all framed alike so they compare; `--frames 0,14,22` or `--clip NAME` gives a row per frame instead. `--fit JOINT` frames the views on the part of the mesh that joint and its children move; `--fit NODE` on any node and what is under it.
+
+Use these instead of posing in `bmaya exec` and setting the values back, of duplicating posed meshes to look at them, and of gluing shots together yourself. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it.
 
 ## Sending code
 
@@ -119,7 +121,7 @@ Bind with `cmds.skinCluster` (recipe below) or let `bmaya skin --load` bind for 
 - `bmaya skin NAME --save w.json` writes one `{joint: weight}` object per vertex. `--load w.json` sets the weights from such a list in one undo step; a file whose `"weights"` holds the list works too, and `{"weights": {"12": {...}}}` sets only the vertices it names. A mesh with no skin is bound to the joints the file names. `--rename "{}_r"` (or `"rig:{}"`, or `arm=forearm_r`) maps the names in the file to the scene's joints; keep the quotes, PowerShell reads `{}` as code. Write weights you compute yourself to such a file and load it.
 - `bmaya skin NEW --copy-from OLD` gives a remeshed or edited mesh the weights of the closest point on the old one, taken at the bind pose whatever pose the skeleton is in. `--mirror x` with it takes them from the mirror image: `bmaya skin hand_l --copy-from hand_r --mirror x` skins a mirrored copy, pairing joints by name (hand_r/hand_l, L_hand, LeftHand). Alone, `--mirror +x` copies the +x half of one mesh onto its -x half.
 - `--prune` drops weights under 0.01 (`--prune 0.05` for another floor), `--max 4` keeps the 4 biggest weights per vertex, `--normalize` makes them add up to 1. They combine with each other and with the edits above.
-- `bmaya views NAME --style weights --joint J -o w.png` draws one joint's weights, blue for none to red for all; `--style influence` gives each joint a color. Pose the skeleton with `bmaya exec` first to see the deformation too.
+- `bmaya views NAME --style weights --joint J -o w.png` draws one joint's weights, blue for none to red for all; `--style influence` gives each joint a color. Add `--with lo_r.rz=90` to see the weights on the bent mesh.
 - `bmaya audit` lists the same skin issues, and `bmaya export` reports them before writing.
 
 ## Skeletons and mirroring

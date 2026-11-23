@@ -250,6 +250,10 @@ def cmd_views(args: argparse.Namespace) -> int:
         "light": args.light,
         "max_size": args.size,
         "compare": args.compare,
+        "rows": args.row,
+        "frames": args.frames,
+        "clip": args.clip,
+        "fit": args.fit,
     }
     deliver_png(call(args, "get_model_views", params), args.output)
     return EXIT_OK

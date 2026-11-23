@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from bmaya_bridge import skinweights, softrender, uvcheck
+from bmaya_bridge import framespec, skinweights, softrender, statespec, uvcheck
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _sampling, _skin, viewport
+from bmaya_bridge.handlers import _sampling, _skin, _state, _timeline, framing, viewport
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -54,6 +54,9 @@ SMOOTH_WORK = 600_000
 MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
 LEGEND_LIMIT = 12
+MAX_ROWS = 8
+ROW_LABEL = 48
+FIT_SHARE = 0.25
 MEASURE_GAP = 14
 ON_LIGHT = (70, 70, 70)
 ON_DARK = (235, 235, 235)
@@ -66,6 +69,12 @@ class Tile(NamedTuple):
     label: str
     view: str
     section: bool
+
+
+class Row(NamedTuple):
+    label: str
+    sets: list[tuple[str, object]]
+    frame: float | None
 
 
 class Section(NamedTuple):
@@ -244,9 +253,14 @@ def drawable(meshes: list[str], notes: list[str]) -> list[str]:
     return kept
 
 
+def read_points(shape: str) -> list[Vec]:
+    mesh = om.MFnMesh(_sampling.dag_path(shape))
+    return [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
+
+
 def read_part(shape: str, index: int, with_edges: bool) -> softrender.Part:
     mesh = om.MFnMesh(_sampling.dag_path(shape))
-    points = [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
+    points = read_points(shape)
     _, triangles = mesh.getTriangles()
     edges = []
     if with_edges:
@@ -405,6 +419,7 @@ def annotate(
     color: tuple[int, int, int],
     legend: list[dict[str, Any]],
     labels: list[Label] | None = None,
+    measure: bool = True,
 ) -> None:
     gui = qt_gui()
     painter = gui.QPainter(image)
@@ -413,7 +428,7 @@ def annotate(
         font = painter.font()
         font.setPixelSize(max(11, image.width() // 45))
         painter.setFont(font)
-        if view.ortho:
+        if view.ortho and measure:
             draw_measures(painter, view, box, image.width(), unit, color)
         if labels:
             draw_labels(painter, view, labels, image.width())
@@ -449,6 +464,79 @@ def clip_at(camera: str, section: Section) -> None:
     position = cmds.xform(camera, query=True, worldSpace=True, translation=True)
     shape = cmds.listRelatives(camera, shapes=True, fullPath=True)[0]
     cmds.setAttr(shape + ".nearClipPlane", max(1e-3, position[section.axis] - section.position))
+
+
+def row_label(text: str) -> str:
+    if len(text) <= ROW_LABEL:
+        return text
+    return text[: ROW_LABEL - 3] + "..."
+
+
+def plan_rows(params: dict[str, Any]) -> list[Row]:
+    """A row of tiles per `--row` state or per frame; one unnamed row without either."""
+    texts = [str(text) for text in params.get("rows") or []]
+    chosen = _timeline.resolve_frames(params)
+    if texts and chosen:
+        raise BridgeError(
+            "--row and --frames (or --clip) both pick the rows.",
+            hint="Use one of them; --with holds values on every row.",
+        )
+    if chosen:
+        frames = framespec.thin(chosen.values, MAX_ROWS)
+        return [Row(f"frame {framespec.label(at)}", [], at) for at in frames]
+    if len(texts) > MAX_ROWS:
+        raise BridgeError(
+            f"{len(texts)} rows are more than the {MAX_ROWS} a sheet holds.",
+            hint="Split them over two `bmaya views` calls.",
+        )
+    rows = [
+        Row(row_label(text.strip() or "as is"), statespec.parse_row(text), None) for text in texts
+    ]
+    return rows or [Row("", [], None)]
+
+
+def grown(box: Box | None, other: Box | None) -> Box | None:
+    if box is None or other is None:
+        return box or other
+    return (
+        (min(box[0][0], other[0][0]), min(box[0][1], other[0][1]), min(box[0][2], other[0][2])),
+        (max(box[1][0], other[1][0]), max(box[1][1], other[1][1]), max(box[1][2], other[1][2])),
+    )
+
+
+def weighted_vertices(fit_paths: list[str], meshes: list[str]) -> tuple[list[list[int]], list[str]]:
+    """Per mesh, the vertices that the fitted joints and the joints below them move by half
+    or more; and the fitted nodes that are not joints moving any vertex, framed by their box."""
+    joints = [path for path in fit_paths if cmds.nodeType(path) == "joint"]
+    below = cmds.listRelatives(joints, allDescendents=True, type="joint", fullPath=True) or []
+    chain = set(cmds.ls(joints + below)) if joints else set()
+    picked: list[list[int]] = []
+    for shape in meshes:
+        rows = skin_rows(shape) if chain else None
+        picked.append(
+            [
+                vertex
+                for vertex, row in enumerate(rows or [])
+                if sum(weight for name, weight in row.items() if name in chain) >= 0.5
+            ]
+        )
+    moving = set(cmds.ls(joints)) if any(picked) else set()
+    plain = [path for path in fit_paths if cmds.ls(path)[0] not in moving]
+    return picked, plain
+
+
+def padded(fit: Box, whole: Box) -> Box:
+    """The fit box, at least a quarter of the whole model on each axis, so a joint shows
+    the mesh around it."""
+    least = FIT_SHARE * max(whole[1][axis] - whole[0][axis] for axis in range(3))
+    low = []
+    high = []
+    for axis in range(3):
+        middle = (fit[0][axis] + fit[1][axis]) / 2.0
+        half = max(fit[1][axis] - fit[0][axis], least) / 2.0
+        low.append(middle - half)
+        high.append(middle + half)
+    return (low[0], low[1], low[2]), (high[0], high[1], high[2])
 
 
 def plan_tiles(views: list[str], section: Section | None) -> list[Tile]:
@@ -491,12 +579,18 @@ def get_model_views(
     meshes, source = shown_meshes(text_param(params, "names"))
     notes: list[str] = []
     meshes = drawable(meshes, notes)
+    rows = plan_rows(params)
+    fit_paths = framing.fit_nodes(text_param(params, "fit"))
     section_text = text_param(params, "section")
     tile_count = len(views) + (1 if section_text else 0)
-    columns = tile_count if tile_count <= 3 else math.ceil(math.sqrt(tile_count))
-    tile = longest // columns
+    if len(rows) > 1:
+        columns = tile_count
+        tile = longest // max(columns, len(rows))
+    else:
+        columns = tile_count if tile_count <= 3 else math.ceil(math.sqrt(tile_count))
+        tile = longest // columns
     triangles = sum(int(cmds.polyEvaluate(shape, triangle=True)) for shape in meshes)
-    work = triangles * tile_count
+    work = triangles * tile_count * len(rows)
     drawn = style != "shaded"
     if drawn and work > MAX_WORK:
         raise BridgeError(
@@ -513,6 +607,28 @@ def get_model_views(
         )
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
+    row_points: list[list[list[Vec]]] = []
+    row_states: list[dict[str, Any]] = []
+    fit_box: Box | None = None
+    picked, plain = weighted_vertices(fit_paths, meshes) if fit_paths else ([], [])
+    per_unit = _sampling.linear_scale()
+    for row in rows:
+        with _state.holding(row.sets, row.frame) as report:
+            points = [read_points(shape) for shape in meshes]
+            if plain:
+                found = framing.bounds(plain, [cmds.currentTime(query=True)])
+                found_box = (
+                    (found[0][0], found[0][1], found[0][2]),
+                    (found[1][0], found[1][1], found[1][2]),
+                )
+                fit_box = grown(fit_box, in_unit(found_box, 1.0 / per_unit))
+        for index, vertices in enumerate(picked):
+            for vertex in vertices:
+                spot = points[index][vertex]
+                fit_box = grown(fit_box, (spot, spot))
+        row_points.append(points)
+        row_states.append(report)
+
     parts = [read_part(shape, index, wire) for index, shape in enumerate(meshes)]
     painted: dict[str, Any] = {}
     legend: list[dict[str, Any]] = []
@@ -526,10 +642,19 @@ def get_model_views(
         ]
         legend = list(paint_legend or [])
         style = "weights"
-    box = frame or softrender.bounds(parts)
-    if box is None:
+    row_parts = [
+        [part._replace(points=points[index]) for index, part in enumerate(parts)]
+        for points in row_points
+    ]
+    row_boxes = [softrender.bounds(each) for each in row_parts]
+    whole: Box | None = None
+    for each in row_boxes:
+        whole = grown(whole, each)
+    if whole is None:
         raise BridgeError("The meshes have no points to draw.", hint="`bmaya audit` shows why.")
-    per_unit = _sampling.linear_scale()
+    box = frame or whole
+    if fit_box is not None:
+        box = padded(fit_box, whole)
     scene_box = in_unit(box, per_unit)
     section = parse_section(section_text, scene_box)
     tiles = plan_tiles(views, section)
@@ -546,47 +671,64 @@ def get_model_views(
             for name in names[:LEGEND_LIMIT]
         ]
 
-    cut = None
-    if section and drawn:
-        cut = softrender.cut(parts, section.axis, section.position / per_unit)
     offscreen = bool(cmds.about(batch=True))
     images = []
+    drawing = 0
     with scene_kept(), view_cameras(tiles, scene_box) as cameras:
-        for index, entry in enumerate(tiles):
-            camera = cameras[entry.label]
-            seen = box
-            if entry.section and section:
-                seen = cut_box(box, Section(section.axis, section.position / per_unit))
-            if drawn and time.perf_counter() > deadline:
-                raise BridgeError(
-                    f"Drawing stopped after {DRAW_SECONDS:g} seconds, at view {index + 1} of "
-                    f"{len(tiles)}.",
-                    hint="Name fewer meshes, pass fewer --views or a smaller --size, or use "
-                    "--style shaded, which Maya renders on the GPU.",
-                )
-            if drawn:
-                view = _sampling.camera_view(camera, tile, tile)
-                canvas = softrender.render(
-                    cut.parts if entry.section and cut else parts,
-                    view,
-                    tile * scale,
-                    tile * scale,
-                    style,
-                    wire,
-                    scale,
-                    cut.outline if entry.section and cut else None,
-                    marks,
-                )
-                image = to_image(canvas, tile)
-                ink = ON_LIGHT
-            else:
+        for row_index, row in enumerate(rows):
+            shown_parts = row_parts[row_index]
+            row_box = box if frame or fit_box is not None else row_boxes[row_index] or box
+            cut = None
+            if section and drawn:
+                cut = softrender.cut(shown_parts, section.axis, section.position / per_unit)
+            for entry in tiles:
+                camera = cameras[entry.label]
+                seen = row_box
                 if entry.section and section:
-                    clip_at(camera, section)
-                image = shaded_tile(camera, light, tile, offscreen)
-                view = _sampling.camera_view(camera, tile, tile, overscan=not offscreen)
-                ink = ON_DARK
-            annotate(image, view, seen, unit, ink, legend if index == 0 else [], labels)
-            images.append((entry.label, image))
+                    seen = cut_box(row_box, Section(section.axis, section.position / per_unit))
+                drawing += 1
+                if drawn and time.perf_counter() > deadline:
+                    raise BridgeError(
+                        f"Drawing stopped after {DRAW_SECONDS:g} seconds, at tile {drawing} of "
+                        f"{len(tiles) * len(rows)}.",
+                        hint="Name fewer meshes, pass fewer --views, --row or a smaller --size, "
+                        "or use --style shaded, which Maya renders on the GPU.",
+                    )
+                if drawn:
+                    view = _sampling.camera_view(camera, tile, tile)
+                    canvas = softrender.render(
+                        cut.parts if entry.section and cut else shown_parts,
+                        view,
+                        tile * scale,
+                        tile * scale,
+                        style,
+                        wire,
+                        scale,
+                        cut.outline if entry.section and cut else None,
+                        marks,
+                    )
+                    image = to_image(canvas, tile)
+                    ink = ON_LIGHT
+                else:
+                    if entry.section and section:
+                        clip_at(camera, section)
+                    with _state.holding(row.sets, row.frame):
+                        image = shaded_tile(camera, light, tile, offscreen)
+                    view = _sampling.camera_view(camera, tile, tile, overscan=not offscreen)
+                    ink = ON_DARK
+                first = drawing == 1
+                annotate(
+                    image,
+                    view,
+                    seen,
+                    unit,
+                    ink,
+                    legend if first else [],
+                    labels,
+                    measure=fit_box is None,
+                )
+                label = f"{row.label} | {entry.label}" if row.label else entry.label
+                images.append((label, image))
 
     path = viewport.new_image_path("views")
     width, height = viewport.compose_sheet(images, columns, (tile, tile), path)
@@ -616,6 +758,12 @@ def get_model_views(
         result["total"] = len(names)
     if section:
         result["section"] = {"axis": AXES[section.axis], "at": rnd(section.position)}
+    if rows[0].label:
+        result["rows"] = [
+            {"label": row.label, **row_states[index]} for index, row in enumerate(rows)
+        ]
+    if fit_paths:
+        result["fitted"] = [display_name(path) for path in fit_paths]
     if light:
         result["light"] = light
     if offscreen and not drawn:

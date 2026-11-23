@@ -303,10 +303,17 @@ def test_views_maps_its_flags_and_moves_the_png(
         "light": "",
         "max_size": 1200,
         "compare": "",
+        "rows": [],
+        "frames": "",
+        "clip": "",
+        "fit": "",
     }
     assert target.read_bytes() == PNG
     assert run(capsys, "views")[1]["got"]["names"] == ""
     assert run(capsys, "views", "a", "--compare", "mark")[1]["got"]["compare"] == "mark"
+    rows = run(capsys, "views", "a", "--row", "", "--row", "k.rz=90 h.rx=5", "--fit", "k")[1]["got"]
+    assert rows["rows"] == ["", "k.rz=90 h.rx=5"] and rows["fit"] == "k"
+    assert run(capsys, "views", "a", "--clip", "walk")[1]["got"]["clip"] == "walk"
 
 
 def test_mesh_edits_map_their_arguments(

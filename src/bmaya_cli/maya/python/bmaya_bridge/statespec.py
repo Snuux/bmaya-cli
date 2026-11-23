@@ -48,3 +48,8 @@ def parse_sets(items: list[str]) -> list[tuple[str, object]]:
             order.append(plug)
         values[plug] = parse_value(text)
     return [(plug, values[plug]) for plug in order]
+
+
+def parse_row(text: str) -> list[tuple[str, object]]:
+    """One `--row`: `--with` items separated by spaces; an empty row is the scene as it is."""
+    return parse_sets(text.split())

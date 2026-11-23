@@ -288,7 +288,13 @@ def build_parser() -> argparse.ArgumentParser:
         "third tile with both silhouettes over each other, centered on the same point: grey\n"
         "where both cover, blue for the first only, orange for OTHER only. `compare.differ` is\n"
         "the share of covered pixels where they disagree, per view. `--compare mark` compares\n"
-        "one mesh with its `bmaya diff --mark`, both where they are: what an edit changed.",
+        "one mesh with its `bmaya diff --mark`, both where they are: what an edit changed.\n\n"
+        "Rows put several states on one sheet, a row each with the same views and the same\n"
+        'framing, so they compare at a glance: --row "thigh_l.rx=90 knee_l.rz=120" holds\n'
+        'those values for one row (spaces between them; an empty --row "" is the scene as\n'
+        "it is; up to 8), --frames or --clip gives a row per frame (thinned to 8). The scene\n"
+        "goes back afterwards. --fit frames the views on these nodes and everything under\n"
+        "them, a joint on its chain, with at least a quarter of the model in view.",
         examples(
             "bmaya views crate -o crate.png",
             "bmaya views hand --views all -o hand.png",
@@ -300,6 +306,9 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
             "bmaya views crate --compare crate_old --style silhouette -o both.png",
             "bmaya views hand --compare mark --views front,right -o edit.png",
+            'bmaya views body --row "" --row thigh_l.rx=90 --row "thigh_l.rx=90 knee_l.rz=120"',
+            "    --views front,right --fit thigh_l -o leg.png   # one command",
+            "bmaya views body --clip walk --views right -o walk.png   # a row per frame",
         ),
     )
     views.add_argument("names", nargs="*", help="mesh or group names")
@@ -337,6 +346,17 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="OTHER|mark",
         help="draw beside another mesh, or the mark, with an overlay of both",
+    )
+    views.add_argument(
+        "--row",
+        action="append",
+        default=[],
+        metavar="STATE",
+        help='a row of views with these values held: "thigh_l.rx=90 knee_l.rz=120"; repeat',
+    )
+    add_frames(views, "a row of views per frame (thinned to 8)")
+    views.add_argument(
+        "--fit", default="", metavar="A,B", help="frame the views on these nodes and their children"
     )
 
     playblast = add(
