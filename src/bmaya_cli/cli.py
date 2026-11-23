@@ -307,8 +307,8 @@ def build_parser() -> argparse.ArgumentParser:
         "it is; up to 8), --frames or --clip gives a row per frame (thinned to 8). The scene\n"
         "goes back afterwards. --fit frames the views on nodes and everything under them,\n"
         "or on a zone, with at least a quarter of the model in view: a joint frames the\n"
-        "vertices it and its children move (thigh_l>0.2 for another share), #0:20,45 vertex\n"
-        "numbers, @knee_l:5 a ball around a node; join zones with +.",
+        "vertices it and its children move (thigh_l=0.2 for another share), vtx:0:20,45 vertex\n"
+        "numbers, near:knee_l:5 a ball around a node; join zones with +.",
         examples(
             "bmaya views crate -o crate.png",
             "bmaya views hand --views all -o hand.png",
@@ -448,8 +448,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--zone ZONE adds `zone`: the moves inside a part of the mesh and, under `outside`,\n"
         "the moves everywhere else, so an edit meant for one part that reached the rest shows\n"
         "as a count. A zone is a joint (the vertices it and the joints below it move by half or\n"
-        "more; thigh_l>0.2 for another share), vertex numbers (#0:20,45), a ball around a node\n"
-        "(@knee_l:5, radius in scene units), or several joined with +.",
+        "more; thigh_l=0.2 for another share), vertex numbers (vtx:0:20,45), a ball around a node\n"
+        "(near:knee_l:5, radius in scene units), or several joined with +.",
         examples(
             "bmaya diff crate --mark        # before the edit",
             "bmaya diff crate               # after it",
@@ -472,8 +472,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--zone",
         default="",
         metavar="ZONE",
-        help="split the moves into this zone and the rest: thigh_l, thigh_l>0.2, #0:20,45, "
-        "@knee_l:5, a+b",
+        help="split the moves into this zone and the rest: thigh_l, thigh_l=0.2, vtx:0:20,45, "
+        "near:knee_l:5, a+b",
     )
 
     topo = add(

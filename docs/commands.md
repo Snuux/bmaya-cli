@@ -45,7 +45,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 
 ## Zones
 
-`views --fit`, `diff --zone` and `bm.zone` in `exec` name part of a mesh with one string: a joint (`thigh_l`, the vertices it and the joints below it move by half or more; `thigh_l>0.2` for another share), vertex numbers (`#0:20,45`), a ball around a node (`@knee_l:5`, radius in scene units), or several joined with `+`. A zone that holds no vertex of the mesh is refused. `diff --zone` adds `zone` with `verts`, `moved`, `max_move`, `moved_box` inside it and the same under `outside` for the rest.
+`views --fit`, `diff --zone` and `bm.zone` in `exec` name part of a mesh with one string: a joint (`thigh_l`, the vertices it and the joints below it move by half or more; `thigh_l=0.2` for another share), vertex numbers (`vtx:0:20,45`), a ball around a node (`near:knee_l:5`, radius in scene units), or several joined with `+`. A zone that holds no vertex of the mesh is refused. `diff --zone` adds `zone` with `verts`, `moved`, `max_move`, `moved_box` inside it and the same under `outside` for the rest.
 
 ## Held state
 

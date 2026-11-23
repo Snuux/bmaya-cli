@@ -1,10 +1,12 @@
 """Zones: a part of a mesh named in one string, the same in every command.
 
 thigh_l          the vertices thigh_l and the joints below it move by half or more
-thigh_l>0.2      the same with another share
-#0:20,45         these vertex numbers (ranges include both ends)
-@knee_l:5        within 5 scene units of where knee_l is
+thigh_l=0.2      the same with another share
+vtx:0:20,45      these vertex numbers (ranges include both ends)
+near:knee_l:5    within 5 scene units of where knee_l is
 a+b              every vertex of a or b
+
+No character in these means anything to bash or PowerShell, so they need no quotes.
 """
 
 from __future__ import annotations
@@ -15,11 +17,13 @@ from typing import NamedTuple
 from bmaya_bridge.errors import BridgeError
 
 ZONE_HINT = (
-    "A zone is a joint (thigh_l, or thigh_l>0.2 for another weight share), vertex numbers "
-    "(#0:20,45), a ball around a node (@knee_l:5, radius in scene units), or several joined "
-    "with + (thigh_l+butt_l)."
+    "A zone is a joint (thigh_l, or thigh_l=0.2 for another weight share), vertex numbers "
+    "(vtx:0:20,45), a ball around a node (near:knee_l:5, radius in scene units), or several "
+    "joined with + (thigh_l+butt_l)."
 )
 DEFAULT_SHARE = 0.5
+IDS = "vtx:"
+NEAR = "near:"
 MAX_IDS = 10_000_000
 
 
@@ -64,23 +68,28 @@ def parse_ids(text: str, whole: str) -> tuple[int, ...]:
 def parse_one(text: str, whole: str) -> Zone:
     if not text:
         raise bad(whole)
-    if text.startswith("#"):
-        return Zone("ids", ids=parse_ids(text[1:], whole))
-    if text.startswith("@"):
-        node, colon, radius = text[1:].rpartition(":")
+    if text.startswith(IDS):
+        return Zone("ids", ids=parse_ids(text[len(IDS) :], whole))
+    if text.startswith(NEAR):
+        node, colon, radius = text[len(NEAR) :].rpartition(":")
         if not colon or not node:
-            raise bad(whole, "a ball is @NODE:RADIUS")
+            raise bad(whole, "a ball is near:NODE:RADIUS")
         size = finite(radius, whole)
         if size <= 0:
             raise bad(whole, "the radius must be above 0")
         return Zone("near", node=node, radius=size)
-    node, mark, share = text.partition(">")
+    node, mark, share = text.partition("=")
     if mark:
         value = finite(share, whole)
         if not 0 < value <= 1:
             raise bad(whole, "the share is above 0 and at most 1")
         return Zone("joint", node=node, share=value)
     return Zone("joint", node=node)
+
+
+def is_zone(text: str) -> bool:
+    """Whether a --fit text is a zone rather than node names."""
+    return any(mark in text for mark in "=+") or text.startswith((IDS, NEAR))
 
 
 def parse(text: str) -> list[Zone]:

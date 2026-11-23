@@ -3416,10 +3416,10 @@ def check_zones() -> str:
     made = arm_rig()
     try:
         lower = bm_run("result = bm.zone('arm_r', 'lo_r').tolist()")
-        wider = bm_run("result = len(bm.zone('arm_r', 'lo_r>0.1'))")
+        wider = bm_run("result = len(bm.zone('arm_r', 'lo_r=0.1'))")
         assert 0 < len(lower) < wider < 156, (len(lower), wider)
-        ball = bm_run("result = len(bm.zone('arm_r', '@lo_r:1.5'))")
-        both = bm_run("result = len(bm.zone('arm_r', '#0:3+@lo_r:1.5'))")
+        ball = bm_run("result = len(bm.zone('arm_r', 'near:lo_r:1.5'))")
+        both = bm_run("result = len(bm.zone('arm_r', 'vtx:0:3+near:lo_r:1.5'))")
         assert 0 < ball < both <= ball + 4, (ball, both)
 
         call("diff_mesh", name="arm_r", mark=True)
@@ -3431,12 +3431,14 @@ def check_zones() -> str:
         leaked = call("diff_mesh", name="arm_r", zone="lo_r")["zone"]
         assert leaked["outside"]["moved"] == 1 and leaked["outside"]["max_move"] == 0.5, leaked
 
-        framed = call("get_model_views", names="arm_r", views="front", fit="#0:3", max_size=400)
-        assert framed["fitted"] == "#0:3", framed
+        framed = call("get_model_views", names="arm_r", views="front", fit="vtx:0:3", max_size=400)
+        assert framed["fitted"] == "vtx:0:3", framed
         expect_error("diff_mesh", "no vertex", name="arm_r", zone="up_l")
         expect_error("diff_mesh", "not a joint", name="arm_r", zone="skin_plain")
-        expect_error("diff_mesh", "past the last", name="arm_r", zone="#500")
-        expect_error("get_model_views", "holds no vertex", names="arm_r", fit="@skin_plain:0.01")
+        expect_error("diff_mesh", "past the last", name="arm_r", zone="vtx:500")
+        expect_error(
+            "get_model_views", "holds no vertex", names="arm_r", fit="near:skin_plain:0.01"
+        )
         return f"joint {len(lower)} verts, a ball, ids, moves outside the zone caught"
     finally:
         cmds.delete(made)

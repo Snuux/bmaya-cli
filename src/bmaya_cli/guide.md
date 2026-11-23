@@ -63,9 +63,9 @@ bmaya exec -f build_crate.py
 
 A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames it, `diff --zone ZONE` splits the moves into the zone and `outside`, `bm.zone(mesh, ZONE)` gives its vertex ids.
 
-- `thigh_l`: the vertices thigh_l and the joints below it move by half or more; `thigh_l>0.2` for another share.
-- `#0:20,45`: vertex numbers, ranges with both ends.
-- `@knee_l:5`: within 5 scene units of the node.
+- `thigh_l`: the vertices thigh_l and the joints below it move by half or more; `thigh_l=0.2` for another share.
+- `vtx:0:20,45`: vertex numbers, ranges with both ends.
+- `near:knee_l:5`: within 5 scene units of the node.
 - `a+b`: both.
 
 After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.

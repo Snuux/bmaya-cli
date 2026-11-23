@@ -534,12 +534,12 @@ def overlapping(meshes: list[str], parts: list[softrender.Part]) -> tuple[str, s
 
 def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str]]:
     """Per mesh, the vertices a zone holds, and the nodes framed by their own box. A zone
-    (`#ids`, `@node:r`, `joint>share`, `a+b`) frames its vertices; among plain names a joint
+    (`vtx:ids`, `near:node:r`, `joint=share`, `a+b`) frames its vertices; among plain names a joint
     frames the vertices it and the joints below it move by half or more, and a joint that moves
     none, like any other node, its box and everything under it."""
     if not text:
         return [], []
-    if any(mark in text for mark in "#@>+"):
+    if zonespec.is_zone(text):
         zones = zonespec.parse(text)
         picked = [_zone.vertices(shape, zones) for shape in meshes]
         if not any(picked):

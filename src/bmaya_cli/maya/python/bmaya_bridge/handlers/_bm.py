@@ -15,7 +15,7 @@ Positions are in the scene unit and come as numpy arrays, one row per vertex, wo
     bm.triangles(mesh)            (T, 3) vertex triples
     bm.mirror(mesh, axis="x", at=0.0)  per vertex, its twin across the plane, and how far off
     bm.closest(mesh, xyz)         nearest points on the surface and their face ids
-    bm.zone(mesh, "thigh_l")       vertex ids of a zone: joint, joint>0.2, #0:20, @node:5, a+b
+    bm.zone(mesh, "thigh_l")      vertex ids of a zone: joint=0.2, vtx:0:20, near:node:5, a+b
     bm.skin(mesh)                 weights and linear skinning: .names, .weights, .bind,
                                   .pose(bind_xyz) and .unpose(shown_xyz)
 """

@@ -25,7 +25,7 @@ def joint_vertices(shape: str, zone: Zone) -> set[int]:
     if cmds.nodeType(joint) != "joint":
         raise BridgeError(
             f"'{zone.node}' is not a joint, so it has no weights to make a zone.",
-            hint=f"@{zone.node}:RADIUS takes the vertices near it.",
+            hint=f"near:{zone.node}:RADIUS takes the vertices near it.",
         )
     clusters = _skin.clusters_of(shape)
     if not clusters:
@@ -89,6 +89,6 @@ def required(shape: str, spec: str) -> list[int]:
         raise BridgeError(
             f"The zone '{spec}' holds no vertex of '{name}'.",
             hint="A joint zone needs the mesh skinned to that joint; `bmaya skin NAME` lists "
-            "its joints. A lower share (thigh_l>0.2) or a ball (@thigh_l:10) takes more.",
+            "its joints. A lower share (thigh_l=0.2) or a ball (near:thigh_l:10) takes more.",
         )
     return picked

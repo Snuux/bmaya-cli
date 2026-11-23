@@ -140,10 +140,11 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
                 report["set"] = changed
             yield report
         finally:
-            for plug, was in reversed(restore):
-                write(plug, was)
+            # Keys first: with undo off, a curve left off could not be got back.
             for curve, target in detached:
                 cmds.connectAttr(curve, target)
+            for plug, was in reversed(restore):
+                write(plug, was)
 
 
 @contextlib.contextmanager
