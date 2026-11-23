@@ -28,6 +28,7 @@ from bmaya_bridge.dispatch import (
 from bmaya_bridge.errors import (
     BAD_REQUEST,
     BRIDGE_ERROR,
+    TIMEOUT,
     UNAUTHORIZED,
     UNKNOWN_COMMAND,
     error_payload,
@@ -38,6 +39,7 @@ HOST = "127.0.0.1"
 MAX_FRAME = 16 * 1024 * 1024
 HEADER = struct.Struct(">I")
 ACCEPT_POLL_SECONDS = 0.5
+LATE_WAIT = 40.0
 
 CommandSource = Callable[[], Mapping[str, Handler]]
 NameSource = Callable[[], Collection[str]]
@@ -199,12 +201,42 @@ class BridgeServer:
             "headless": self.headless,
         }
 
+    def late_result(
+        self, request_id: object, client: str, params: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Answered on the socket thread: the reply a timed-out command would have had."""
+        try:
+            wait = min(LATE_WAIT, float(params.get("wait") or 0))
+        except (TypeError, ValueError):
+            wait = 0.0
+        job = self.dispatcher.late_job(client, wait)
+        if job is None:
+            return error_response(
+                request_id,
+                BRIDGE_ERROR,
+                "No command of yours outran its reply in this Maya.",
+                "`bmaya wait` is for a command that answered with exit code 3; the session it "
+                "ran in is the one to ask (--session ID).",
+            )
+        if not job.done.is_set():
+            return error_response(
+                request_id,
+                TIMEOUT,
+                f"'{job.command}' is still running in Maya, since {job.started}.",
+                "Run `bmaya wait` again; do not send the command again.",
+            )
+        if job.error is not None:
+            return {"id": request_id, "ok": False, "error": job.error}
+        return {"id": request_id, "ok": True, "result": job.result}
+
     def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         request_id = request.get("id")
         command = request.get("command")
         client = str(request.get("client") or "")
         if command == "ping":
             return {"id": request_id, "ok": True, "result": self.ping()}
+        if command == "late_result":
+            return self.late_result(request_id, client, request.get("params") or {})
         try:
             commands = self._commands()
             unchunked = self._no_undo_chunk()
@@ -218,7 +250,7 @@ class BridgeServer:
             )
         handler = commands.get(command) if isinstance(command, str) else None
         if handler is None:
-            valid = ", ".join(sorted(["ping", *commands]))
+            valid = ", ".join(sorted(["ping", "late_result", *commands]))
             return error_response(
                 request_id,
                 UNKNOWN_COMMAND,

@@ -624,6 +624,22 @@ def cmd_undo(args: argparse.Namespace) -> int:
     return forward(args, "undo", {"steps": args.steps, "force": args.force})
 
 
+WAIT_STEP = 40.0
+
+
+def cmd_wait(args: argparse.Namespace) -> int:
+    manager = manager_for(args, autostart=False)
+    deadline = time.monotonic() + max(1, args.seconds)
+    while True:
+        left = deadline - time.monotonic()
+        try:
+            emit(manager.call("late_result", {"wait": max(0.0, min(WAIT_STEP, left))}))
+            return EXIT_OK
+        except BridgeCommandError as error:
+            if error.type != "Timeout" or deadline - time.monotonic() <= 0:
+                raise
+
+
 def cmd_sessions(args: argparse.Namespace) -> int:
     manager = manager_for(args, autostart=False)
     listing = manager.list_sessions()

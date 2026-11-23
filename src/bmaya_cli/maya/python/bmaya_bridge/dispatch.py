@@ -81,6 +81,7 @@ class Dispatcher:
         self._queue_lock = threading.Lock()
         self._run_lock = threading.RLock()
         self._running: Job | None = None
+        self.late: dict[str, Job] = {}
 
     @property
     def busy(self) -> bool:
@@ -107,6 +108,7 @@ class Dispatcher:
         if job.done.wait(self.timeout):
             return job
         self.journal.event("timeout", id=request_id, command=command, seconds=self.timeout)
+        self.late[client] = job
         late = Job(request_id, client, command, handler, params)
         late.error = {
             "type": TIMEOUT,
@@ -114,10 +116,20 @@ class Dispatcher:
                 f"'{command}' is still running in Maya after {self.timeout:g} seconds. "
                 "Its result will not be returned."
             ),
-            "hint": "It was not cancelled, so do not send it again. `bmaya sessions` shows busy "
-            "until it ends; then inspect the scene.",
+            "hint": "It was not cancelled, so do not send it again. `bmaya wait` prints its "
+            "result when it ends.",
         }
         return late
+
+    def late_job(self, client: str, wait: float) -> Job | None:
+        """The caller's last command that outran its reply, once it has ended; the same job
+        while it still runs; None when there is none."""
+        job = self.late.get(client)
+        if job is None:
+            return None
+        if job.done.wait(max(0.0, wait)):
+            self.late.pop(client, None)
+        return job
 
     def _run_next(self) -> None:
         with self._run_lock:

@@ -339,8 +339,8 @@ class SessionManager:
         if error.timed_out:
             return BridgeConnectionError(
                 f"Maya session {session.id} did not reply in time to {last}. The command was "
-                "sent and may still be running, so do not send it again: `bmaya sessions` shows "
-                "busy until it ends; then inspect the scene.",
+                "sent and may still be running, so do not send it again: `bmaya wait` prints its "
+                "result when it ends.",
                 timed_out=True,
             )
         return BridgeConnectionError(

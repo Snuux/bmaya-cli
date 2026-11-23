@@ -111,7 +111,7 @@ def test_unknown_command_lists_valid_ones(make_bridge: Callable[..., BridgeServe
     reply = client.call("nope")
     client.close()
     assert reply["error"]["type"] == "UnknownCommand"
-    assert reply["error"]["hint"] == "Valid commands: echo, ping, refuse."
+    assert reply["error"]["hint"] == "Valid commands: echo, late_result, ping, refuse."
 
 
 def test_bridge_error_mapping(make_bridge: Callable[..., BridgeServer], journal: Journal) -> None:
@@ -180,7 +180,11 @@ def test_timeout_reply_while_job_keeps_running(
     assert client.call("ping")["result"]["busy"] is True
     assert events(journal, "timeout")[0]["command"] == "slow"
     assert events(journal, "end") == []
+    running = client.call("late_result", {"wait": 0})
+    assert running["error"]["type"] == "Timeout" and "since" in running["error"]["message"]
     release.set()
+    assert client.call("late_result", {"wait": 5})["result"] == {"done": True}
+    assert client.call("late_result")["error"]["type"] == "BridgeError"
     wait_for(lambda: len(events(journal, "end")) == 1)
     assert events(journal, "end")[0]["ok"] is True
     assert client.call("ping")["result"]["busy"] is False

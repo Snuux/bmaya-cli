@@ -690,6 +690,23 @@ def test_maya_that_is_still_starting_exits_with_retry_code(
     assert "Run the command again in about 15 seconds" in err
 
 
+def test_wait_prints_the_late_result_and_keeps_asking_while_it_runs(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    answers = [FakeError("Timeout", "'x' is still running", "wait"), {"done": 1}]
+
+    def late(params: dict[str, Any]) -> dict[str, Any]:
+        assert 0 <= params["wait"] <= commands.WAIT_STEP
+        answer = answers.pop(0)
+        if isinstance(answer, FakeError):
+            raise answer
+        return answer
+
+    one_maya(home, make_bridge, {"late_result": late})
+    code, out, _ = run(capsys, "wait")
+    assert (code, out, answers) == (0, {"done": 1}, [])
+
+
 def test_sessions_never_starts_maya_and_names_the_caller(
     home: Path, capsys: Output, monkeypatch: pytest.MonkeyPatch
 ) -> None:

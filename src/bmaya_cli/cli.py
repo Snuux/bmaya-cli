@@ -1155,6 +1155,21 @@ def build_parser() -> argparse.ArgumentParser:
     undo.add_argument("steps", nargs="?", type=int, default=1, help="how many steps (default 1)")
     undo.add_argument("--force", action="store_true", help="also undo the user's UI changes")
 
+    wait = add(
+        "wait",
+        "cmd_wait",
+        "print the result of your command that outran its reply",
+        "A command that runs longer than about 50 seconds answers with exit code 3: it keeps\n"
+        "running in Maya and must not be sent again. `bmaya wait` waits for it to end and\n"
+        "prints its result, or its error, as that command would have, with the same exit\n"
+        "codes; still running after --seconds gives exit code 3 again. Only your last such\n"
+        "command is kept, once. A picture it made stays at the `path` in its result, not at -o.",
+        examples("bmaya wait", "bmaya wait --seconds 900"),
+    )
+    wait.add_argument(
+        "--seconds", type=int, default=600, help="how long to wait at most (default 600)"
+    )
+
     add(
         "sessions",
         "cmd_sessions",

@@ -35,6 +35,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya file new\|open\|save\|import [PATH] [--force]` | Scene files. |
 | `bmaya file status` | What changed since the scene was opened or saved: nodes added, deleted, renamed and changed, settings, and the bmaya commands that edited. |
 | `bmaya undo [STEPS] [--force]` | Undoes your own last steps, never another client's. |
+| `bmaya wait [--seconds N]` | Waits for your command that outran its reply (exit code 3 after about 50 seconds) and prints its result or error as that command would have. |
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID]` | Starts a Maya, stops one that runs without a window. |
 | `bmaya guide` | Prints the manual for agents: working loop, Blender-to-Maya map, recipes. |
