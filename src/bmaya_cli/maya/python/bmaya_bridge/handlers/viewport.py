@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 import contextlib
-import glob
 import math
 import os
-import re
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
@@ -24,49 +21,39 @@ from bmaya_bridge.handlers._common import (
     int_param,
     resolve,
     scene_kept,
-    select_only,
     text_param,
 )
-from bmaya_bridge.handlers._qt import qt_core, qt_gui
+from bmaya_bridge.handlers._images import (
+    compose_sheet,
+    load_opaque,
+    new_image_path,
+)
+from bmaya_bridge.handlers._offscreen import (
+    full_size_textures,
+    lighting_mode,
+    ogs_frame,
+    openpbr_as_lambert,
+    render_settings,
+    renderer_output,
+    soft_lights,
+    viewer_transform,
+)
 from bmaya_bridge.handlers._timeline import resolve_frames
 from bmaya_bridge.handlers.framing import FIT_SAMPLES, fit_frames, fit_nodes, fitted_camera
 from bmaya_bridge.handlers.trail import Trail, TrailPainter, build_trail, trail_nodes, trail_span
 
 MAX_FRAMES = 12
-TILE_TOKENS = re.compile(r"<udim>|<uvtile>|<u>|<v>|<f>|u<u>_v<v>", re.IGNORECASE)
 SEQUENCE_SECONDS = 30.0
 MAX_SEQUENCE = 1500
 CHUNK_DEFAULT = 12
 CHUNK_MAX = 120
-LABEL_HEIGHT = 22
-OFFSCREEN_BACKGROUND = (72, 72, 72)
-PNG_FORMAT = 32
 
 LIGHTS = ("unlit", "soft", "scene")
-LIGHTING_MODE = "hardwareRenderingGlobals.lightingMode"
-LIGHTING_ALL = 1
-LIGHTING_FULL_AMBIENT = 4
 DISPLAY_LIGHTS = {"unlit": "flat", "soft": "all", "scene": "all"}
-SOFT_AMBIENT = 0.6
-SOFT_KEYS = (((-35.0, -30.0, 0.0), 0.5), ((-10.0, 40.0, 0.0), 0.25))
-UNTONEMAPPED_VIEW = "Un-tone-mapped"
-TEXTURE_CLAMP = "hardwareRenderingGlobals.enableTextureMaxRes"
 
 RenderFrame = Callable[[float, str, tuple[int, int]], None]
 Decorate = Callable[[float, "QImage", bool], None]
 Shoot = Callable[[RenderFrame, tuple[int, int], "Decorate | None"], dict[str, Any]]
-
-
-def output_dir() -> str:
-    folder = os.path.join(tempfile.gettempdir(), "bmaya")
-    os.makedirs(folder, exist_ok=True)
-    return folder
-
-
-def new_image_path(tag: str) -> str:
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    millis = int(time.time() * 1000) % 1000
-    return os.path.join(output_dir(), f"{tag}-{stamp}-{millis:03d}.png").replace("\\", "/")
 
 
 def parse_aspect(raw: str) -> tuple[int, int] | None:
@@ -190,45 +177,6 @@ def playblast_frame(panel: str, at: float, path: str, size: tuple[int, int]) -> 
             f"Playblast did not write frame {frame(at)}.",
             hint="Check the Script Editor for playblast errors.",
         )
-
-
-def load_opaque(path: str) -> QImage:
-    # Playblast PNGs have a transparent background; RGB32 drops the alpha so the background shows.
-    gui = qt_gui()
-    return gui.QImage(path).convertToFormat(gui.QImage.Format_RGB32)
-
-
-def compose_sheet(
-    tiles: list[tuple[str, QImage]], columns: int, size: tuple[int, int], path: str
-) -> tuple[int, int]:
-    """Lays labelled images out in a grid, saves it and returns the sheet's size."""
-    gui = qt_gui()
-    core = qt_core()
-    rows = math.ceil(len(tiles) / columns)
-    width, height = size
-    sheet = gui.QImage(columns * width, rows * height, gui.QImage.Format_RGB32)
-    sheet.fill(gui.QColor(40, 40, 40))
-
-    painter = gui.QPainter(sheet)
-    try:
-        font = painter.font()
-        font.setPixelSize(LABEL_HEIGHT - 6)
-        font.setBold(True)
-        painter.setFont(font)
-        for index, (label, image) in enumerate(tiles):
-            x = (index % columns) * width
-            y = (index // columns) * height
-            painter.drawImage(core.QRect(x, y, width, height), image)
-            label_width = painter.fontMetrics().horizontalAdvance(label) + 12
-            box = core.QRect(x, y, label_width, LABEL_HEIGHT)
-            painter.fillRect(box, gui.QColor(0, 0, 0, 170))
-            painter.setPen(gui.QColor(255, 255, 255))
-            painter.drawText(box, core.Qt.AlignCenter, label)
-    finally:
-        painter.end()
-    if not sheet.save(path, "PNG"):
-        raise BridgeError(f"Could not write the contact sheet to {path}.")
-    return sheet.width(), sheet.height()
 
 
 def contact_sheet(
@@ -386,226 +334,6 @@ def default_camera() -> str:
             hint="Create one: bmaya exec 'cmds.camera()'.",
         )
     return cmds.listRelatives(cameras[0], parent=True, fullPath=True)[0]
-
-
-@contextlib.contextmanager
-def render_settings(prefix: str) -> Iterator[None]:
-    saved = {
-        "imageFilePrefix": cmds.getAttr("defaultRenderGlobals.imageFilePrefix") or "",
-        "imageFormat": cmds.getAttr("defaultRenderGlobals.imageFormat"),
-        "animation": cmds.getAttr("defaultRenderGlobals.animation"),
-    }
-    cmds.setAttr("defaultRenderGlobals.imageFilePrefix", prefix, type="string")
-    cmds.setAttr("defaultRenderGlobals.imageFormat", PNG_FORMAT)
-    cmds.setAttr("defaultRenderGlobals.animation", False)
-    try:
-        yield
-    finally:
-        cmds.setAttr(
-            "defaultRenderGlobals.imageFilePrefix", saved["imageFilePrefix"], type="string"
-        )
-        cmds.setAttr("defaultRenderGlobals.imageFormat", saved["imageFormat"])
-        cmds.setAttr("defaultRenderGlobals.animation", saved["animation"])
-
-
-@contextlib.contextmanager
-def soft_lights(light: str, camera: str) -> Iterator[None]:
-    if light != "soft":
-        yield
-        return
-    selection = cmds.ls(selection=True, long=True) or []
-    created = []
-    try:
-        ambient = cmds.ambientLight(intensity=SOFT_AMBIENT, ambientShade=0)
-        created.append(cmds.listRelatives(ambient, parent=True, fullPath=True)[0])
-        rig = cmds.group(empty=True, name="bmaya_soft_lights")
-        created.append(rig)
-        for rotation, intensity in SOFT_KEYS:
-            shape = cmds.directionalLight(intensity=intensity)
-            cmds.setAttr(shape + ".useRayTraceShadows", False)
-            cmds.setAttr(shape + ".useDepthMapShadows", False)
-            key = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
-            key = cmds.parent(key, rig)[0]
-            cmds.xform(key, rotation=rotation)
-        rotation = cmds.xform(camera, query=True, worldSpace=True, rotation=True)
-        cmds.xform(rig, worldSpace=True, rotation=rotation)
-        select_only(selection)
-        yield
-    finally:
-        existing = [node for node in created if cmds.objExists(node)]
-        if existing:
-            cmds.delete(existing)
-        select_only(selection)
-
-
-@contextlib.contextmanager
-def lighting_mode(light: str) -> Iterator[None]:
-    if not light:
-        yield
-        return
-    saved = cmds.getAttr(LIGHTING_MODE)
-    cmds.setAttr(LIGHTING_MODE, LIGHTING_FULL_AMBIENT if light == "unlit" else LIGHTING_ALL)
-    try:
-        yield
-    finally:
-        cmds.setAttr(LIGHTING_MODE, saved)
-
-
-def view_for(light: str) -> str:
-    prefs = cmds.colorManagementPrefs
-    view = prefs(query=True, viewTransformName=True)
-    if light != "unlit":
-        return view
-    display = prefs(query=True, displayName=True)
-    untonemapped = f"{UNTONEMAPPED_VIEW} ({display})"
-    if untonemapped in (prefs(query=True, viewTransformNames=True) or []):
-        return untonemapped
-    return view
-
-
-@contextlib.contextmanager
-def renderer_output(light: str) -> Iterator[None]:
-    # ogsRender writes linear colors unless the renderer output transform is on, so offscreen
-    # shots came out dark and overexposed. It gets the viewer's transform for the shot.
-    prefs = cmds.colorManagementPrefs
-    if not prefs(query=True, cmEnabled=True):
-        yield
-        return
-    view = view_for(light)
-    if view not in (prefs(query=True, outputTransformNames=True, outputTarget="renderer") or []):
-        yield
-        return
-    enabled = prefs(query=True, outputTransformEnabled=True, outputTarget="renderer")
-    name = prefs(query=True, outputTransformName=True, outputTarget="renderer")
-    prefs(edit=True, outputTransformEnabled=True, outputTarget="renderer")
-    prefs(edit=True, outputTransformName=view, outputTarget="renderer")
-    try:
-        yield
-    finally:
-        prefs(edit=True, outputTransformName=name, outputTarget="renderer")
-        prefs(edit=True, outputTransformEnabled=enabled, outputTarget="renderer")
-
-
-@contextlib.contextmanager
-def viewer_transform(light: str) -> Iterator[None]:
-    prefs = cmds.colorManagementPrefs
-    if light != "unlit" or not prefs(query=True, cmEnabled=True):
-        yield
-        return
-    saved = prefs(query=True, viewTransformName=True)
-    view = view_for(light)
-    if view == saved:
-        yield
-        return
-    prefs(edit=True, viewTransformName=view)
-    try:
-        yield
-    finally:
-        prefs(edit=True, viewTransformName=saved)
-
-
-def texture_limit() -> int:
-    if cmds.getAttr("hardwareRenderingGlobals.textureMaxResMode") == 0:
-        return int(cmds.getAttr("hardwareRenderingGlobals.textureAutoMaxResolution"))
-    return int(cmds.getAttr("hardwareRenderingGlobals.textureMaxResolution"))
-
-
-def texture_files(node: str) -> list[str]:
-    """The image files a file node reads: every tile of a UDIM texture, [] when none is on disk."""
-    path = cmds.getAttr(node + ".fileTextureName") or ""
-    if path and (cmds.getAttr(node + ".uvTilingMode") or TILE_TOKENS.search(path)):
-        return sorted(glob.glob(TILE_TOKENS.sub("*", path)))
-    return [path] if path and os.path.isfile(path) else []
-
-
-def has_textures_over(limit: int) -> bool:
-    # QImageReader reads the header only; getAttr .outSize loads the whole image.
-    reader = qt_gui().QImageReader
-    for node in cmds.ls(type="file") or []:
-        for path in texture_files(node)[:1]:
-            size = reader(path).size()
-            if max(size.width(), size.height()) > limit:
-                return True
-    return False
-
-
-@contextlib.contextmanager
-def full_size_textures() -> Iterator[None]:
-    # Without a window, the viewport's texture downscaling draws every texture above the
-    # limit as flat grey. The shot turns it off and reloads; files on disk are untouched.
-    if not cmds.getAttr(TEXTURE_CLAMP) or not has_textures_over(texture_limit()):
-        yield
-        return
-    cmds.setAttr(TEXTURE_CLAMP, False)
-    try:
-        cmds.ogs(reloadTextures=True)
-        yield
-    finally:
-        cmds.setAttr(TEXTURE_CLAMP, True)
-
-
-def shading_plugs(shader: str) -> list[str]:
-    plugs = cmds.listConnections(shader + ".outColor", plugs=True, source=False, destination=True)
-    return [plug for plug in plugs or [] if plug.endswith(".surfaceShader")]
-
-
-@contextlib.contextmanager
-def openpbr_as_lambert() -> Iterator[None]:
-    # Without a UI the hardware renderer draws openPBRSurface, the default material, as flat
-    # green. A lambert with the same base color stands in while the frames render.
-    try:
-        shaders = cmds.ls(type="openPBRSurface") or []
-    except RuntimeError:
-        shaders = []
-    swapped = []
-    try:
-        for shader in shaders:
-            plugs = shading_plugs(shader)
-            if not plugs:
-                continue
-            stand_in = cmds.createNode("lambert", skipSelect=True)
-            swapped.append((shader, stand_in, plugs))
-            source = cmds.listConnections(
-                shader + ".baseColor", plugs=True, source=True, destination=False
-            )
-            if source:
-                cmds.connectAttr(source[0], stand_in + ".color")
-            else:
-                color = cmds.getAttr(shader + ".baseColor")[0]
-                cmds.setAttr(stand_in + ".color", *color, type="double3")
-            for plug in plugs:
-                cmds.connectAttr(stand_in + ".outColor", plug, force=True)
-        yield
-    finally:
-        for shader, stand_in, plugs in swapped:
-            for plug in plugs:
-                cmds.connectAttr(shader + ".outColor", plug, force=True)
-            cmds.delete(stand_in)
-
-
-def ogs_frame(camera_path: str, at: float, path: str, size: tuple[int, int]) -> None:
-    cmds.currentTime(at, update=True)
-    written = cmds.ogsRender(camera=camera_path, width=size[0], height=size[1], currentFrame=True)
-    if not written or not os.path.isfile(written):
-        raise BridgeError(
-            f"The offscreen renderer did not write frame {frame(at)}.",
-            hint="Maya's hardware renderer may have no usable GPU here. Use a Maya with a UI, "
-            "or inspect the scene with `bmaya scene` and `bmaya audit`.",
-        )
-    gui = qt_gui()
-    try:
-        rendered = gui.QImage(written)
-        image = gui.QImage(rendered.size(), gui.QImage.Format_RGB32)
-        image.fill(gui.QColor(*OFFSCREEN_BACKGROUND))
-        painter = gui.QPainter(image)
-        try:
-            painter.drawImage(0, 0, rendered)
-        finally:
-            painter.end()
-        if not image.save(path, "PNG"):
-            raise BridgeError(f"Could not write the screenshot to {path}.")
-    finally:
-        os.remove(written)
 
 
 def capture_offscreen(

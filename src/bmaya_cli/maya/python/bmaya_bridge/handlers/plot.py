@@ -20,11 +20,11 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
+from bmaya_bridge.handlers._images import new_image_path
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
 from bmaya_bridge.handlers.motion import split_names
-from bmaya_bridge.handlers.viewport import new_image_path
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPainter

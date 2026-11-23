@@ -9,7 +9,7 @@ from maya import cmds
 
 from bmaya_bridge import softrender, uvcheck
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import viewport
+from bmaya_bridge.handlers import _images, _offscreen
 from bmaya_bridge.handlers._common import (
     display_name,
     int_param,
@@ -115,9 +115,9 @@ def texture_entry(node: str, shader: str) -> dict[str, Any]:
         "path": path.replace("\\", "/"),
         "slot": slot,
     }
-    files = viewport.texture_files(node)
+    files = _offscreen.texture_files(node)
     entry["found"] = bool(files)
-    if path and (cmds.getAttr(node + ".uvTilingMode") or viewport.TILE_TOKENS.search(path)):
+    if path and (cmds.getAttr(node + ".uvTilingMode") or _offscreen.TILE_TOKENS.search(path)):
         entry["tiles"] = len(files)
     first = files[0] if files else ""
     if first:
@@ -521,8 +521,8 @@ def draw(
         if path in fits and fits[path].get("lift") is not None:
             label += f": {fits[path]['verdict']} (lift {fits[path]['lift']})"
         tiles.append((label, layout_tile(layout, found, flipped, overlaps, tile, path)))
-    path = viewport.new_image_path("uv")
-    width, height = viewport.compose_sheet(tiles, columns, (tile, tile), path)
+    path = _images.new_image_path("uv")
+    width, height = _images.compose_sheet(tiles, columns, (tile, tile), path)
     result.update({"path": path, "width": width, "height": height})
 
 
