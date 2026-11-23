@@ -4,32 +4,23 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import meshcheck
-from bmaya_bridge.handlers._common import display_name
+from bmaya_bridge.handlers._common import dag_path, display_name, split_by
 from bmaya_bridge.handlers._skin import audit_skin
 from bmaya_bridge.shapecheck import Problem, ShapeFacts, classify
 
 
 def stored_inside_out(shape: str) -> bool:
-    selection = om.MSelectionList()
-    selection.add(shape)
-    mesh = om.MFnMesh(selection.getDagPath(0))
+    mesh = om.MFnMesh(dag_path(shape))
     points = [(p.x, p.y, p.z) for p in mesh.getPoints(om.MSpace.kObject)]
-    counts, indices = mesh.getVertices()
-    faces = []
-    start = 0
-    for count in counts:
-        faces.append(list(indices[start : start + count]))
-        start += count
+    faces = split_by(*mesh.getVertices())
     wound = meshcheck.winding(points, faces)
     return wound.inward * 2 > wound.shells
 
 
 def facts_of(shape: str) -> ShapeFacts:
     intermediate = bool(cmds.getAttr(shape + ".intermediateObject"))
-    selection = om.MSelectionList()
-    selection.add(shape)
     try:
-        faces = om.MFnMesh(selection.getDagPath(0)).numPolygons
+        faces = om.MFnMesh(dag_path(shape)).numPolygons
     except ValueError:
         faces = 0
     feeds = False

@@ -9,7 +9,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers._common import bool_param, listing, rnd, text_param
+from bmaya_bridge.handlers._common import bool_param, dag_path, listing, rnd, text_param
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 
 ITEM = 6000
@@ -38,9 +38,7 @@ def targets_of(node: str) -> list[tuple[int, str]]:
 def base_path(shape: str) -> om.MDagPath:
     """The mesh before its deformers: the Orig shape, or the shape itself."""
     found = (cmds.deformableShape(shape, originalGeometry=True) or [""])[0].split(".")[0]
-    selection = om.MSelectionList()
-    selection.add(found or shape)
-    return selection.getDagPath(0)
+    return dag_path(found or shape)
 
 
 def item_plug(node: str, index: int) -> str:
@@ -131,10 +129,10 @@ def transfer_shapes(params: dict[str, Any]) -> dict[str, Any]:
     chosen = [(index, alias) for index, alias in available if not wanted or alias in wanted]
 
     source_base = base_path(source)
-    source_world = om.MSelectionList().add(source).getDagPath(0).inclusiveMatrix()
+    source_world = dag_path(source).inclusiveMatrix()
     surface = Surface(source_base, source_world)
     count = surface.mesh.numVertices
-    target_path = om.MSelectionList().add(target).getDagPath(0)
+    target_path = dag_path(target)
     target_world = target_path.inclusiveMatrix()
     target_inverse = target_path.inclusiveMatrixInverse()
     points = om.MFnMesh(base_path(target)).getPoints()

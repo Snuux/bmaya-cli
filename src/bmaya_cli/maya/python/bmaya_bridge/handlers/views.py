@@ -24,11 +24,14 @@ from bmaya_bridge.handlers import (
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
+    hex_color,
     int_param,
     rnd,
     rnd_list,
+    scaled,
     scene_kept,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
 from bmaya_bridge.handlers.framing import aim
@@ -140,10 +143,6 @@ def joint_named(joint: str, counts: dict[str, int]) -> str:
         + (f" and {len(ranked) - LEGEND_LIMIT} more" if len(ranked) > LEGEND_LIMIT else "")
         + ".",
     )
-
-
-def hex_color(color: softrender.Color) -> str:
-    return "#{:02x}{:02x}{:02x}".format(*color)
 
 
 def colored_parts(
@@ -266,9 +265,12 @@ def read_points(shape: str) -> list[Vec]:
     return [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
 
 
-def read_part(shape: str, index: int, with_edges: bool) -> softrender.Part:
+def read_part(
+    shape: str, index: int, with_edges: bool, points: list[Vec] | None = None
+) -> softrender.Part:
     mesh = om.MFnMesh(_sampling.dag_path(shape))
-    points = read_points(shape)
+    if points is None:
+        points = read_points(shape)
     _, triangles = mesh.getTriangles()
     edges = []
     if with_edges:
@@ -344,11 +346,7 @@ def length_text(value: float, unit: str) -> str:
 
 
 def in_unit(box: Box, scale: float) -> Box:
-    low, high = box
-    return (
-        (low[0] * scale, low[1] * scale, low[2] * scale),
-        (high[0] * scale, high[1] * scale, high[2] * scale),
-    )
+    return (scaled(box[0], scale), scaled(box[1], scale))
 
 
 def draw_measures(
@@ -361,7 +359,7 @@ def draw_measures(
     xs = [pixel[0] for pixel in pixels if pixel is not None]
     ys = [pixel[1] for pixel in pixels if pixel is not None]
     left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
-    per_pixel = (view.right - view.left) / tile * _sampling.linear_scale()
+    per_pixel = (view.right - view.left) / tile * unit_per_cm()
     painter.setPen(gui.QPen(gui.QColor(*color), 1.2))
     metrics = painter.fontMetrics()
 
@@ -641,7 +639,7 @@ def get_model_views(
     row_states: list[dict[str, Any]] = []
     fit_box: Box | None = None
     picked, plain = fit_targets(fit_text, meshes)
-    per_unit = _sampling.linear_scale()
+    per_unit = unit_per_cm()
     for row in rows:
         with _state.holding(row.sets, row.frame) as report:
             points = [read_points(shape) for shape in meshes]
@@ -659,7 +657,9 @@ def get_model_views(
         row_points.append(points)
         row_states.append(report)
 
-    parts = [read_part(shape, index, wire) for index, shape in enumerate(meshes)]
+    parts = [
+        read_part(shape, index, wire, row_points[0][index]) for index, shape in enumerate(meshes)
+    ]
     painted: dict[str, Any] = {}
     legend: list[dict[str, Any]] = []
     if style in softrender.COLORED:
@@ -703,10 +703,7 @@ def get_model_views(
         colors: dict[str, softrender.Color] = {}
         for index, shape in enumerate(meshes):
             colors.setdefault(part_name(shape), parts[index].color)
-        legend = [
-            {"name": name, "color": "#{:02x}{:02x}{:02x}".format(*colors[name])}
-            for name in names[:LEGEND_LIMIT]
-        ]
+        legend = [{"name": name, "color": hex_color(colors[name])} for name in names[:LEGEND_LIMIT]]
 
     offscreen = bool(cmds.about(batch=True))
     images = []
@@ -957,7 +954,7 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
         second = [shifted(part, offset) for part in second]
         second_box = softrender.bounds(second) or second_box
     box = softrender.bounds(first + second)
-    per_unit = _sampling.linear_scale()
+    per_unit = unit_per_cm()
     scene_box = in_unit(box, per_unit)
     tile = longest // max(3, len(views))
     triangles = softrender.triangle_count(first + second)

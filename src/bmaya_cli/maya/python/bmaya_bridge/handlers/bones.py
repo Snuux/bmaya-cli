@@ -14,13 +14,16 @@ from bmaya_bridge.handlers import _gltf
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
+    dag_path,
     display_name,
     int_param,
     listing,
     resolve,
     rnd,
     rnd_list,
+    scaled,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._skin import (
     AXES,
@@ -131,15 +134,18 @@ def bind_matrices(joints: list[str]) -> tuple[dict[str, om.MMatrix], list[str]]:
         for cluster in cmds.listConnections(joint + ".worldMatrix", type="skinCluster") or []:
             clusters[cluster] = None
     for cluster in clusters:
-        fn = skin_fn(cluster)
-        for path in fn.influenceObjects():
-            full = path.fullPathName()
-            if full not in wanted or full in bind:
-                continue
-            index = fn.indexForInfluenceObject(path)
-            pre = om.MMatrix(cmds.getAttr(f"{cluster}.bindPreMatrix[{index}]"))
-            bind[full] = pre.inverse()
+        for full, _, pre in bind_pre_matrices(cluster):
+            if full in wanted and full not in bind:
+                bind[full] = pre.inverse()
     return bind, list(clusters)
+
+
+def bind_pre_matrices(cluster: str) -> Iterator[tuple[str, int, om.MMatrix]]:
+    fn = skin_fn(cluster)
+    for path in fn.influenceObjects():
+        index = fn.indexForInfluenceObject(path)
+        pre = om.MMatrix(cmds.getAttr(f"{cluster}.bindPreMatrix[{index}]"))
+        yield path.fullPathName(), index, pre
 
 
 def read_skeleton(joints: list[str]) -> Skeleton:
@@ -189,8 +195,7 @@ def point_of(matrix: om.MMatrix) -> skeleton.Vec:
 
 def in_scene_unit(point: skeleton.Vec) -> skeleton.Vec:
     """A point from a matrix (centimeters) in the scene unit, the unit xform and users take."""
-    factor = 1.0 / cm_per_unit()
-    return (point[0] * factor, point[1] * factor, point[2] * factor)
+    return scaled(point, unit_per_cm())
 
 
 def axes_of(matrix: om.MMatrix) -> skeleton.Axes:
@@ -675,8 +680,8 @@ def skinned_points(clusters: list[str]) -> dict[str, list[om.MPoint]]:
     for cluster in clusters:
         for shape in cmds.ls(cmds.skinCluster(cluster, query=True, geometry=True) or [], long=True):
             if cmds.nodeType(shape) == "mesh":
-                path = om.MSelectionList().add(shape).getDagPath(0)
-                out[shape] = [om.MPoint(point) for point in om.MFnMesh(path).getPoints()]
+                points = om.MFnMesh(dag_path(shape)).getPoints()
+                out[shape] = [om.MPoint(point) for point in points]
     return out
 
 
@@ -745,13 +750,9 @@ def orient_joints(params: dict[str, Any]) -> dict[str, Any]:
         for child, matrix in others.get(joint, {}).items():
             cmds.xform(child, worldSpace=True, matrix=list(matrix))
     for cluster in clusters:
-        fn = skin_fn(cluster)
-        for path in fn.influenceObjects():
-            full = path.fullPathName()
+        for full, index, pre in bind_pre_matrices(cluster):
             if full not in old:
                 continue
-            index = fn.indexForInfluenceObject(path)
-            pre = om.MMatrix(cmds.getAttr(f"{cluster}.bindPreMatrix[{index}]"))
             fixed = pre * old[full] * world_matrix(full).inverse()
             cmds.setAttr(f"{cluster}.bindPreMatrix[{index}]", list(fixed), type="matrix")
     for cluster in at_bind_before:

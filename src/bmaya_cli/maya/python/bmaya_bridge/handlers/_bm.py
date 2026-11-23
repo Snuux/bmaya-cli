@@ -31,24 +31,18 @@ from numpy.typing import ArrayLike
 from bmaya_bridge import undoable
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _skin, _zone
+from bmaya_bridge.handlers._common import dag_path, unit_per_cm
 
 AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
 
 
-def scale() -> float:
-    """Scene units per centimetre: the API works in centimetres."""
-    return om.MDistance(1.0, om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
-
-
 def path(node: str) -> om.MDagPath:
-    selection = om.MSelectionList()
     try:
-        selection.add(node)
+        return dag_path(node)
     except RuntimeError:
         raise BridgeError(
             f"No node named '{node}'.", hint="`bmaya scene -q NAME` finds it."
         ) from None
-    return selection.getDagPath(0)
 
 
 def mesh_path(mesh: str) -> om.MDagPath:
@@ -68,11 +62,11 @@ def orig_path(mesh: str) -> om.MDagPath | None:
 
 
 def as_array(points: om.MPointArray) -> np.ndarray:
-    return np.array([(point.x, point.y, point.z) for point in points]) * scale()
+    return np.array([(point.x, point.y, point.z) for point in points]) * unit_per_cm()
 
 
 def to_points(xyz: ArrayLike, count: int) -> om.MPointArray:
-    values = np.asarray(xyz, dtype=float) / scale()
+    values = np.asarray(xyz, dtype=float) / unit_per_cm()
     if values.shape != (count, 3):
         raise BridgeError(
             f"Expected {count} rows of x, y, z, got the shape {values.shape}.",
@@ -114,13 +108,13 @@ def set_points(mesh: str, xyz: ArrayLike, bind: bool = False) -> None:
 
 def matrix(node: str) -> np.ndarray:
     found = np.array(list(path(node).inclusiveMatrix())).reshape(4, 4)
-    found[3, :3] *= scale()
+    found[3, :3] *= unit_per_cm()
     return found
 
 
 def set_matrix(node: str, value: np.ndarray) -> None:
     raw = np.array(value, dtype=float)
-    raw[3, :3] /= scale()
+    raw[3, :3] /= unit_per_cm()
     cmds.xform(path(node).fullPathName(), worldSpace=True, matrix=raw.ravel().tolist())
 
 
@@ -222,7 +216,7 @@ def closest(mesh: str, xyz: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
     target = mesh_path(mesh)
     intersector = om.MMeshIntersector()
     intersector.create(target.node(), target.inclusiveMatrix())
-    values = np.asarray(xyz, dtype=float).reshape(-1, 3) / scale()
+    values = np.asarray(xyz, dtype=float).reshape(-1, 3) / unit_per_cm()
     found = []
     faces = []
     for row in values.tolist():
@@ -230,7 +224,7 @@ def closest(mesh: str, xyz: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
         spot = om.MPoint(hit.point) * target.inclusiveMatrix()
         found.append((spot.x, spot.y, spot.z))
         faces.append(hit.face)
-    return np.array(found) * scale(), np.array(faces, dtype=int)
+    return np.array(found) * unit_per_cm(), np.array(faces, dtype=int)
 
 
 class Skin:
@@ -273,17 +267,17 @@ class Skin:
 
     def pose(self, bind_xyz: ArrayLike) -> np.ndarray:
         """Where the skin puts these bind points with the joints as they stand."""
-        cm = np.asarray(bind_xyz, dtype=float) / scale()
+        cm = np.asarray(bind_xyz, dtype=float) / unit_per_cm()
         rows = np.c_[cm, np.ones(len(cm))]
-        return np.einsum("va,vab->vb", rows, self.vertex_matrices())[:, :3] * scale()
+        return np.einsum("va,vab->vb", rows, self.vertex_matrices())[:, :3] * unit_per_cm()
 
     def unpose(self, shown_xyz: ArrayLike) -> np.ndarray:
         """The bind points the skin would carry onto these shown points: what an edit made in
         the pose becomes before the skin."""
-        cm = np.asarray(shown_xyz, dtype=float) / scale()
+        cm = np.asarray(shown_xyz, dtype=float) / unit_per_cm()
         rows = np.c_[cm, np.ones(len(cm))]
         inverse = np.linalg.inv(self.vertex_matrices())
-        return np.einsum("va,vab->vb", rows, inverse)[:, :3] * scale()
+        return np.einsum("va,vab->vb", rows, inverse)[:, :3] * unit_per_cm()
 
 
 def zone(mesh: str, spec: str) -> np.ndarray:

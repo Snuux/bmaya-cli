@@ -8,7 +8,7 @@ from maya import cmds
 
 from bmaya_bridge import statespec
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers._common import scene_kept, text_param
+from bmaya_bridge.handlers._common import scene_kept, source_of, text_param
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
 
@@ -24,13 +24,6 @@ def child_plugs(plug: str) -> list[str]:
     node, attr = plug.split(".", 1)
     children = cmds.attributeQuery(attr, node=node, listChildren=True) or []
     return [f"{node}.{child}" for child in children]
-
-
-def source_of(plug: str) -> str:
-    found = cmds.listConnections(
-        plug, source=True, destination=False, plugs=True, skipConversionNodes=True
-    )
-    return found[0] if found else ""
 
 
 def check(plug: str) -> list[tuple[str, str]]:

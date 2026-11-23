@@ -412,7 +412,7 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
         after = []
         for point in queries:
             row = skinweights.renamed_row(sampler.weights_at(point), rename)
-            after.append(skinweights.mirrored_row(row) if mirror else row)
+            after.append(skinweights.renamed_row(row, skinweights.other_side) if mirror else row)
         result["source"] = {"mesh": display_name(transform_of(source_shape))}
         if sampler.far:
             result["far"] = sampler.far
@@ -441,7 +441,7 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
         sampler = Sampler(cluster, shape)
         for vertex in touched:
             row = sampler.weights_at(reflected(points[vertex], mirror))
-            after[vertex] = skinweights.mirrored_row(row)
+            after[vertex] = skinweights.renamed_row(row, skinweights.other_side)
         result["source"] = {"half": ("+" if mirror.sign > 0 else "-") + AXES[mirror.axis]}
         if sampler.far:
             result["far"] = sampler.far

@@ -18,6 +18,7 @@ from bmaya_bridge.handlers._common import (
     resolve,
     scene_kept,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
@@ -49,13 +50,7 @@ def split_names(raw: str) -> list[str]:
 
 
 def unique(items: list[str]) -> list[str]:
-    seen = set()
-    result = []
-    for item in items:
-        if item not in seen:
-            seen.add(item)
-            result.append(item)
-    return result
+    return list(dict.fromkeys(items))
 
 
 def named_nodes(names: list[str]) -> list[str]:
@@ -306,7 +301,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     frames, clip = pick_frames(params)
     contacts = contact_paths(params)
     loop = bool_param(params, "loop")
-    unit = _sampling.linear_scale()
+    unit = unit_per_cm()
     ground = (number_text(params, "ground") or 0.0) / unit
 
     root = common_root(nodes + contacts) if loop else ""

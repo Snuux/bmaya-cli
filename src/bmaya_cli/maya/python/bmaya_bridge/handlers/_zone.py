@@ -5,7 +5,8 @@ from maya import cmds
 
 from bmaya_bridge import zonespec
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _sampling, _skin
+from bmaya_bridge.handlers import _skin
+from bmaya_bridge.handlers._common import dag_path, unit_per_cm
 from bmaya_bridge.zonespec import Zone
 
 
@@ -43,8 +44,8 @@ def joint_vertices(shape: str, zone: Zone) -> set[int]:
 def near_vertices(shape: str, zone: Zone) -> set[int]:
     node = node_path(zone.node)
     center = cmds.xform(node, query=True, worldSpace=True, rotatePivot=True)
-    scale = _sampling.linear_scale()
-    points = om.MFnMesh(_skin.dag_path(shape)).getPoints(om.MSpace.kWorld)
+    scale = unit_per_cm()
+    points = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)
     reach = zone.radius * zone.radius
     found = set()
     for vertex, point in enumerate(points):
@@ -59,7 +60,7 @@ def near_vertices(shape: str, zone: Zone) -> set[int]:
 
 
 def id_vertices(shape: str, zone: Zone) -> set[int]:
-    count = om.MFnMesh(_skin.dag_path(shape)).numVertices
+    count = om.MFnMesh(dag_path(shape)).numVertices
     if zone.ids and zone.ids[-1] >= count:
         raise BridgeError(
             f"Vertex {zone.ids[-1]} is past the last one of a {count}-vertex mesh.",

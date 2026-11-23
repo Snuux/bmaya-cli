@@ -13,6 +13,7 @@ from bmaya_bridge.handlers._common import (
     display_name,
     fps,
     frame,
+    leaf,
     listing,
     number_text,
     rnd,
@@ -216,10 +217,6 @@ def run_fbx_export(path: str, selection_only: bool) -> bool:
             hint="The file may be read-only or open in another program. Close it and export again.",
         )
     return retried
-
-
-def leaf(node: str) -> str:
-    return node.rsplit("|", 1)[-1].rsplit(":", 1)[-1]
 
 
 def skin_joints(transforms: list[str]) -> list[str]:

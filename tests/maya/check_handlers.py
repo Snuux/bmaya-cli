@@ -1894,7 +1894,7 @@ def build_reach() -> tuple[str, str]:
 def check_sampling() -> str:
     import time
 
-    from bmaya_bridge.handlers import _sampling
+    from bmaya_bridge.handlers import _common, _sampling
     from bmaya_bridge.handlers._common import scene_kept
 
     end, rising = build_reach()
@@ -1916,7 +1916,7 @@ def check_sampling() -> str:
         assert "Sampling stopped at frame 1" in exc.message and exc.hint, exc.message
     else:
         raise AssertionError("an expired deadline did not stop sampling")
-    assert _sampling.linear_scale() == 1.0 and _sampling.up_index() == 1
+    assert _common.unit_per_cm() == 1.0 and _sampling.up_index() == 1
     return "IK end, expression, restored time and selection, deadline ok"
 
 

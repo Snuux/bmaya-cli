@@ -18,9 +18,9 @@ from bmaya_bridge.handlers._common import (
     resolve,
     rnd,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
-from bmaya_bridge.handlers._sampling import linear_scale
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
 from bmaya_bridge.handlers.motion import split_names
@@ -116,7 +116,7 @@ def to_scene(value: float, curve: str) -> float:
     if kind == "animCurveTA":
         return math.degrees(value)
     if kind == "animCurveTL":
-        return value * linear_scale()
+        return value * unit_per_cm()
     return value
 
 

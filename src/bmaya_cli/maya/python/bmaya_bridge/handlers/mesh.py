@@ -13,12 +13,17 @@ from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
+    dag_path,
     display_name,
+    hex_color,
     int_param,
     resolve,
     rnd,
     rnd_list,
+    scaled,
+    split_by,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._shapes import shape_problems
 from bmaya_bridge.handlers._skin import audit_skin
@@ -79,12 +84,6 @@ def target_meshes(names: str) -> tuple[list[str], str]:
             hint="Pass mesh or group names, or none to audit every mesh in the scene.",
         )
     return meshes, source
-
-
-def dag_path(node: str) -> om.MDagPath:
-    selection = om.MSelectionList()
-    selection.add(node)
-    return selection.getDagPath(0)
 
 
 def face_stats(path: om.MDagPath) -> dict[str, int]:
@@ -178,20 +177,12 @@ def name_issues(transform: str) -> list[str]:
 
 def read_points(mesh: om.MFnMesh, space: int) -> list[Vec]:
     """Points in the scene unit: the API gives centimeters whatever the scene is set to."""
-    factor = 1.0 / cm_per_unit()
-    return [
-        (point.x * factor, point.y * factor, point.z * factor) for point in mesh.getPoints(space)
-    ]
+    factor = unit_per_cm()
+    return [scaled((point.x, point.y, point.z), factor) for point in mesh.getPoints(space)]
 
 
 def read_faces(mesh: om.MFnMesh) -> list[Face]:
-    counts, indices = mesh.getVertices()
-    faces = []
-    start = 0
-    for count in counts:
-        faces.append(list(indices[start : start + count]))
-        start += count
-    return faces
+    return split_by(*mesh.getVertices())
 
 
 def size_of(points: list[Vec]) -> list[float]:
@@ -219,11 +210,7 @@ def uv_stats(mesh: om.MFnMesh, shape: str, face_count: int) -> dict[str, int]:
             outside += 1
     stats = {"outside": outside}
     counts, indices = mesh.getAssignedUVs()
-    face_uvs = []
-    start = 0
-    for count in counts:
-        face_uvs.append([(us[index], vs[index]) for index in indices[start : start + count]])
-        start += count
+    face_uvs = [[(us[i], vs[i]) for i in face] for face in split_by(counts, indices)]
     stats["flipped"] = meshcheck.flipped_uv_faces(face_uvs)
     if face_count <= OVERLAP_FACES:
         found = cmds.polyUVOverlap(shape + ".f[*]", overlappingComponents=True) or []
@@ -246,8 +233,7 @@ def parse_axis(raw: str, flag: str) -> int | None:
     return AXES.index(axis)
 
 
-def symmetry_of(mesh: om.MFnMesh, transform: str, axis: int) -> dict[str, Any]:
-    points = read_points(mesh, om.MSpace.kWorld)
+def symmetry_of(points: list[Vec], transform: str, axis: int) -> dict[str, Any]:
     at = cmds.xform(transform, query=True, worldSpace=True, rotatePivot=True)[axis]
     size = size_of(points)
     tolerance = max(1e-6, SYMMETRY_TOLERANCE * max(size))
@@ -339,12 +325,13 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
     skin, skin_issues = audit_skin(shape)
     issues.extend(skin_issues)
 
+    world = read_points(mesh, om.MSpace.kWorld)
     entry: dict[str, Any] = {
         "name": display_name(transform),
         "verts": mesh.numVertices,
         "tris": tris,
         "faces": face_kinds(polygons),
-        "size": rnd_list(size_of(read_points(mesh, om.MSpace.kWorld))),
+        "size": rnd_list(size_of(world)),
         "uv_sets": len(uv_sets),
         "materials": materials,
     }
@@ -365,7 +352,7 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
     if skin:
         entry["skin"] = skin
     if symmetry_axis is not None:
-        entry["symmetry"] = symmetry_of(mesh, transform, symmetry_axis)
+        entry["symmetry"] = symmetry_of(world, transform, symmetry_axis)
         if entry["symmetry"]["unmatched"]:
             issues.append(
                 f"{entry['symmetry']['unmatched']} verts without a mirror twin across "
@@ -627,12 +614,12 @@ def draw_moves(
     shares = meshcheck.move_shares(before.points, after.points, max(1e-9, MOVE_TOLERANCE * size))
     unit = cmds.currentUnit(query=True, linear=True)
     longest = result.get("max_move", 0.0)
-    legend = [{"name": "did not move", "color": hex_of(skinweights.heat(0.0))}]
+    legend = [{"name": "did not move", "color": hex_color(skinweights.heat(0.0))}]
     if longest:
         legend += [
-            {"name": f"{rnd(longest / 25.0)} {unit}", "color": hex_of(skinweights.heat(0.2))},
-            {"name": f"{rnd(longest / 4.0)} {unit}", "color": hex_of(skinweights.heat(0.5))},
-            {"name": f"{rnd(longest)} {unit}", "color": hex_of(skinweights.heat(1.0))},
+            {"name": f"{rnd(longest / 25.0)} {unit}", "color": hex_color(skinweights.heat(0.2))},
+            {"name": f"{rnd(longest / 4.0)} {unit}", "color": hex_color(skinweights.heat(0.5))},
+            {"name": f"{rnd(longest)} {unit}", "color": hex_color(skinweights.heat(1.0))},
         ]
     try:
         sheet = get_model_views(
@@ -655,10 +642,6 @@ def draw_moves(
         result[key] = sheet[key]
     if sheet.get("note"):
         result["note"] = sheet["note"]
-
-
-def hex_of(color: tuple[int, int, int]) -> str:
-    return "#{:02x}{:02x}{:02x}".format(*color)
 
 
 def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:

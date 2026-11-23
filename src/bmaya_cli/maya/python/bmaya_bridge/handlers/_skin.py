@@ -9,6 +9,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers._common import dag_path
 from bmaya_bridge.skinweights import Row
 
 BUDGET = 4
@@ -19,12 +20,6 @@ MIRROR_HINT = (
     "Pass a world axis with the side the weights come from: --mirror +x copies the +x half "
     "onto the -x half. The plane goes through 0; --mirror +x=12.5 moves it."
 )
-
-
-def dag_path(node: str) -> om.MDagPath:
-    selection = om.MSelectionList()
-    selection.add(node)
-    return selection.getDagPath(0)
 
 
 class Mirror(NamedTuple):

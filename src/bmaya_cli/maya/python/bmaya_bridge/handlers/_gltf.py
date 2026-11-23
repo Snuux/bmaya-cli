@@ -9,6 +9,7 @@ from types import ModuleType
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers._common import leaf
 
 LIBRARY = "maya_glb_io"
 NAME = "maya-glb-io"
@@ -68,19 +69,15 @@ def string_attr(node: str, attr: str) -> str:
     return cmds.getAttr(f"{node}.{attr}") or ""
 
 
-def own_name(node: str) -> str:
-    return node.rsplit("|", 1)[-1].rsplit(":", 1)[-1]
-
-
 def written_name(node: str) -> str:
     """The name the library gives a node in a file: the glTF name it kept on the node at
     import ("Bone.001", "mixamorig:Hips": names Maya cannot hold), while the node still has the
     Maya name that import gave it; else the node's own name. The same rule as
     maya_glb_io._names, read from the attributes so it works without the library."""
     name = string_attr(node, NAME_ATTR)
-    if name and string_attr(node, OWNER_ATTR) == own_name(node):
+    if name and string_attr(node, OWNER_ATTR) == leaf(node):
         return str(name)
-    return own_name(node)
+    return leaf(node)
 
 
 def version() -> str:

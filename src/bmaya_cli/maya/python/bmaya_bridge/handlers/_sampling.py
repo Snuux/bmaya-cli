@@ -7,6 +7,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _common
 from bmaya_bridge.handlers._common import frame
 from bmaya_bridge.projection import View
 
@@ -22,10 +23,8 @@ class Pose(NamedTuple):
 
 
 def dag_path(node: str) -> om.MDagPath:
-    selection = om.MSelectionList()
     try:
-        selection.add(node)
-        return selection.getDagPath(0)
+        return _common.dag_path(node)
     except RuntimeError as exc:
         raise BridgeError(
             f"'{node}' is not a DAG node, so it has no place in the world.",
@@ -105,11 +104,6 @@ def camera_view(camera: str, width: int, height: int, overscan: bool = False) ->
         left, right, bottom, top = left / near, right / near, bottom / near, top / near
     inverse = transform.inclusiveMatrixInverse()
     return View(tuple(inverse[i] for i in range(16)), left, right, bottom, top, ortho, near)
-
-
-def linear_scale() -> float:
-    """How many scene units one centimetre is."""
-    return om.MDistance(1.0, om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
 
 
 def up_index() -> int:

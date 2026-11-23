@@ -6,7 +6,7 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge.handlers._common import listing, rnd
+from bmaya_bridge.handlers._common import listing, rnd, source_of
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
 DRIVEN_CURVES = ("animCurveUL", "animCurveUA", "animCurveUU", "animCurveUT")
@@ -20,13 +20,6 @@ TARGET_LIMIT = 60
 def short(plug: str) -> str:
     node, _, attr = plug.partition(".")
     return f"{(cmds.ls(node) or [node])[0]}.{attr}"
-
-
-def source_of(plug: str) -> str:
-    found = cmds.listConnections(
-        plug, source=True, destination=False, plugs=True, skipConversionNodes=True
-    )
-    return found[0] if found else ""
 
 
 def is_leaf(node: str) -> bool:

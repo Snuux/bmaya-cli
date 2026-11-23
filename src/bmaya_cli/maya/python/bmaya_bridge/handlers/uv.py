@@ -11,13 +11,15 @@ from bmaya_bridge import softrender, uvcheck
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import viewport
 from bmaya_bridge.handlers._common import (
-    cm_per_unit,
     display_name,
     int_param,
     listing,
     rnd,
     rnd_list,
+    scaled,
+    split_by,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
 from bmaya_bridge.handlers._skin import clusters_of, dag_path, skin_fn
@@ -79,15 +81,10 @@ def read_layout(shape: str, uv_set: str, points_from: om.MObject | None = None) 
     """UVs corner by corner and the face points, in scene units of the mesh's own space."""
     mesh = om.MFnMesh(dag_path(shape))
     us, vs = mesh.getUVs(uv_set)
-    counts, ids = mesh.getAssignedUVs(uv_set)
-    face_uvs = []
-    start = 0
-    for count in counts:
-        face_uvs.append(list(ids[start : start + count]))
-        start += count
+    face_uvs = split_by(*mesh.getAssignedUVs(uv_set))
     source = om.MFnMesh(points_from) if points_from is not None else mesh
-    factor = 1.0 / cm_per_unit()
-    points = [(p.x * factor, p.y * factor, p.z * factor) for p in source.getPoints()]
+    factor = unit_per_cm()
+    points = [scaled((p.x, p.y, p.z), factor) for p in source.getPoints()]
     face_points = [list(mesh.getPolygonVertices(face)) for face in range(mesh.numPolygons)]
     uvs = [(us[index], vs[index]) for index in range(len(us))]
     return Layout(uv_set, uvs, face_uvs, points, face_points)
@@ -568,12 +565,7 @@ def bake_uv(params: dict[str, Any]) -> dict[str, Any]:
     layout = read_layout(shape, uv_set, source)
     mesh = om.MFnMesh(source if source is not None else dag_path(shape))
     normals = [(n.x, n.y, n.z) for n in mesh.getNormals()]
-    counts, normal_ids = mesh.getNormalIds()
-    face_normals = []
-    start = 0
-    for count in counts:
-        face_normals.append(list(normal_ids[start : start + count]))
-        start += count
+    face_normals = split_by(*mesh.getNormalIds())
     baked = uvcheck.bake(
         layout.uvs, layout.face_uvs, layout.points, layout.face_points, normals, face_normals, size
     )

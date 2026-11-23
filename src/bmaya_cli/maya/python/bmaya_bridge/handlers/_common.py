@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterable, Iterator
 from typing import Any
 
+import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
@@ -36,6 +37,47 @@ def cm_per_unit() -> float:
     """Centimeters per scene unit. getAttr of matrices and the API work in centimeters;
     xform and the user's numbers are in the scene unit."""
     return CM_PER_UNIT.get(cmds.currentUnit(query=True, linear=True), 1.0)
+
+
+def unit_per_cm() -> float:
+    return 1.0 / cm_per_unit()
+
+
+def scaled(point: Iterable[float], factor: float) -> tuple[float, float, float]:
+    x, y, z = point
+    return (x * factor, y * factor, z * factor)
+
+
+def split_by(counts: Iterable[int], flat: Iterable[Any]) -> list[list[Any]]:
+    """Cut a flat array into runs of the given lengths, as getVertices returns faces."""
+    items = list(flat)
+    runs = []
+    start = 0
+    for count in counts:
+        runs.append(items[start : start + count])
+        start += count
+    return runs
+
+
+def dag_path(node: str) -> om.MDagPath:
+    selection = om.MSelectionList()
+    selection.add(node)
+    return selection.getDagPath(0)
+
+
+def hex_color(color: tuple[int, int, int]) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*color)
+
+
+def leaf(node: str) -> str:
+    return node.rsplit("|", 1)[-1].rsplit(":", 1)[-1]
+
+
+def source_of(plug: str) -> str:
+    found = cmds.listConnections(
+        plug, source=True, destination=False, plugs=True, skipConversionNodes=True
+    )
+    return found[0] if found else ""
 
 
 def text_param(params: dict[str, Any], key: str) -> str:

@@ -9,14 +9,15 @@ from bmaya_bridge import softrender, topology
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
     bool_param,
-    cm_per_unit,
     display_name,
     float_param,
     int_param,
     listing,
     rnd,
     rnd_list,
+    scaled,
     text_param,
+    unit_per_cm,
 )
 from bmaya_bridge.handlers.mesh import dag_path, single_mesh, transform_of
 from bmaya_bridge.handlers.views import get_model_views
@@ -38,11 +39,6 @@ def mesh_data(shape: str) -> tuple[list[topology.Vec], list[list[int]]]:
     points = [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
     faces = [list(mesh.getPolygonVertices(face)) for face in range(mesh.numPolygons)]
     return points, faces
-
-
-def in_unit(points: list[topology.Vec]) -> list[topology.Vec]:
-    factor = 1.0 / cm_per_unit()
-    return [(point[0] * factor, point[1] * factor, point[2] * factor) for point in points]
 
 
 TUBE_COLORS = tuple(color for index, color in enumerate(softrender.PALETTE) if index not in (0, 7))
@@ -172,7 +168,7 @@ def get_topology(params: dict[str, Any]) -> dict[str, Any]:
         )
     limit = int_param(params, "limit", LOOPS_SHOWN, 1, 1000)
     raw, faces = mesh_data(shape)
-    points = in_unit(raw)
+    points = [scaled(point, unit_per_cm()) for point in raw]
     found = topology.loops(points, faces)
     tubes = topology.tubes(found, gap)
     owners = {loop: index for index, tube in enumerate(tubes) for loop in tube.loops}
