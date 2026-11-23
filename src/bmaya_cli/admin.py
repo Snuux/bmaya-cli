@@ -291,6 +291,18 @@ def cmd_logs(args: argparse.Namespace) -> int:
         print(f"No journal for {which} in {logs}")
         return 1
     records = [r for r in read_records(log.path) if r.get("event") not in CONNECTION_EVENTS]
+    if args.code is not None:
+        scripts = [
+            r["params"]["code"]
+            for r in records
+            if r.get("command") == "execute_maya_code"
+            and isinstance((r.get("params") or {}).get("code"), str)
+        ]
+        if not 1 <= args.code <= len(scripts):
+            print(f"Session {log.pid} has {len(scripts)} exec scripts; --code 1 is the latest.")
+            return 1
+        print(scripts[-args.code])
+        return 0
     shown = records[-args.tail :] if args.tail > 0 else records
     print(f"Session {log.pid}: {log.path} ({len(shown)} of {len(records)} records)")
     for record in shown:

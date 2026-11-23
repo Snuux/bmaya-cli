@@ -40,7 +40,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID]` | Starts a Maya, stops one that runs without a window. |
 | `bmaya guide` | Prints the manual for agents: working loop, Blender-to-Maya map, recipes. |
-| `bmaya logs [--session PID] [--tail N] [--crashes] [--stats]` | The command journal of a Maya, its crashes, or `--stats`: every command counted with failures, median time, clients and top errors. |
+| `bmaya logs [--session PID] [--tail N] [--crashes] [--stats] [--code N]` | The command journal of a Maya, its crashes, `--stats` (every command counted with failures, median time, clients and top errors), or `--code N`, the whole script of the Nth latest `exec`. |
 | `bmaya install`, `uninstall`, `doctor`, `logs`, `demo` | Maya module, health check, command journal, demo. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
 
 ## Zones

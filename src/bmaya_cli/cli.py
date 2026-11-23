@@ -1299,6 +1299,12 @@ def build_parser() -> argparse.ArgumentParser:
     logs.add_argument("--tail", type=int, default=LOG_TAIL, help="records to show (default 20)")
     logs.add_argument("--crashes", action="store_true", help="list crashed sessions instead")
     logs.add_argument(
+        "--code",
+        type=int,
+        metavar="N",
+        help="print the whole code of an exec: 1 the latest, 2 before",
+    )
+    logs.add_argument(
         "--stats",
         action="store_true",
         help="count every journaled command: runs, failures, median time, clients, top errors",

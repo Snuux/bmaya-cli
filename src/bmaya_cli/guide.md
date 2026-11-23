@@ -30,6 +30,10 @@ Several states on one sheet: `bmaya views NAME --row "" --row "thigh_l.rx=90" --
 
 Use these instead of posing in `bmaya exec` and setting the values back, of duplicating posed meshes to look at them, and of gluing shots together yourself. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it.
 
+A value set with `bmaya exec` on a keyed channel lasts only until the frame is set again, and `shot`, `views --frames`, `motion` and `playblast` set it: the picture then shows the keyed pose, not yours. Hold such values with `--with`, or key them.
+
+The journal keeps the code of every `bmaya exec`: `bmaya logs --session PID --code 1` prints the latest one whole (2 the one before), even when its file is gone.
+
 ## Sending code
 
 `bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel` and `om` (OpenMaya 2) are preloaded. Assign data to `result`; what the code prints comes back as `stdout`. Output is cut at about 8000 characters.
