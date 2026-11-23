@@ -55,7 +55,7 @@ def check(plug: str) -> list[tuple[str, str]]:
         if cmds.nodeType(source.split(".", 1)[0]) not in TIME_CURVES:
             raise BridgeError(
                 f"'{each}' is driven by '{source}', so it cannot be set.",
-                hint="Set what drives it instead.",
+                hint=f"Set what drives it instead: `bmaya object {node}` lists its drivers.",
             )
         curves.append((source, f"{node}.{cmds.attributeName(each, long=True)}"))
     return curves

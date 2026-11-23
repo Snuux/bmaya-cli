@@ -7,7 +7,7 @@ from maya import cmds
 
 from bmaya_bridge import clients, lifecycle
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _gltf
+from bmaya_bridge.handlers import _drivers, _gltf
 from bmaya_bridge.handlers._common import (
     anim_curves,
     bool_param,
@@ -233,6 +233,13 @@ def get_object_info(params: dict[str, Any]) -> dict[str, Any]:
     anim = anim_info(transform or path)
     if anim:
         info["anim"] = anim
+    drivers = _drivers.driven_attributes(transform or path)
+    if drivers:
+        info["drivers"] = drivers
+    if meshes:
+        stack = _drivers.deformers(meshes[0])
+        if stack:
+            info["deformers"] = stack
     return info
 
 

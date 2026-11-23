@@ -169,9 +169,16 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_object",
         "describe one node: transform, bbox, mesh counts, materials, keys",
         "Prints the world transform, bounding box, shape, vertex and triangle counts, UV sets,\n"
-        "materials, construction history and animated attributes of one node.",
+        "materials, construction history and animated attributes of one node.\n\n"
+        "`drivers` lists what sets its attributes besides its own keys: a constraint and its\n"
+        "targets, a driven key and the attribute driving it, a direct connection, or a network\n"
+        "of utility nodes with the node types it passes and the attributes it reads. A mesh\n"
+        "adds `deformers` in the order they run, with each blend shape target's weight and\n"
+        "what drives it. Read it before setting a value something else controls.",
         examples(
-            "bmaya object crate", 'bmaya object "|props|crate"   # a full path when names clash'
+            "bmaya object crate",
+            'bmaya object "|props|crate"   # a full path when names clash',
+            "bmaya object body             # its deformers, blend shapes and their drivers",
         ),
     )
     obj.add_argument("name", help="node name or full DAG path")

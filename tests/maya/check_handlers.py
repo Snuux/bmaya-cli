@@ -3275,6 +3275,54 @@ def check_bm_helpers() -> str:
         cmds.delete(made)
 
 
+def check_drivers() -> str:
+    made = arm_rig()
+    loc = cmds.spaceLocator(name="drv_loc")[0]
+    box = cmds.polyCube(name="drv_box")[0]
+    try:
+        cmds.parentConstraint(loc, box)
+        cmds.setDrivenKeyframe(
+            "lo_r.rotateY", currentDriver=loc + ".translateY", driverValue=0, value=0
+        )
+        cmds.setDrivenKeyframe(
+            "lo_r.rotateY", currentDriver=loc + ".translateY", driverValue=1, value=90
+        )
+        target = cmds.duplicate("arm_r", name="arm_bend")[0]
+        shapes = cmds.blendShape(target, "arm_r", frontOfChain=True, name="arm_bs")
+        scale = cmds.createNode("multDoubleLinear", name="drv_scale")
+        cmds.connectAttr("lo_r.rotateZ", scale + ".input1")
+        cmds.setAttr(scale + ".input2", 0.01)
+        cmds.connectAttr(scale + ".output", f"{shapes[0]}.arm_bend")
+
+        boxed = assert_read_only("get_object_info", name=box)["drivers"]["items"]
+        assert boxed[0]["kind"] == "constraint" and boxed[0]["targets"] == ["drv_loc"], boxed
+        assert {"translateX", "rotateZ"} <= set(boxed[0]["attrs"]), boxed
+
+        keyed = call("get_object_info", name="lo_r")["drivers"]["items"]
+        assert keyed == [
+            {
+                "attrs": ["rotateY"],
+                "kind": "driven key",
+                "curve": "lo_r_rotateY",
+                "by": ["drv_loc.translateY"],
+            }
+        ], keyed
+
+        arm = call("get_object_info", name="arm_r")
+        stack = arm["deformers"]["items"]
+        assert [entry["type"] for entry in stack] == ["blendShape", "skinCluster"], stack
+        assert stack[1]["method"] == "linear" and stack[1]["influences"] == 4, stack
+        weight = stack[0]["targets"]["items"][0]
+        assert weight["target"] == "arm_bend" and weight["driven"]["kind"] == "network", weight
+        assert weight["driven"]["from"] == ["lo_r.rotateZ"], weight
+        expect_error(
+            "get_object_info", "bmaya object", name="arm_r", state={"set": ["arm_bs.arm_bend=1"]}
+        )
+        return "constraint, driven key, a node network, deformer order"
+    finally:
+        cmds.delete(made + [loc, box, "arm_bend"])
+
+
 def check_zones() -> str:
     made = arm_rig()
     try:
@@ -3307,6 +3355,7 @@ def check_zones() -> str:
 
 EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("zones", check_zones),
+    ("drivers", check_drivers),
     ("bm helpers", check_bm_helpers),
     ("held state", check_held_state),
     ("views rows", check_views_rows),

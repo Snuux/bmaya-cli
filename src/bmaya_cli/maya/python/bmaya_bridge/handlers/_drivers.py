@@ -1,0 +1,193 @@
+"""What drives a node's attributes, and which deformers shape a mesh, in plain words."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from maya import cmds
+
+from bmaya_bridge.handlers._common import listing, rnd
+
+TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
+DRIVEN_CURVES = ("animCurveUL", "animCurveUA", "animCurveUU", "animCurveUT")
+IGNORED = {"inverseScale", "drawOverride", "inMesh", "create", "instObjGroups", "message"}
+MAX_DEPTH = 8
+MAX_SOURCES = 8
+DRIVER_LIMIT = 30
+TARGET_LIMIT = 60
+
+
+def short(plug: str) -> str:
+    node, _, attr = plug.partition(".")
+    return f"{(cmds.ls(node) or [node])[0]}.{attr}"
+
+
+def source_of(plug: str) -> str:
+    found = cmds.listConnections(
+        plug, source=True, destination=False, plugs=True, skipConversionNodes=True
+    )
+    return found[0] if found else ""
+
+
+def is_leaf(node: str) -> bool:
+    return cmds.objectType(node, isAType="dagNode") and not cmds.objectType(
+        node, isAType="constraint"
+    )
+
+
+def leaf_sources(node: str) -> tuple[list[str], list[str]]:
+    """The plugs on DAG nodes a network of utility nodes reads, and the node types passed."""
+    found: list[str] = []
+    through: list[str] = []
+    seen = {node}
+    frontier = [node]
+    for _ in range(MAX_DEPTH):
+        following = []
+        for current in frontier:
+            kind = cmds.nodeType(current)
+            if kind not in through:
+                through.append(kind)
+            pairs = (
+                cmds.listConnections(
+                    current,
+                    source=True,
+                    destination=False,
+                    plugs=True,
+                    connections=True,
+                    skipConversionNodes=True,
+                )
+                or []
+            )
+            for index in range(1, len(pairs), 2):
+                upstream = pairs[index]
+                owner = upstream.split(".", 1)[0]
+                if is_leaf(owner) or cmds.nodeType(owner) == "time":
+                    name = short(upstream)
+                    if name not in found:
+                        found.append(name)
+                elif owner not in seen:
+                    seen.add(owner)
+                    following.append(owner)
+        frontier = following
+        if not frontier or len(found) >= MAX_SOURCES:
+            break
+    return found[:MAX_SOURCES], through
+
+
+def describe(plug: str) -> dict[str, Any] | None:
+    """What sets this plug, or None when nothing is connected to it."""
+    source = source_of(plug)
+    if not source:
+        return None
+    node = source.split(".", 1)[0]
+    kind = cmds.nodeType(node)
+    if kind in TIME_CURVES:
+        return {
+            "kind": "keys",
+            "curve": node,
+            "keys": cmds.keyframe(node, query=True, keyframeCount=True),
+        }
+    if kind in DRIVEN_CURVES:
+        drivers = (
+            cmds.listConnections(
+                node + ".input",
+                source=True,
+                destination=False,
+                plugs=True,
+                skipConversionNodes=True,
+            )
+            or []
+        )
+        entry: dict[str, Any] = {"kind": "driven key", "curve": node}
+        if drivers:
+            owner = drivers[0].split(".", 1)[0]
+            entry["by"] = [short(drivers[0])] if is_leaf(owner) else leaf_sources(owner)[0]
+        return entry
+    if cmds.objectType(node, isAType="constraint"):
+        targets = cmds.listConnections(node + ".target", source=True, destination=False) or []
+        owner = plug.split(".", 1)[0]
+        names = []
+        for target in cmds.ls(targets) or []:
+            if target not in names and target != node and target != (cmds.ls(owner) or [""])[0]:
+                names.append(target)
+        return {"kind": "constraint", "node": node, "type": kind, "targets": names}
+    if kind == "expression":
+        return {"kind": "expression", "node": node}
+    if is_leaf(node):
+        return {"kind": "connection", "from": short(source)}
+    sources, through = leaf_sources(node)
+    entry = {"kind": "network", "node": node, "through": through}
+    if sources:
+        entry["from"] = sources
+    return entry
+
+
+def driven_attributes(node: str) -> dict[str, Any] | None:
+    """The node's attributes something other than its own keys sets, grouped by driver."""
+    pairs = (
+        cmds.listConnections(
+            node,
+            source=True,
+            destination=False,
+            plugs=True,
+            connections=True,
+            skipConversionNodes=True,
+        )
+        or []
+    )
+    groups: dict[str, dict[str, Any]] = {}
+    for index in range(0, len(pairs), 2):
+        plug = pairs[index]
+        attr = plug.split(".", 1)[1]
+        if attr.split("[")[0] in IGNORED:
+            continue
+        found = describe(plug)
+        if not found or found["kind"] == "keys":
+            continue
+        key = repr(sorted(found.items()))
+        group = groups.setdefault(key, {"attrs": [], **found})
+        if attr not in group["attrs"]:
+            group["attrs"].append(attr)
+    if not groups:
+        return None
+    return listing(list(groups.values()), DRIVER_LIMIT)
+
+
+def blend_targets(node: str) -> dict[str, Any]:
+    aliases = cmds.aliasAttr(node, query=True) or []
+    entries = []
+    for index in range(0, len(aliases), 2):
+        alias = aliases[index]
+        if not aliases[index + 1].startswith("weight["):
+            continue
+        plug = f"{node}.{alias}"
+        entry: dict[str, Any] = {"target": alias, "weight": rnd(cmds.getAttr(plug))}
+        found = describe(plug)
+        if found:
+            entry["driven"] = found
+        entries.append(entry)
+    return listing(entries, TARGET_LIMIT)
+
+
+def deformers(shape: str) -> dict[str, Any] | None:
+    """The deformers of a mesh in the order they run, first one first."""
+    history = cmds.listHistory(shape, pruneDagObjects=True) or []
+    found = [
+        node for node in history if "geometryFilter" in (cmds.nodeType(node, inherited=True) or [])
+    ]
+    if not found:
+        return None
+    entries = []
+    for node in reversed(found):
+        entry: dict[str, Any] = {"name": node, "type": cmds.nodeType(node)}
+        if cmds.attributeQuery("envelope", node=node, exists=True):
+            entry["envelope"] = rnd(cmds.getAttr(node + ".envelope"))
+        if entry["type"] == "blendShape":
+            entry["targets"] = blend_targets(node)
+        elif entry["type"] == "skinCluster":
+            entry["method"] = ("linear", "dual quaternion", "blended")[
+                cmds.getAttr(node + ".skinningMethod")
+            ]
+            entry["influences"] = len(cmds.skinCluster(node, query=True, influence=True) or [])
+        entries.append(entry)
+    return {"items": entries, "shown": len(entries), "total": len(entries)}
