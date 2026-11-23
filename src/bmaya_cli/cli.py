@@ -868,7 +868,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Maya: names (map them with --rename), parents, positions in the scene's unit, axes\n"
         "and bone proportions. A skeleton that is the same but scaled, turned or moved shows\n"
         "as one `fit`; joints off after that are listed under `moved`.\n\n"
-        "--orient changes the joints' axes and keeps every joint where it is: `world` gives\n"
+        "--orient changes the joints' axes and keeps every joint where it is: `keep` leaves\n"
+        "the axes as they are and only moves a rest turn out of rotate into jointOrient (what\n"
+        "freezing a skinned joint's rotation would do, which Maya refuses), `world` gives\n"
         "them the world's axes (no turn at rest, as some engines want), xy points +x at\n"
         "the child and +y toward --up, --orient=-zy points -z at the child (a minus needs\n"
         "the =). Rotate goes to 0 and the turn into jointOrient. Every skin on these joints\n"
@@ -883,6 +885,7 @@ def build_parser() -> argparse.ArgumentParser:
             'bmaya bones hand_r --against hands.glb --rename "{}_r"',
             "bmaya bones fp_zombie_arm_r          # the joints that skin this mesh",
             "bmaya bones hand --orient world",
+            "bmaya bones root --orient keep      # rotate 0 at rest, axes unchanged",
             "bmaya bones arm_r --orient xy --up z",
             "bmaya bones i1 --orient=-zy          # -z down each finger bone, +y up",
         ),
@@ -908,7 +911,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--orient",
         default="",
         metavar="AXES",
-        help="give the joints new axes: world, xy or =-zy (the axis at the child, the one up)",
+        help="new joint axes: keep, world, xy or =-zy (the axis at the child, the one up)",
     )
     bones.add_argument(
         "--up", default="", metavar="AXIS", help="with --orient: the world up, y (default) or z"

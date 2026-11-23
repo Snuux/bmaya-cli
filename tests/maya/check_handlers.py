@@ -2550,7 +2550,31 @@ def joint_axes(joint: str) -> list[list[float]]:
     return [[value / max(1e-12, sum(v * v for v in row) ** 0.5) for value in row] for row in rows]
 
 
+def check_orient_keep() -> None:
+    made = side_rig("ok")
+    try:
+        cmds.setAttr("ok_lo_r.rotateZ", 25)
+        cmds.setAttr("ok_up_r.rotateX", -15)
+        shown = shape_points("ok_arm_r")
+        axes = {joint: joint_axes(joint) for joint in ("ok_up_r", "ok_lo_r")}
+        kept = call("orient_joints", names="ok_root", orient="keep")
+        assert kept["orient"] == "keep" and kept["mesh_moved"] < 1e-4, kept
+        for joint, before in axes.items():
+            assert cmds.getAttr(joint + ".rotate")[0] == (0.0, 0.0, 0.0), joint
+            now = joint_axes(joint)
+            assert max(abs(now[r][c] - before[r][c]) for r in range(3) for c in range(3)) < 1e-6
+        moved = max(
+            abs(a - b)
+            for old, new in zip(shown, shape_points("ok_arm_r"), strict=True)
+            for a, b in zip(old, new, strict=True)
+        )
+        assert moved < 1e-4, moved
+    finally:
+        cmds.delete(made)
+
+
 def check_orient_joints() -> str:
+    check_orient_keep()
     made = side_rig("or")
     try:
         cmds.setAttr("or_lo_r.rotateZ", 25)

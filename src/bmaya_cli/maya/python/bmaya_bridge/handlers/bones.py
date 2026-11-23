@@ -46,7 +46,8 @@ KEPT_ATTRS = ("translate", "rotate", "scale", "shear")
 ORIENT_ATTRS = ("translate", "rotate", "rotateAxis", "jointOrient")
 JOINT_VALUES = (("orient", "jointOrient"), ("rotate", "rotate"), ("rotate_axis", "rotateAxis"))
 ORIENT_HINT = (
-    "--orient world gives every joint the world's axes. Otherwise name the axis that points "
+    "--orient world gives every joint the world's axes; keep leaves the axes and moves the "
+    "rest pose out of rotate into jointOrient. Otherwise name the axis that points "
     "at the child and the one that points toward --up: xy (+x at the child, +y up), yz, "
     "or with a minus written after an = sign: --orient=-zy. --up takes x, y or z, or "
     "--up=-y (default y)."
@@ -568,6 +569,7 @@ class Orient(NamedTuple):
     side: int
     side_sign: float
     up: skeleton.Vec
+    keep: bool = False
 
 
 def signed_axis(text: str) -> tuple[int, float, str]:
@@ -588,6 +590,8 @@ def parse_orient(raw: str, up_raw: str) -> Orient:
     up[up_axis] = up_sign
     if text == "world":
         return Orient(True, 0, 1.0, 1, 1.0, (up[0], up[1], up[2]))
+    if text == "keep":
+        return Orient(False, 0, 1.0, 1, 1.0, (up[0], up[1], up[2]), keep=True)
     aim, aim_sign, rest = signed_axis(text)
     side, side_sign, rest = signed_axis(rest)
     if aim < 0 or side < 0 or aim == side or rest not in ("", AXES[3 - aim - side]):
@@ -712,6 +716,8 @@ def orient_joints(params: dict[str, Any]) -> dict[str, Any]:
         parent = (cmds.listRelatives(joint, parent=True, fullPath=True) or [""])[0]
         if orient.world:
             axes: skeleton.Axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+        elif orient.keep:
+            axes = axes_of(old[joint])
         else:
             child = aim_child(joint, at, old)
             if child:
@@ -764,7 +770,11 @@ def orient_joints(params: dict[str, Any]) -> dict[str, Any]:
     ]
     result: dict[str, Any] = {
         "source": source,
-        "orient": "world" if orient.world else text_param(params, "orient"),
+        "orient": "world"
+        if orient.world
+        else "keep"
+        if orient.keep
+        else text_param(params, "orient"),
         "joints": len(joints),
         "turned": listing(turned, NAMES_SHOWN),
     }
