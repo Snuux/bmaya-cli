@@ -13,7 +13,7 @@ from bmaya_bridge.handlers._common import leaf
 
 LIBRARY = "maya_glb_io"
 NAME = "maya-glb-io"
-NEEDED = (1, 1, 1)
+NEEDED = (1, 1, 2)
 INSTALL_HINT = "Run `bmaya install --gltf`, then restart that Maya."
 SUFFIXES = (".glb", ".gltf")
 NAME_ATTR = "gltfName"
