@@ -25,7 +25,7 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
-from bmaya_bridge.handlers._shapes import shape_problems
+from bmaya_bridge.handlers._shapes import locked_normals, shape_problems
 from bmaya_bridge.handlers._skin import audit_skin
 from bmaya_bridge.handlers._zone import required
 from bmaya_bridge.meshcheck import Face, Vec
@@ -218,10 +218,6 @@ def uv_stats(mesh: om.MFnMesh, shape: str, face_count: int) -> dict[str, int]:
     return stats
 
 
-def locked_normals(mesh: om.MFnMesh) -> int:
-    return sum(1 for index in range(mesh.numNormals) if mesh.isNormalLocked(index))
-
-
 def parse_axis(raw: str, flag: str) -> int | None:
     if not raw:
         return None
@@ -339,7 +335,7 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
         entry["open_edges"] = edges["border"]
     if edges["hard"]:
         entry["hard_edges"] = edges["hard"]
-    locked = locked_normals(mesh)
+    locked = locked_normals(shape)
     if locked:
         entry["locked_normals"] = locked
     if uvs.get("outside"):

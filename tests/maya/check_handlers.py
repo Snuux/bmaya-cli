@@ -572,9 +572,18 @@ def check_audit_shapes() -> str:
         blocking, rest = preflight(["|audit_flagged", "|audit_stray"])
         assert len(blocking) == 1 and blocking[0].startswith("audit_flagged: "), blocking
         assert len(rest) == 1 and rest[0].startswith("audit_stray: 2 unused"), rest
+
+        frozen = cmds.polyCube(name="audit_frozen", constructionHistory=False)[0]
+        made.append(frozen)
+        cmds.polyNormalPerVertex(frozen + ".vtx[*]", freezeNormal=True)
+        assert call("audit_mesh", names=frozen)["meshes"][0]["locked_normals"] == 24
+        _, rest = preflight([frozen])
+        assert rest[0].startswith("audit_frozen: 24 locked normals: "), rest
+        cmds.polyNormalPerVertex(frozen, unFreezeNormal=True)
+        assert preflight([frozen]) == ([], []), "the hint's call did not unlock the normals"
     finally:
         cmds.delete([node for node in made if cmds.objExists(node)])
-    return "stray, opposite and instanced shapes flagged"
+    return "stray, opposite and instanced shapes flagged, locked normals before export"
 
 
 def check_audit_numbers() -> str:

@@ -30,6 +30,7 @@ The meshes that go into the file are checked first:
 | A mesh with no faces | Export refused. |
 | The opposite flag over inside-out faces, left by freezing a negative scale | Export refused: Maya draws the mesh the right way, the file gets it inside out. `bmaya cleanup NAME` clears the flag and turns the faces out. |
 | The opposite flag over faces stored the right way, instanced shapes, several visible shapes on one transform, unused intermediate shapes | Listed in `issues`; the file is written. |
+| Locked normals, left by imports, combines and normal edits | Listed in `issues`: the file keeps them, with a vertex for each different normal at a corner (a combined hat: 2320 vertices instead of 855). Unlocking them (`polyNormalPerVertex -unFreezeNormal`) gives the shading back to soft and hard edges and can change the look: compare a picture before and after. |
 
 `--ignore-checks` writes the file anyway and lists the problems in `issues`. `bmaya audit` reports the same problems.
 

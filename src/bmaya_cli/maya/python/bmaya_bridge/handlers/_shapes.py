@@ -17,6 +17,14 @@ def stored_inside_out(shape: str) -> bool:
     return wound.inward * 2 > wound.shells
 
 
+def locked_normals(shape: str) -> int:
+    try:
+        mesh = om.MFnMesh(dag_path(shape))
+    except ValueError:
+        return 0
+    return sum(1 for index in range(mesh.numNormals) if mesh.isNormalLocked(index))
+
+
 def facts_of(shape: str) -> ShapeFacts:
     intermediate = bool(cmds.getAttr(shape + ".intermediateObject"))
     try:
@@ -72,6 +80,16 @@ def preflight(nodes: list[str]) -> tuple[list[str], list[str]]:
             (blocking if problem.blocking else issues).append(f"{name}: {problem.text}")
         shown = cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []
         for shape in shown:
-            if not cmds.getAttr(shape + ".intermediateObject"):
-                issues.extend(f"{name}: {line}" for line in audit_skin(shape)[1])
+            if cmds.getAttr(shape + ".intermediateObject"):
+                continue
+            issues.extend(f"{name}: {line}" for line in audit_skin(shape)[1])
+            locked = locked_normals(shape)
+            if locked:
+                issues.append(
+                    f"{name}: {locked} locked normals: the file keeps them, with a vertex for "
+                    "each different normal at a corner. Unlocking "
+                    f"(`cmds.polyNormalPerVertex('{name}', unFreezeNormal=True)`) gives the "
+                    "shading back to soft and hard edges and can change the look: compare a "
+                    "picture before and after"
+                )
     return blocking, issues
