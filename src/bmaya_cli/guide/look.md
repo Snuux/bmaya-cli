@@ -12,6 +12,8 @@ bmaya topo body --with foot_l.rx=60                # loop radii in the pose: a t
 bmaya shot --at 14 --camera side -o f14.png
 ```
 
+`--with` holds any attribute for one picture, not only poses: `--style shaded --light soft --with wall.visibility=off` hides a wall, `--with meshShape.displayColors=on --with meshShape.materialBlend=3` shows the vertex colors (off by default) and `--with hardwareRenderingGlobals.ssaoEnable=on` adds screen-space occlusion in `shaded` views and `shot`. A vector takes commas: `hips.t=0,10,0`.
+
 Use these instead of posing in `exec` and setting the values back. A value set with `exec` on a keyed channel lasts only until the frame is set again, and `shot`, `views --frames`, `motion` and `playblast` set it: the picture then shows the keyed pose, not yours. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it (`bmaya object NAME` names it).
 
 ## Several states on one sheet

@@ -20,6 +20,8 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - `--views all` adds back, left, bottom and a three-quarter view from behind. `--views front,right` gives bigger tiles.
 - `--style silhouette` shows the outline alone: the fastest check of proportions. `--style xray` shows hidden edges too, so parts inside parts show.
 - `--section x` (or `y`, `z`, `x=12.5`) cuts the model and looks at the cut: wall thickness, what is inside, what pokes through. The cut line is red.
+- `--section y=3 --views top` is a floor plan of a building cut at height 3. `bmaya audit GROUP` checks every mesh under a group in about a second: run it on a whole location.
+- The legend under the sheet names the first 12 meshes and `total` says how many there are; name a smaller group to see the rest.
 - `--style shaded --light soft` is Maya's own render, for materials and textures. It shows the whole scene; the other styles draw only the meshes you name.
 - Past about 10000 triangles per 400 px tile the edges are left out and `note` says so. Name fewer meshes or views.
 
@@ -38,6 +40,8 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 ## Recipes
 
 Each block is one `bmaya exec` call, tested in Maya 2027.
+
+A mesh made with `om.MFnMesh.create` has every edge smooth, a `cmds.polyCube` has hard ones: after building from points run `cmds.polySoftEdge(mesh, angle=0, constructionHistory=False)` to make it faceted (`bmaya audit` shows `hard_edges`).
 
 ```python
 # create, place, freeze, clean
