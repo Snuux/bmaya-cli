@@ -230,7 +230,14 @@ def read_code(args: argparse.Namespace) -> str:
             hint="Pass it as an argument, with -f FILE, or pipe it in: bmaya exec < script.py",
             code=EXIT_USAGE,
         )
-    return sys.stdin.read().lstrip("﻿")
+    code = sys.stdin.read().lstrip("﻿")
+    if not code.strip():
+        raise CommandFailed(
+            "stdin was empty, so there is no code to run: whatever was piped in printed nothing.",
+            hint="Run that command on its own to see why, or pass the code with -f FILE.",
+            code=EXIT_USAGE,
+        )
+    return code
 
 
 def cmd_exec(args: argparse.Namespace) -> int:

@@ -228,6 +228,11 @@ def test_exec_without_code_does_not_wait_for_a_keyboard(
     assert "error: No code to run." in err
     assert "bmaya exec < script.py" in err
     assert run(capsys, "exec", "x = 1", "-f", "a.py")[0] == commands.EXIT_USAGE
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    code, out, err = run(capsys, "exec")
+    assert code == commands.EXIT_USAGE
+    assert "error: stdin was empty" in err
+    assert "-f FILE" in err
     assert not [r for r in bridge.requests if r["command"] == "execute_maya_code"]
 
 
