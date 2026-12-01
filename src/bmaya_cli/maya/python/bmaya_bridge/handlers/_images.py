@@ -34,14 +34,19 @@ def load_opaque(path: str) -> QImage:
 
 
 def compose_sheet(
-    tiles: list[tuple[str, QImage]], columns: int, size: tuple[int, int], path: str
+    tiles: list[tuple[str, QImage]],
+    columns: int,
+    size: tuple[int, int],
+    path: str,
+    footer: QImage | None = None,
 ) -> tuple[int, int]:
-    """Lays labelled images out in a grid, saves it and returns the sheet's size."""
+    """Lays labelled images out in a grid with `footer` under it, saves it and returns its size."""
     gui = qt_gui()
     core = qt_core()
     rows = math.ceil(len(tiles) / columns)
     width, height = size
-    sheet = gui.QImage(columns * width, rows * height, gui.QImage.Format_RGB32)
+    extra = footer.height() if footer else 0
+    sheet = gui.QImage(columns * width, rows * height + extra, gui.QImage.Format_RGB32)
     sheet.fill(gui.QColor(40, 40, 40))
 
     painter = gui.QPainter(sheet)
@@ -59,6 +64,8 @@ def compose_sheet(
             painter.fillRect(box, gui.QColor(0, 0, 0, 170))
             painter.setPen(gui.QColor(255, 255, 255))
             painter.drawText(box, core.Qt.AlignCenter, label)
+        if footer:
+            painter.drawImage(0, rows * height, footer)
     finally:
         painter.end()
     if not sheet.save(path, "PNG"):

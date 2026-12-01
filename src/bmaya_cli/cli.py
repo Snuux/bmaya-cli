@@ -380,7 +380,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="lighting for --style shaded",
     )
     views.add_argument(
-        "--size", type=int, default=0, help="longest side of the sheet in pixels (default 1600)"
+        "--size",
+        type=int,
+        default=0,
+        help="longest side of the views in pixels (default 1600); the legend adds a strip below",
     )
     views.add_argument(
         "--compare",

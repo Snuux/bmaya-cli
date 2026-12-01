@@ -388,19 +388,31 @@ def draw_measures(
     painter.restore()
 
 
-def draw_legend(painter: QPainter, parts: list[dict[str, Any]], tile: int) -> None:
+def legend_strip(parts: list[dict[str, Any]], width: int, tile: int) -> QImage:
+    """The legend as a strip for the foot of the sheet, so it never covers the model."""
     gui = qt_gui()
     core = qt_core()
-    metrics = painter.fontMetrics()
+    font = gui.QFont()
+    font.setPixelSize(max(11, tile // 45))
+    metrics = gui.QFontMetrics(font)
     row = metrics.height() + 3
-    width = max(metrics.horizontalAdvance(part["name"]) for part in parts) + 28
-    left = tile - width - 4
-    painter.fillRect(core.QRectF(left, 4, width, row * len(parts) + 4), gui.QColor(0, 0, 0, 150))
-    for index, part in enumerate(parts):
-        y = 6 + index * row
-        painter.fillRect(core.QRectF(left + 6, y + 2, 12, row - 5), gui.QColor(part["color"]))
+    cell = max(metrics.horizontalAdvance(part["name"]) for part in parts) + 34
+    columns = max(1, width // cell)
+    lines = math.ceil(len(parts) / columns)
+    strip = gui.QImage(width, lines * row + 8, gui.QImage.Format_RGB32)
+    strip.fill(gui.QColor(40, 40, 40))
+    painter = gui.QPainter(strip)
+    try:
+        painter.setFont(font)
         painter.setPen(gui.QColor(255, 255, 255))
-        painter.drawText(core.QPointF(left + 23, y + metrics.ascent()), part["name"])
+        for index, part in enumerate(parts):
+            x = 6 + (index % columns) * cell
+            y = 4 + (index // columns) * row
+            painter.fillRect(core.QRectF(x, y + 2, 12, row - 5), gui.QColor(part["color"]))
+            painter.drawText(core.QPointF(x + 17, y + metrics.ascent()), part["name"])
+    finally:
+        painter.end()
+    return strip
 
 
 def draw_labels(painter: QPainter, view: View, labels: list[Label], tile: int) -> None:
@@ -424,7 +436,6 @@ def annotate(
     box: Box,
     unit: str,
     color: tuple[int, int, int],
-    legend: list[dict[str, Any]],
     labels: list[Label] | None = None,
     measure: bool = True,
 ) -> None:
@@ -439,8 +450,6 @@ def annotate(
             draw_measures(painter, view, box, image.width(), unit, color)
         if labels:
             draw_labels(painter, view, labels, image.width())
-        if legend:
-            draw_legend(painter, legend, image.width())
     finally:
         painter.end()
 
@@ -761,14 +770,12 @@ def get_model_views(
                         image = shaded_tile(camera, light, tile, offscreen)
                     view = _sampling.camera_view(camera, tile, tile, overscan=not offscreen)
                     ink = ON_DARK
-                first = drawing == 1
                 annotate(
                     image,
                     view,
                     seen,
                     unit,
                     ink,
-                    legend if first else [],
                     labels,
                     measure=fit_box is None,
                 )
@@ -776,7 +783,8 @@ def get_model_views(
                 images.append((label, image))
 
     path = _images.new_image_path("views")
-    width, height = _images.compose_sheet(images, columns, (tile, tile), path)
+    footer = legend_strip(legend, columns * tile, tile) if legend else None
+    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer)
     result: dict[str, Any] = {
         "path": path,
         "width": width,

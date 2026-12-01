@@ -531,7 +531,9 @@ def check_get_model_views() -> str:
     try:
         nodes = sorted(cmds.ls())
         sheet = assert_read_only("get_model_views", names=names, max_size=800)
-        assert (sheet["width"], sheet["height"]) == (800, 800), sheet
+        assert sheet["width"] == 800 and 800 < sheet["height"] < 860, sheet
+        assert pixel(sheet["path"], 790, 4) == (236, 236, 236), "the legend covers the tiles"
+        assert pixel(sheet["path"], 790, sheet["height"] - 4) == (40, 40, 40), sheet
         assert sheet["views"] == ["front", "right", "top", "persp"], sheet
         assert sheet["size"] == [2, 2, 2] and sheet["wire"] is True, sheet
         assert sheet["parts"][0] == {"name": outer, "color": "#1f77b4"}, sheet
@@ -547,7 +549,7 @@ def check_get_model_views() -> str:
 
         cut = assert_read_only("get_model_views", names=names, section="x", max_size=900)
         assert cut["views"][-1] == "section x=0" and cut["section"] == {"axis": "x", "at": 0}, cut
-        assert (cut["width"], cut["height"]) == (900, 600), cut
+        assert cut["width"] == 900 and 600 < cut["height"] < 660, cut
         red, _, blue = pixel(cut["path"], 450, 450)
         assert red > blue, f"the cut does not show the inner part: {red} {blue}"
 
@@ -626,7 +628,7 @@ def check_compare_views(outer: str) -> None:
             views="front,right",
             max_size=900,
         )
-        assert (both["width"], both["height"]) == (900, 600), both
+        assert both["width"] == 900 and 600 < both["height"] < 660, both
         found = both["compare"]
         assert found["first"] == outer and found["second"] == wide, found
         assert found["moved"] == [-5, 0, 0], found
@@ -655,7 +657,7 @@ def check_compare_views(outer: str) -> None:
         tall = assert_read_only(
             "get_model_views", names=outer, compare=wide, views="all", max_size=800
         )
-        assert max(tall["width"], tall["height"]) <= 800, tall
+        assert tall["width"] <= 800 and tall["height"] < 860, tall
 
         expect_error("get_model_views", "no mark", names=wide, compare="mark")
         expect_error(
@@ -735,7 +737,7 @@ def check_diff_mesh() -> str:
         assert moved["moved_box"][1] == moved["moved_box"][4] == 1.5, moved
         assert moved["uv_changed"] is False and "uv" not in moved, moved
         drawn = assert_read_only("diff_mesh", name=box, image=True, views="front", max_size=400)
-        assert (drawn["width"], drawn["height"]) == (400, 400) and drawn["moved"] == 1, drawn
+        assert drawn["width"] == 400 and 400 < drawn["height"] < 480 and drawn["moved"] == 1, drawn
         assert color_count(drawn["path"], skinweights.heat(1.0), 40) > 100, "no red at the move"
         assert color_count(drawn["path"], skinweights.heat(0.0), 40) > 1000, "no still blue"
         Path(drawn["path"]).unlink()
@@ -3209,7 +3211,7 @@ def check_views_rows() -> str:
         sheet = assert_read_only(
             "get_model_views", names="arm_r", views="front,top", rows=rows, max_size=600
         )
-        assert (sheet["width"], sheet["height"]) == (400, 600), sheet
+        assert sheet["width"] == 400 and 600 < sheet["height"] < 680, sheet
         assert [row["label"] for row in sheet["rows"]] == ["as is", *rows[1:]], sheet["rows"]
         assert sheet["rows"][2]["set"] == {"lo_r.rz": [0, 90], "up_r.ry": [0, -40]}, sheet
         assert tile_of(sheet["path"], 0, 0, 200) != tile_of(sheet["path"], 0, 1, 200)

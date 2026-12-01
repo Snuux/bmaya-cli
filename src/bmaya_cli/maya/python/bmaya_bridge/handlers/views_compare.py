@@ -32,6 +32,7 @@ from bmaya_bridge.handlers.views import (
     annotate,
     drawable,
     in_unit,
+    legend_strip,
     parse_style,
     parse_views,
     part_name,
@@ -240,20 +241,21 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
                     plain = softrender.render(parts, view, tile, tile, "silhouette", False)
                     outlines.append(plain.depth)
                 image = to_image(canvas, tile)
-                annotate(image, view, own_box, unit, ON_LIGHT, [])
+                annotate(image, view, own_box, unit, ON_LIGHT)
                 images.append((f"{entry.label}: {name}", image))
             both, share = overlay(outlines[0], outlines[1], tile)
             differ[entry.label] = rnd(share, 4)
-            legend = [
-                {"name": first_name, "color": hex_color(ONLY_FIRST)},
-                {"name": second_name, "color": hex_color(ONLY_SECOND)},
-                {"name": "both", "color": hex_color(BOTH)},
-            ]
             image = to_image(both, tile)
-            annotate(image, view, box, unit, ON_LIGHT, legend)
+            annotate(image, view, box, unit, ON_LIGHT)
             images.append((f"{entry.label}: both", image))
     path = viewport.new_image_path("compare")
-    width, height = viewport.compose_sheet(images, 3, (tile, tile), path)
+    legend = [
+        {"name": first_name, "color": hex_color(ONLY_FIRST)},
+        {"name": second_name, "color": hex_color(ONLY_SECOND)},
+        {"name": "both", "color": hex_color(BOTH)},
+    ]
+    footer = legend_strip(legend, 3 * tile, tile)
+    width, height = viewport.compose_sheet(images, 3, (tile, tile), path, footer)
     result: dict[str, Any] = {
         "path": path,
         "width": width,
