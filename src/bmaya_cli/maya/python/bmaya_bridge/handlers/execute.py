@@ -7,6 +7,7 @@ import math
 from typing import Any
 
 import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds, mel
 
 from bmaya_bridge.errors import BridgeError, attach_stdout
@@ -44,7 +45,7 @@ def clip(text: str) -> tuple[str, bool]:
 
 
 def helpers() -> object:
-    """`bm`, imported on first use: it loads numpy, which a plain `exec` does not need."""
+    """`bm`, imported on the first `exec` rather than when the bridge starts."""
     from bmaya_bridge.handlers import _bm
 
     return _bm
@@ -56,7 +57,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         raise BridgeError(
             "No code given.",
             hint="Pass Python source as an argument, with -f FILE or on stdin. "
-            "cmds, mel and om are preloaded; "
+            "cmds, mel, om, bm and np are preloaded; "
             "assign to a variable named result to return a value.",
         )
 
@@ -68,6 +69,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         )
 
     compiled = compile(code, "<agent>", "exec")
+    # `np` lets numbers pasted back from numpy output, like np.float64(1.5), run as written.
     namespace: dict[str, Any] = {
         "__name__": "__agent__",
         "__builtins__": __builtins__,
@@ -75,6 +77,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         "mel": mel,
         "om": om,
         "bm": helpers(),
+        "np": np,
     }
     out = io.StringIO()
     err = io.StringIO()

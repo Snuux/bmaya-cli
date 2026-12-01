@@ -199,6 +199,8 @@ def check_execute_maya_code() -> str:
     assert result["stdout"] == "hello\n", result
     assert result["result"] == {"v": [1.0, 2.0, 3.0], "n": ["crate"]}, result
     assert result["truncated"] is False, result
+    pasted = call("execute_maya_code", code="result = [np.float64(1.5), 2.0]")
+    assert pasted["result"] == [1.5, 2.0], pasted
 
     big = call("execute_maya_code", code="print('x' * 20000)\nresult = list(range(5000))")
     assert big["truncated"] is True and len(big["stdout"]) < 8200, len(big["stdout"])

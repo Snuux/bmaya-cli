@@ -220,10 +220,10 @@ def build_parser() -> argparse.ArgumentParser:
     execute = add(
         "exec",
         "cmd_exec",
-        "run Python inside Maya (cmds, mel, om and the bm helpers are preloaded)",
-        "Runs Python on Maya's main thread as one undo step. `cmds`, `mel` and `om`\n"
-        "(OpenMaya 2) are already imported. Assign to a variable named `result` to get a value\n"
-        "back; what the code prints comes back as `stdout`.\n\n"
+        "run Python inside Maya (cmds, mel, om, np and the bm helpers are preloaded)",
+        "Runs Python on Maya's main thread as one undo step. `cmds`, `mel`, `om`\n"
+        "(OpenMaya 2) and `np` (numpy) are already imported. Assign to a variable named\n"
+        "`result` to get a value back; what the code prints comes back as `stdout`.\n\n"
         "The code comes from the argument, from -f FILE, or from stdin. Use stdin or a file for\n"
         "anything with quotes or several lines, so the shell does not mangle it.\n\n"
         "`bm` holds helpers that return numpy arrays in the scene unit: bm.points(mesh),\n"
