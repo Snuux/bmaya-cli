@@ -72,8 +72,7 @@ def parse_aspect(raw: str) -> tuple[int, int] | None:
             hint="Pass width:height like --aspect 1:1 or --aspect 16:9, or --aspect render "
             "for the scene's render resolution.",
         )
-    scale = 1000.0 / max(width, height)
-    return max(1, int(round(width * scale))), max(1, int(round(height * scale)))
+    return max(1, round(width * 1000)), max(1, round(height * 1000))
 
 
 def parse_light(raw: str) -> str:

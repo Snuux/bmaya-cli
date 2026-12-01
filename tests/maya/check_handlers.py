@@ -354,6 +354,10 @@ def check_screenshot_looks() -> str:
             "get_viewport_screenshot", camera="look_cam", max_size=320, aspect="16:9"
         )
         assert (wide["width"], wide["height"]) == (320, 180), wide
+        full_hd = assert_read_only(
+            "get_viewport_screenshot", camera="look_cam", max_size=1920, aspect="16:9"
+        )
+        assert (full_hd["width"], full_hd["height"]) == (1920, 1080), full_hd
 
         unlit = assert_read_only("get_viewport_screenshot", camera="look_cam", light="unlit")
         assert unlit["light"] == "unlit", unlit
