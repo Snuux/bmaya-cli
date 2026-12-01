@@ -18,6 +18,7 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - A dark face is seen from behind: its normal points away. On a closed model that means reversed normals; `bmaya cleanup` turns them out.
 - `front` looks from +Z in a Y-up scene, `right` from +X, `top` from above. Sizes are in scene units: compare them with the size you meant.
 - `--views all` adds back, left, bottom and a three-quarter view from behind. `--views front,right` gives bigger tiles.
+- `--style materials` colors by material, not by mesh: the sheet for a location with hundreds of meshes. `parts` in the result lists the materials with how many meshes wear each.
 - `--style silhouette` shows the outline alone: the fastest check of proportions. `--style xray` shows hidden edges too, so parts inside parts show.
 - `--section x` (or `y`, `z`, `x=12.5`) cuts the model and looks at the cut: wall thickness, what is inside, what pokes through. The cut line is red.
 - `--section y=3 --views top` is a floor plan of a building cut at height 3. `bmaya audit GROUP` checks every mesh under a group in about a second: run it on a whole location.

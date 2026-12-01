@@ -589,6 +589,7 @@ def check_get_model_views() -> str:
         assert sorted(cmds.ls()) == nodes, "views left nodes behind"
         assert not cmds.file(query=True, modified=True), "views marked the scene modified"
 
+        check_material_views(outer, inner)
         check_weight_views()
         check_compare_views(outer)
         check_views_without_geometry(outer)
@@ -613,6 +614,29 @@ def check_get_model_views() -> str:
     finally:
         cmds.delete(outer, inner, dense)
     return "parts, silhouette, section, xray, dense mesh without edges, shaded, metres ok"
+
+
+def check_material_views(outer: str, inner: str) -> None:
+    for name, color in (("views_red", (1, 0, 0)), ("views_green", (0, 1, 0))):
+        shader = cmds.shadingNode("lambert", asShader=True, name=name)
+        cmds.setAttr(shader + ".color", *color, type="double3")
+        cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=name + "SG")
+        cmds.connectAttr(shader + ".outColor", name + "SG.surfaceShader")
+    cmds.sets(outer + ".f[0:2]", edit=True, forceElement="views_redSG")
+    cmds.sets(outer + ".f[3:5]", edit=True, forceElement="views_greenSG")
+    cmds.sets(inner, edit=True, forceElement="views_greenSG")
+    try:
+        sheet = assert_read_only(
+            "get_model_views", names=f"{outer},{inner}", style="materials", max_size=800
+        )
+        names = [part["name"] for part in sheet["parts"]]
+        assert names == ["views_green", "views_red"], sheet
+        assert [part["meshes"] for part in sheet["parts"]] == [2, 1], sheet
+        assert sheet["shown"] == 2 and sheet["total"] == 2 and sheet["meshes"] == 2, sheet
+        assert sheet["parts"][0]["color"] != sheet["parts"][1]["color"], sheet
+    finally:
+        cmds.sets(outer, inner, edit=True, forceElement="initialShadingGroup")
+        cmds.delete("views_red", "views_green", "views_redSG", "views_greenSG")
 
 
 def check_compare_views(outer: str) -> None:

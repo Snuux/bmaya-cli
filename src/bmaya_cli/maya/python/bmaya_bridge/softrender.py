@@ -15,7 +15,7 @@ from bmaya_bridge.projection import Vec, View, to_camera
 Color = tuple[int, int, int]
 Spot = tuple[float, float, float]
 
-STYLES = ("parts", "silhouette", "xray", "weights", "influence")
+STYLES = ("parts", "silhouette", "xray", "weights", "influence", "materials")
 COLORED = ("weights", "influence")
 BACKGROUND: Color = (236, 236, 236)
 EDGE: Color = (25, 25, 25)
@@ -401,7 +401,7 @@ def render(
             if a is None or b is None or c is None:
                 continue
             value = flat
-            if style == "parts" or blended:
+            if style in ("parts", "materials") or blended:
                 (ax, ay, _), (bx, by, _), (cx, cy, _) = a[0], b[0], c[0]
                 front = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay) < 0
                 light = brightness(a[1], b[1], c[1], front)

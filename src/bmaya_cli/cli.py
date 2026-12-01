@@ -313,6 +313,8 @@ def build_parser() -> argparse.ArgumentParser:
         "              A face seen from behind is dark: reversed normals show at once\n"
         "  silhouette  the outline alone, to judge the shape\n"
         "  xray        pale surfaces with every edge, hidden ones too: what is inside\n"
+        "  materials   a color per material, a mesh with several materials cut into\n"
+        "              parts; `parts` in the result names them with their mesh counts\n"
         "  weights     one joint's skin weights (--joint J), blue for none to red for all;\n"
         "              unskinned meshes are grey\n"
         "  influence   a color per joint, blended where joints share a vertex\n"
@@ -342,6 +344,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hand --views front,persp --style silhouette -o shape.png",
             "bmaya views engine --style xray --section x -o inside.png",
             "bmaya views engine --section y=12.5 -o cut.png",
+            "bmaya views mall --style materials -o materials.png",
             "bmaya views hero --style shaded --light soft -o look.png",
             "bmaya views hand_r --style weights --joint index_01_r -o weights.png",
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
@@ -360,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     views.add_argument(
         "--style",
         default="",
-        choices=("parts", "silhouette", "xray", "weights", "influence", "shaded"),
+        choices=("parts", "silhouette", "xray", "materials", "weights", "influence", "shaded"),
         help="how to draw (default parts)",
     )
     views.add_argument(

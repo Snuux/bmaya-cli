@@ -66,6 +66,7 @@ SMOOTH_WORK = 600_000
 MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
 LEGEND_LIMIT = 12
+NO_MATERIAL = "no material"
 MAX_ROWS = 8
 ROW_LABEL = 48
 FIT_SHARE = 0.25
@@ -115,7 +116,8 @@ def parse_style(raw: str) -> str:
         raise BridgeError(
             f"Unknown style '{raw}'.",
             hint="Use --style parts (a color per mesh, edges on top), silhouette, xray "
-            "(see through to the inside), weights --joint J (one joint's skin weights), "
+            "(see through to the inside), materials (a color per material), "
+            "weights --joint J (one joint's skin weights), "
             "influence (a color per joint) or shaded (Maya's own render with materials).",
         )
     return style
@@ -277,6 +279,53 @@ def read_part(
     if with_edges:
         edges = [tuple(mesh.getEdgeVertices(edge)) for edge in range(mesh.numEdges)]
     return softrender.Part(points, list(triangles), edges, softrender.part_color(index))
+
+
+def material_triangles(shape: str) -> dict[str, list[int]]:
+    """Each material of a mesh with the point indices of the triangles that wear it."""
+    mesh = om.MFnMesh(_sampling.dag_path(shape))
+    engines, polygon_engine = mesh.getConnectedShaders(0)
+    names = []
+    for engine in engines:
+        shaders = cmds.listConnections(
+            om.MFnDependencyNode(engine).name() + ".surfaceShader", source=True, destination=False
+        )
+        names.append(shaders[0] if shaders else NO_MATERIAL)
+    counts, points = mesh.getTriangles()
+    split: dict[str, list[int]] = {}
+    start = 0
+    for polygon, count in enumerate(counts):
+        index = polygon_engine[polygon]
+        name = names[index] if index >= 0 else NO_MATERIAL
+        split.setdefault(name, []).extend(points[start * 3 : (start + count) * 3])
+        start += count
+    return split
+
+
+def paint_materials(
+    shapes: list[str], row_parts: list[list[softrender.Part]]
+) -> tuple[list[list[softrender.Part]], list[dict[str, Any]], int]:
+    """Each mesh cut into one part per material, colored by material, and the legend for them."""
+    splits = [material_triangles(shape) for shape in shapes]
+    counts: dict[str, int] = {}
+    for split in splits:
+        for name in split:
+            counts[name] = counts.get(name, 0) + 1
+    ranked = sorted(counts, key=lambda name: (-counts[name], name))
+    colors = {name: softrender.part_color(index) for index, name in enumerate(ranked)}
+    painted = [
+        [
+            row[index]._replace(triangles=triangles, color=colors[name])
+            for index, split in enumerate(splits)
+            for name, triangles in split.items()
+        ]
+        for row in row_parts
+    ]
+    legend = [
+        {"name": name, "color": hex_color(colors[name]), "meshes": counts[name]}
+        for name in ranked[:LEGEND_LIMIT]
+    ]
+    return painted, legend, len(ranked)
 
 
 def part_name(shape: str) -> str:
@@ -697,6 +746,7 @@ def get_model_views(
         for points in row_points
     ]
     row_boxes = [softrender.bounds(each) for each in row_parts]
+    material_total = 0
     named = [name for name in text_param(params, "names").split(",") if name.strip()]
     stacked = overlapping(meshes, row_parts[0]) if len(named) > 1 and not marks else None
     if stacked:
@@ -704,6 +754,13 @@ def get_model_views(
             f"{stacked[0]} and {stacked[1]} lie over each other; "
             f"bmaya views {stacked[0]} --compare {stacked[1]} draws them side by side"
         )
+    if style == "materials":
+        row_parts, legend, material_total = paint_materials(meshes, row_parts)
+        if material_total > len(softrender.PALETTE):
+            notes.append(
+                f"{material_total} materials share {len(softrender.PALETTE)} colors; "
+                "name fewer meshes to tell them apart"
+            )
     whole: Box | None = None
     for each in row_boxes:
         whole = grown(whole, each)
@@ -808,7 +865,7 @@ def get_model_views(
     elif legend:
         result["parts"] = legend
         result["shown"] = len(legend)
-        result["total"] = len(names)
+        result["total"] = material_total or len(names)
     if section:
         result["section"] = {"axis": AXES[section.axis], "at": rnd(section.position)}
     if rows[0].label:
