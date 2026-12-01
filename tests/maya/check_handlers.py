@@ -2053,6 +2053,16 @@ def check_projection() -> str:
     assert cmds.xform(far, query=True, worldSpace=True, matrix=True) == before, "camera moved"
     assert sorted(cmds.ls()) == nodes, "the fit camera was left behind"
 
+    from bmaya_bridge.handlers import framing
+
+    near = {}
+    for name, edge in (("wide", 10000.0), ("tiny", 0.01)):
+        cube = cmds.polyCube(width=edge, height=edge, depth=edge, name=f"fit_{name}")[0]
+        with framing.fitted_camera(far, [cmds.ls(cube, long=True)[0]], [1.0], (400, 225)) as copy:
+            near[name] = cmds.getAttr(cmds.listRelatives(copy, shapes=True)[0] + ".nearClipPlane")
+        cmds.delete(cube)
+    assert near["wide"] > 100 and near["tiny"] < 0.02, f"fit near planes {near}"
+
     cmds.setKeyframe("marker", attribute="translateX", time=1, value=-20)
     cmds.setKeyframe("marker", attribute="translateX", time=10, value=20)
     through_persp = call("get_viewport_screenshot", camera="persp", fit="marker", max_size=300)

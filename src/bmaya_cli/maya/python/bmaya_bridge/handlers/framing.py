@@ -92,8 +92,7 @@ def aim(camera: str, box: Box, shape: tuple[int, int]) -> None:
     far = cmds.getAttr(camera_shape + ".farClipPlane")
     cmds.setAttr(camera_shape + ".farClipPlane", max(far, (distance + radius) * 2.0))
     if not camera_lens.isOrtho():
-        near_clip = cmds.getAttr(camera_shape + ".nearClipPlane")
-        cmds.setAttr(camera_shape + ".nearClipPlane", min(near_clip, (distance - radius) * 0.5))
+        cmds.setAttr(camera_shape + ".nearClipPlane", (distance - radius) * 0.5)
 
 
 @contextlib.contextmanager
