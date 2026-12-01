@@ -1317,6 +1317,8 @@ def check_plot_animation() -> str:
 
 
 def check_export_fbx() -> str:
+    from bmaya_cli.modelfile import read
+
     target = WORK_DIR / "new folder" / "hero.fbx"
     cmds.select("crate", replace=True)
     result = call("export_fbx", path=str(target), preset="unreal", animation=True)
@@ -1327,8 +1329,14 @@ def check_export_fbx() -> str:
     assert mel.eval("FBXExportBakeComplexEnd -q") == 24, "bake end not applied"
     assert cmds.ls(selection=True) == ["crate"], cmds.ls(selection=True)
 
-    only = call("export_fbx", path=str(WORK_DIR / "crate.fbx"), selection_only=True)
+    cmds.setAttr("crateShape.displaySmoothMesh", 2)
+    try:
+        only = call("export_fbx", path=str(WORK_DIR / "crate.fbx"), selection_only=True)
+    finally:
+        cmds.setAttr("crateShape.displaySmoothMesh", 0)
     assert only["preset"] == "unity" and only["nodes"]["items"] == ["crate"], only
+    written = read(WORK_DIR / "crate.fbx").meshes[0].verts
+    assert written == 8, f"{written} verts: Smooth Mesh Preview went into the file"
     assert mel.eval("FBXExportTriangulate -q") == 0, "unity triangulate not applied"
     assert mel.eval("FBXExportCameras -q") == 0, "cameras not turned off"
 
@@ -1497,6 +1505,7 @@ def check_export_game_file() -> str:
 
     model, clips, file_node = game_exporter_scene()
     try:
+        cmds.setAttr("bodyShape.displaySmoothMesh", 2)
         cmds.select("crate", replace=True)
         cmds.file(modified=False)
         plan = call("plan_game_export")
@@ -1514,6 +1523,8 @@ def check_export_game_file() -> str:
                 assert [t.name for t in contents.takes] == [job["clip"]], contents.takes
             else:
                 assert contents.meshes[0].influences == 3, contents.meshes
+                verts = cmds.polyEvaluate("body", vertex=True)
+                assert contents.meshes[0].verts == verts, (contents.meshes, verts)
                 assert contents.textures[0].path.endswith("skin_copy.png"), contents.textures
             assert reply["size"] == Path(job["path"]).stat().st_size, reply
         assert cmds.getAttr(file_node + ".colorSpace") == "Raw", "color space not put back"
@@ -1538,6 +1549,7 @@ def check_export_game_file() -> str:
             path=plan["jobs"][-1]["path"],
         )
     finally:
+        cmds.setAttr("bodyShape.displaySmoothMesh", 0)
         cmds.select(clear=True)
         cmds.delete(
             [

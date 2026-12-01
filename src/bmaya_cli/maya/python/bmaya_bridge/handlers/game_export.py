@@ -17,6 +17,7 @@ from bmaya_bridge.handlers._common import (
     text_param,
 )
 from bmaya_bridge.handlers.export import (
+    SMOOTH_MESH_CAGE,
     check_shapes,
     ensure_fbx_plugin,
     expectation,
@@ -333,6 +334,7 @@ def export_game_file(params: dict[str, Any]) -> dict[str, Any]:
         mel.eval("FBXPushSettings")
         try:
             apply_node_settings(node)
+            mel.eval(SMOOTH_MESH_CAGE)
             kept = point_textures(params.get("textures") or {})
             mel.eval("FBXExportSplitAnimationIntoTakes -clear")
             if kind != "model":

@@ -10,7 +10,7 @@
 
 Unreal gets triangulation and smoothing groups so its tangent space matches a bake done on the exported triangles and the importer doesn't warn about smoothing. Unity and Godot triangulate on import, so quads are kept.
 
-All presets export skins and blend shapes and skip cameras, lights, constraints and embedded textures. Hard edges and mesh smoothing are off.
+All presets export skins and blend shapes and skip cameras, lights, constraints and embedded textures. Hard edges are off. A mesh with Smooth Mesh Preview on goes out as its cage, not subdivided, through Game Exporter nodes too.
 
 With `--animation` the exporter bakes at step 1 from `--start` to `--end`, or over the playback range when they are not given. Resampling is on, the constant key reducer is off. The baked frames go into one take, named after `--clip` or after the file (`walk.fbx` gets a take `walk`). Without that take of its own, Maya's take spans the playback range instead of the baked frames.
 

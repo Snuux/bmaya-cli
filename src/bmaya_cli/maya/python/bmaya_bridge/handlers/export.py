@@ -66,6 +66,9 @@ COMMON_OPTIONS = {
     "ascii": False,
 }
 
+# Off writes a mesh with Smooth Mesh Preview on subdivided; on writes the cage.
+SMOOTH_MESH_CAGE = "FBXExportSmoothMesh -v true"
+
 
 def mel_bool(value: bool) -> str:
     return "true" if value else "false"
@@ -152,7 +155,7 @@ def apply_options(options: dict[str, Any]) -> None:
         f"FBXExportSmoothingGroups -v {mel_bool(options['smoothing_groups'])}",
         f"FBXExportHardEdges -v {mel_bool(options['hard_edges'])}",
         f"FBXExportTangents -v {mel_bool(options['tangents'])}",
-        "FBXExportSmoothMesh -v false",
+        SMOOTH_MESH_CAGE,
         f"FBXExportSkins -v {mel_bool(options['skins'])}",
         f"FBXExportShapes -v {mel_bool(options['blend_shapes'])}",
         f"FBXExportCameras -v {mel_bool(options['cameras'])}",
