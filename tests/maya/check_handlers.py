@@ -363,6 +363,14 @@ def check_screenshot_looks() -> str:
         assert unlit["light"] == "unlit", unlit
         color = center_color(unlit["path"])
         assert close_to(color, TEXTURE_RED, 6), f"unlit 8192 texture drawn as {color}"
+        assert unlit["view"] == _offscreen.view_for("unlit") != "none", unlit
+        managed = prefs(query=True, cmEnabled=True)
+        prefs(edit=True, cmEnabled=False)
+        try:
+            raw = call("get_viewport_screenshot", camera="look_cam", light="unlit")
+        finally:
+            prefs(edit=True, cmEnabled=managed)
+        assert raw["view"] == "none", raw
 
         expect_error("get_viewport_screenshot", "no lights", camera="look_cam", light="scene")
         sun = cmds.directionalLight()

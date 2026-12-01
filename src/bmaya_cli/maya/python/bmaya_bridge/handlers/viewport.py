@@ -33,6 +33,7 @@ from bmaya_bridge.handlers._offscreen import (
     lighting_mode,
     ogs_frame,
     openpbr_as_lambert,
+    picture_view,
     render_settings,
     renderer_output,
     soft_lights,
@@ -408,6 +409,7 @@ def shoot_frames(
 
     if light:
         result["light"] = light
+    result["view"] = picture_view(light, offscreen)
     if offscreen:
         result["offscreen"] = True
     if camera:

@@ -120,16 +120,32 @@ def view_for(light: str) -> str:
     return view
 
 
+def renderer_view(light: str) -> str:
+    """The view transform the renderer output can apply, or "" when it cannot apply one."""
+    prefs = cmds.colorManagementPrefs
+    if not prefs(query=True, cmEnabled=True):
+        return ""
+    view = view_for(light)
+    names = prefs(query=True, outputTransformNames=True, outputTarget="renderer") or []
+    return view if view in names else ""
+
+
+def picture_view(light: str, offscreen: bool) -> str:
+    """The view transform the picture went through; "none" when colors are written as they are."""
+    if offscreen:
+        return renderer_view(light) or "none"
+    if not cmds.colorManagementPrefs(query=True, cmEnabled=True):
+        return "none"
+    return view_for(light)
+
+
 @contextlib.contextmanager
 def renderer_output(light: str) -> Iterator[None]:
     # ogsRender writes linear colors unless the renderer output transform is on, so offscreen
     # shots came out dark and overexposed. It gets the viewer's transform for the shot.
     prefs = cmds.colorManagementPrefs
-    if not prefs(query=True, cmEnabled=True):
-        yield
-        return
-    view = view_for(light)
-    if view not in (prefs(query=True, outputTransformNames=True, outputTarget="renderer") or []):
+    view = renderer_view(light)
+    if not view:
         yield
         return
     enabled = prefs(query=True, outputTransformEnabled=True, outputTarget="renderer")

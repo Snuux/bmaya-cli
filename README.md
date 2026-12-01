@@ -55,7 +55,7 @@ Each prints one line (the first is shortened here):
 ```json
 {"file":"untitled","unit":"cm","up":"y","fps":24,"nodes":[],"shown":0,"total":0}
 {"stdout":"","result":["crate","polyCube1"],"truncated":false}
-{"path":"C:/work/shot.png","width":800,"height":450,"frames":[1],"offscreen":true}
+{"path":"C:/work/shot.png","width":800,"height":450,"view":"ACES 1.0 SDR-video (sRGB)","frames":[1],"offscreen":true}
 {"undone":1}
 ```
 
