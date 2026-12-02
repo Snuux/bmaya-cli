@@ -322,6 +322,8 @@ def close_to(color: tuple[int, int, int], expected: tuple[int, int, int], spread
 
 
 def check_screenshot_looks() -> str:
+    from bmaya_bridge.handlers import _offscreen
+
     cmds.file(new=True, force=True)
     card = cmds.polyPlane(name="look_card", width=10, height=10, axis=(0, 0, 1))[0]
     cmds.move(0, 0, -500, card)
