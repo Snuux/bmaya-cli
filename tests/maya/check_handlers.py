@@ -242,7 +242,8 @@ def check_get_viewport_screenshot() -> str:
         cmds.file(modified=False)
 
     sheet = assert_read_only("get_viewport_screenshot", frames="1,12,24", camera="top")
-    assert sheet["frames"] == [1, 12, 24] and sheet["camera"] == "top", sheet
+    assert sheet["frames"] == [1, 12, 24] and sheet["camera"]["name"] == "top", sheet
+    assert sheet["camera"]["width"] > 0 and sheet["unit"] == "cm" and sheet["up"] == "y", sheet
     assert Path(sheet["path"]).is_file(), sheet
     leftovers = [p.name for p in Path(sheet["path"]).parent.glob("offscreen-*")]
     assert not leftovers, leftovers
@@ -455,9 +456,17 @@ def check_placed_camera() -> str:
     assert not red_at(alone["path"], 0.8, 0.5), "--only left another cube in the picture"
     assert red_at(alone["path"], 0.2, 0.5), "--only hid an instance of a kept shape"
     assert cmds.getAttr("place_otherShape.visibility"), "--only did not show it again"
+    looked = top["camera"]
+    assert looked["position"] == [0, 100, 0] and looked["target"] == [0, 0, 0], looked
+    assert looked["width"] == 10 and looked["rotation"] == [-90, 0, 0], looked
     side = {"at": [0, 0, 30], "to": [0, 0, -3], "fov": 20}
-    near = assert_read_only("get_viewport_screenshot", camera=side, aspect="1:1", light="unlit")
+    near = assert_read_only("get_viewport_screenshot", camera=side, aspect="16:9", light="unlit")
     assert red_at(near["path"], 0.5, 0.5) and not red_at(near["path"], 0.1, 0.5), "fov 20 missed"
+    seen = near["camera"]
+    assert abs(seen["fov"] - 20) < 1e-3 and seen["near"] > 0 and seen["far"] > 33, seen
+    again = {"at": seen["position"], "to": seen["target"], **seen}
+    replay = assert_read_only("get_viewport_screenshot", camera=again, aspect="16:9")
+    assert {**replay["camera"], "name": ""} == {**seen, "name": ""}, (replay["camera"], seen)
     assert sorted(cmds.ls()) == nodes, "the placed camera was left behind"
     assert not cmds.file(query=True, modified=True), "the placed camera marked the scene modified"
 
@@ -2399,7 +2408,8 @@ def check_projection() -> str:
     nodes = sorted(cmds.ls())
     distant = call("get_viewport_screenshot", camera=far, light="unlit", max_size=400)
     framed = call("get_viewport_screenshot", camera=far, fit="marker", light="unlit", max_size=400)
-    assert framed["fitted"] == ["marker"] and framed["camera"] == far, framed
+    assert framed["fitted"] == ["marker"] and framed["camera"]["name"] == far, framed
+    assert framed["camera"]["position"] != distant["camera"]["position"], "not the fitted copy"
     small = bright_count(distant["path"])
     big = bright_count(framed["path"])
     assert big > 20 * max(small, 1), f"--fit did not frame the marker: {small} -> {big} pixels"

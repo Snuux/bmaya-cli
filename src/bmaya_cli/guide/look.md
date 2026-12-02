@@ -34,7 +34,7 @@ A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames i
 ## Shots
 
 - `bmaya shot -o shot.png` renders the viewport. `--camera NAME` gives a fixed view; `--fit NAME` frames the named nodes on every frame through a temporary copy of the camera, so a character that walks away stays in view and the camera is not moved. Prefer it to `viewFit`.
-- `--camera "at=95,70,95 to=0,8,0 fov=50"` shoots from a place without making a camera: `fov` is the horizontal angle, `width=40` instead gives an orthographic view. Near and far take in the whole scene. `shot` and `playblast` take it.
+- `--camera "at=95,70,95 to=0,8,0 fov=50"` shoots from a place without making a camera: `fov` is the horizontal angle, `width=40` instead gives an orthographic view. Near and far take in the whole scene. `shot` and `playblast` take it. The reply's `camera` holds `position`, `rotation`, `target`, `fov` or `width`, `near` and `far` of the camera that took the picture.
 - `--frames 1,6,12,18,24` puts up to 12 frames on one contact sheet; a range `0:32` (both ends) or `0:32:4` is thinned evenly to 12 tiles; `--clip NAME` takes a clip's frames. Use it to review animation instead of many single shots.
 - `--aspect 1:1 --light unlit` sets the frame shape and lighting for that one shot and puts everything back. `unlit` shows texture and base colors as they are, `soft` adds an even studio light, `scene` uses the scene's lights. Use these instead of building lights, swapping materials or changing color management.
 - The result's `view` names the view transform the picture went through, `none` when color management is off. Pixels are after it: a lambert color of 0.5 reads about 187 under `Un-tone-mapped (sRGB)`, not 128.

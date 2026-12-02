@@ -130,9 +130,40 @@ def scene_ball() -> tuple[list[float], float] | None:
     return center, max(0.5 * math.dist(low, high), 1e-3)
 
 
+def camera_info(camera: str, shape: tuple[int, int]) -> dict[str, Any]:
+    """Where the camera stands and what it sees, in world space and the scene unit.
+
+    `fov` is the horizontal angle of a picture of this shape; rotation is XYZ.
+    """
+    camera_lens = lens(camera)
+    camera_shape = camera_lens.fullPathName()
+    matrix = om.MMatrix(cmds.xform(camera, query=True, worldSpace=True, matrix=True))
+    turn = om.MTransformationMatrix(matrix).rotation()
+    position = cmds.xform(camera, query=True, worldSpace=True, translation=True)
+    back = om.MVector(matrix[8], matrix[9], matrix[10]).normal()
+    reach = cmds.getAttr(camera_shape + ".centerOfInterest")
+    info: dict[str, Any] = {
+        "position": [round(value, 4) for value in position],
+        "rotation": [round(math.degrees(angle), 4) for angle in (turn.x, turn.y, turn.z)],
+        "target": [round(position[axis] - back[axis] * reach, 4) for axis in range(3)],
+    }
+    if cmds.getAttr(camera_shape + ".orthographic"):
+        info["width"] = round(cmds.getAttr(camera_shape + ".orthographicWidth"), 4)
+    else:
+        left, right, _, _ = camera_lens.getViewingFrustum(shape[0] / shape[1], False, False, True)
+        half = (right - left) / 2.0 / camera_lens.nearClippingPlane
+        info["fov"] = round(math.degrees(2.0 * math.atan(half)), 4)
+    info["near"] = round(cmds.getAttr(camera_shape + ".nearClipPlane"), 6)
+    info["far"] = round(cmds.getAttr(camera_shape + ".farClipPlane"), 4)
+    return info
+
+
 @contextlib.contextmanager
 def placed_camera(place: dict[str, Any]) -> Iterator[str]:
-    """A camera at `place["at"]` looking at `place["to"]`, with `fov` or `width`; deleted after."""
+    """A camera at `place["at"]` looking at `place["to"]`, with `fov` or `width`; deleted after.
+
+    A picture's camera brings its `rotation`, `near` and `far` too, and they are kept.
+    """
     width = place.get("width")
     made = cmds.camera(name=PLACE_CAMERA, orthographic=bool(width))[0]
     try:
@@ -146,10 +177,13 @@ def placed_camera(place: dict[str, Any]) -> Iterator[str]:
             cmds.camera(camera_shape, edit=True, horizontalFieldOfView=place.get("fov") or FOV)
         at = [float(value) for value in place["at"]]
         to = [float(value) for value in place["to"]]
-        cmds.xform(camera, worldSpace=True, translation=at, rotation=look_rotation(at, to))
+        rotation = place.get("rotation") or look_rotation(at, to)
+        cmds.xform(camera, worldSpace=True, translation=at, rotation=rotation)
         cmds.setAttr(camera_shape + ".centerOfInterest", math.dist(at, to))
-        ball = scene_ball()
-        if ball:
+        if "near" in place:
+            cmds.setAttr(camera_shape + ".farClipPlane", place["far"])
+            cmds.setAttr(camera_shape + ".nearClipPlane", place["near"])
+        elif ball := scene_ball():
             clip_planes(camera_shape, math.dist(at, ball[0]), ball[1])
         yield camera
     finally:

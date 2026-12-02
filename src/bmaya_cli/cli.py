@@ -310,6 +310,9 @@ def build_parser() -> argparse.ArgumentParser:
         "or width=SIZE for an orthographic view. It is upright in the scene's up axis; looking\n"
         "straight down, the screen's top is where Maya's top camera has it. Near and far take\n"
         "in the whole scene. No camera is left in the scene.\n\n"
+        "`camera` in the reply is the camera that took the picture (the fitted copy with\n"
+        "--fit, at the first frame of a sheet): position, XYZ rotation, target, fov (the\n"
+        "picture's horizontal angle) or width, near and far, in the scene unit (`unit`, `up`).\n\n"
         "--only A,B hides every mesh, curve and surface not under these nodes for this shot;\n"
         "lights stay as they are. --with takes * and ? in node names, so\n"
         "--with mall_roof_*.visibility=off hides a set by name.",

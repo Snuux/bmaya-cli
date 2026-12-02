@@ -44,6 +44,7 @@ from bmaya_bridge.handlers._state import holding
 from bmaya_bridge.handlers._timeline import resolve_frames
 from bmaya_bridge.handlers.framing import (
     FIT_SAMPLES,
+    camera_info,
     fit_frames,
     fit_nodes,
     fitted_camera,
@@ -384,22 +385,19 @@ def hidden_for(keep: list[str]) -> list[str]:
     return list(hide.values())
 
 
+def view_camera() -> str:
+    return camera_transform(cmds.modelPanel(model_panel(), query=True, camera=True))
+
+
 @contextlib.contextmanager
 def framed(
-    camera_path: str,
-    nodes: list[str],
-    samples: list[float],
-    aspect: tuple[int, int] | None,
-    offscreen: bool,
+    camera_path: str, nodes: list[str], samples: list[float], shape: tuple[int, int]
 ) -> Iterator[str]:
     """The camera to shoot through: the given one, or a copy that frames `nodes`."""
     if not nodes:
         yield camera_path
         return
-    if not camera_path:
-        camera_path = camera_transform(cmds.modelPanel(model_panel(), query=True, camera=True))
-    shape = aspect or (render_resolution() if offscreen else view_size(model_panel()))
-    with fitted_camera(camera_path, nodes, samples, shape) as copy:
+    with fitted_camera(camera_path or view_camera(), nodes, samples, shape) as copy:
         yield copy
 
 
@@ -431,22 +429,27 @@ def shoot_frames(
             camera_path = stack.enter_context(placed_camera(place))
         if offscreen:
             camera_path = camera_path or default_camera()
+        shape = aspect or (render_resolution() if offscreen else view_size(model_panel()))
         with (
-            framed(camera_path, fit_paths, fit_samples, aspect, offscreen) as shooting,
+            framed(camera_path, fit_paths, fit_samples, shape) as shooting,
             anti_aliasing(params),
         ):
             if offscreen:
                 result = capture_offscreen(shooting, aspect, light, trail, shoot)
             else:
                 result = capture_panel(shooting, aspect, light, trail, shoot)
+            cmds.currentTime(frames[0], update=True)
+            source = camera_path or view_camera()
+            seen = camera_info(shooting or source, shape)
+            result["camera"] = {**seen, "name": source.rsplit("|", 1)[-1]}
 
     if light:
         result["light"] = light
     result["view"] = picture_view(light, offscreen)
+    result["unit"] = cmds.currentUnit(query=True, linear=True)
+    result["up"] = cmds.upAxis(query=True, axis=True)
     if offscreen:
         result["offscreen"] = True
-    if camera:
-        result["camera"] = camera_path.rsplit("|", 1)[-1]
     if fit_paths:
         result["fitted"] = [display_name(path) for path in fit_paths]
     if only:
