@@ -653,6 +653,10 @@ def check_audit_mesh() -> str:
     cmds.select(clear=True)
     whole = assert_read_only("audit_mesh")
     assert whole["source"] == "scene" and whole["total"] >= 6, whole
+    cmds.select("persp", replace=True)
+    no_mesh_picked = assert_read_only("audit_mesh")
+    assert no_mesh_picked["source"] == "scene" and no_mesh_picked["total"] == whole["total"]
+    cmds.select(clear=True)
     expect_error("audit_mesh", "bmaya scene", names="missing_mesh")
     numbers = check_audit_numbers()
     shapes = check_audit_shapes()

@@ -69,21 +69,20 @@ def target_meshes(names: str) -> tuple[list[str], str]:
     else:
         nodes = cmds.ls(selection=True, objectsOnly=True, long=True) or []
         source = "selection"
-    if not nodes:
-        meshes = cmds.ls(type="mesh", long=True, noIntermediate=True) or []
-        return meshes, "scene"
-
     meshes = []
     for node in nodes:
         for mesh in meshes_under(node):
             if mesh not in meshes:
                 meshes.append(mesh)
-    if not meshes:
+    if meshes:
+        return meshes, source
+    if names:
         raise BridgeError(
-            f"No meshes found in the given {source}.",
-            hint="Pass mesh or group names, or none to audit every mesh in the scene.",
+            "No meshes found under the given names.",
+            hint="Pass mesh or group names, or none for every mesh in the scene.",
         )
-    return meshes, source
+    # A selection without meshes (the light just made stays selected) is no choice of meshes.
+    return cmds.ls(type="mesh", long=True, noIntermediate=True) or [], "scene"
 
 
 def face_stats(path: om.MDagPath) -> dict[str, int]:
