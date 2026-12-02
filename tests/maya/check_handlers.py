@@ -1823,8 +1823,7 @@ def check_export_gltf() -> str:
     assert names == ["spin", "nod", "wave"], names
     contents = read(target)
     assert [take.name for take in contents.takes] == names, contents.takes
-    named = {**result["expected"], "geometry": {}}
-    assert compare(contents, named) == [], compare(contents, named)
+    assert compare(contents, result["expected"]) == [], compare(contents, result["expected"])
     spine = next(joint for joint in contents.joints if joint.name == "spine")
     assert max(abs(a - b) for a, b in zip(spine.at, (0.0, 0.02, 0.0), strict=True)) < 1e-4, spine
     assert contents.unit == "m" and contents.up == "y", (contents.unit, contents.up)
@@ -1864,7 +1863,7 @@ def geometry_cases() -> list[str]:
 
 
 def check_export_geometry() -> str:
-    from bmaya_cli.modelfile import compare, read
+    from bmaya_cli.modelfile import compare, read, read_back
 
     made = geometry_cases()
     try:
@@ -1886,23 +1885,15 @@ def check_export_geometry() -> str:
         ]
         if gltf_missing():
             return "FBX holds what the scene has, both presets; glTF skipped"
-        # 1.1.2 cannot export a colour set (backlog A1).
-        cmds.select(made[:2], replace=True)
         path = WORK_DIR / "gltf" / "geometry.glb"
         reply = call("export_gltf", path=str(path), selection_only=True)
-        issues = compare(read(path), reply["expected"])
-        if reply["library"]["version"] == "1.1.2":
-            assert issues == [
-                "mesh 'geo_cube': 0 of 12 triangles are flat in the file, 12 in the scene",
-                "mesh 'geo_cube': the file has 0 materials, the scene 2",
-                "mesh 'geo_bevel': 0 of 92 triangles are flat in the file, 32 in the scene",
-            ], issues
-        else:
-            assert issues == [], issues
+        assert sorted(reply["expected"]["geometry"]) == sorted(made), reply["expected"]
+        issues = read_back(str(path), reply["expected"]).issues
+        assert issues == [], issues
     finally:
         cmds.select(clear=True)
         cmds.delete(made)
-    return "FBX holds what the scene has, both presets; the glTF library's losses caught"
+    return "FBX and glTF hold what the scene has"
 
 
 def check_import_gltf() -> str:
@@ -1960,8 +1951,7 @@ def check_gltf_names() -> str:
         assert kept["expected"]["meshes"] == ["Lid Part.001"], kept["expected"]
         contents = read(folder / "lid.glb")
         assert [mesh.name for mesh in contents.meshes] == ["Lid Part.001"], contents.meshes
-        named = {**kept["expected"], "geometry": {}}
-        assert compare(contents, named) == [], compare(contents, named)
+        assert compare(contents, kept["expected"]) == [], compare(contents, kept["expected"])
 
         renamed = cmds.rename(lid, "lid_renamed")
         assert _gltf.written_name(renamed) == "lid_renamed"
