@@ -3230,6 +3230,14 @@ def check_held_state() -> str:
         cmds.connectAttr("skin_plain.ty", "up_r.tz")
         expect_error("get_object_info", "driven by", name="lo_r", state={"set": ["up_r.tz=1"]})
         expect_error("get_object_info", "no attribute", name="lo_r", state={"set": ["lo_r.nope=1"]})
+        sun = cmds.rename(cmds.listRelatives(cmds.directionalLight(), parent=True)[0], "hold_sun")
+        expect_error(
+            "get_object_info",
+            "hold_sunShape.useDepthMapShadows",
+            name="lo_r",
+            state={"set": ["hold_sun.useDepthMapShadows=on"]},
+        )
+        cmds.delete(sun)
         expect_error("get_object_info", "Bad --with", name="lo_r", state={"set": ["lo_r=1"]})
         expect_error("get_object_info", "takes a number", name="lo_r", state={"set": ["lo_r.rx=a"]})
         expect_error("get_viewport_screenshot", "--at", frames="1,2", state={"at": "5"})

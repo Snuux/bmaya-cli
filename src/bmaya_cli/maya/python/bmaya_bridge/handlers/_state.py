@@ -28,16 +28,24 @@ def child_plugs(plug: str) -> list[str]:
 
 def check(plug: str) -> list[tuple[str, str]]:
     """Refuses what cannot be set for a moment; returns the key curves to lift off."""
-    node = plug.split(".", 1)[0]
+    node, attr = plug.split(".", 1)
     if not cmds.objExists(node):
         raise BridgeError(f"No node named '{node}'.", hint="`bmaya scene --query NAME` finds it.")
-    if not cmds.objExists(plug):
+    try:
+        children = child_plugs(plug) if cmds.objExists(plug) else None
+    except RuntimeError:
+        children = None
+    if children is None:
+        shapes = cmds.listRelatives(node, shapes=True) or []
+        owners = [shape for shape in shapes if cmds.attributeQuery(attr, node=shape, exists=True)]
         raise BridgeError(
-            f"'{node}' has no attribute '{plug.split('.', 1)[1]}'.",
-            hint=f"bmaya exec \"result = cmds.listAttr('{node}', keyable=True)\" lists them.",
+            f"'{node}' has no attribute '{attr}'.",
+            hint=f"Its shape '{owners[0]}' has it: write {owners[0]}.{attr}."
+            if owners
+            else f"bmaya exec \"result = cmds.listAttr('{node}', keyable=True)\" lists them.",
         )
     curves = []
-    for each in [plug, *child_plugs(plug)]:
+    for each in [plug, *children]:
         if cmds.getAttr(each, lock=True):
             raise BridgeError(
                 f"'{each}' is locked.", hint="Unlock it first if it really should move."
