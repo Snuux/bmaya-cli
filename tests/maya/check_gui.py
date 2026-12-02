@@ -70,7 +70,11 @@ def shadows() -> dict[str, Any]:
     cmds.viewLookAt(camera, position=(0, 0, 0))
     cmds.select(clear=True)
     found = {}
-    for light in ("day",):
+    for light in ("day", "scene"):
+        if light == "scene":
+            sun = cmds.directionalLight()
+            cmds.setAttr(sun + ".useDepthMapShadows", True)
+            cmds.xform(cmds.listRelatives(sun, parent=True)[0], rotation=(-40, -60, 0))
         params = {"camera": camera, "light": light, "max_size": 600, "aspect": "1:1"}
         shot = COMMANDS["get_viewport_screenshot"](params)
         size = shot["width"], shot["height"]

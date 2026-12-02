@@ -316,7 +316,7 @@ def capture_panel(
             )
         if light in LIGHT_RIGS:
             cmds.modelEditor(panel, edit=True, lights=False)
-        if light == "day":
+        if light in ("day", "scene"):
             cmds.modelEditor(panel, edit=True, shadows=True)
         camera = cmds.modelPanel(panel, query=True, camera=True)
         painter = TrailPainter(trail, camera, overscan=True) if trail else None
