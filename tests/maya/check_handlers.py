@@ -3225,6 +3225,14 @@ def check_held_state() -> str:
         assert named["state"]["set"]["skin_plain.mode"] == [0, 5], named
         assert cmds.getAttr("skin_plain.mode") == 0
 
+        lamp = cmds.directionalLight()
+        cmds.setAttr(lamp + ".useRayTraceShadows", True)
+        shadows = {"set": [f"{lamp}.useDepthMapShadows=on"]}
+        call("get_object_info", name="lo_r", state=shadows)
+        assert cmds.getAttr(lamp + ".useRayTraceShadows") is True, "a side effect was left"
+        assert cmds.getAttr(lamp + ".useDepthMapShadows") is False
+        cmds.delete(cmds.listRelatives(lamp, parent=True))
+
         cmds.setAttr("skin_plain.tx", lock=True)
         expect_error("get_object_info", "locked", name="lo_r", state={"set": ["skin_plain.tx=1"]})
         cmds.connectAttr("skin_plain.ty", "up_r.tz")

@@ -103,6 +103,26 @@ def write(plug: str, value: object) -> None:
         ) from None
 
 
+def settable_values(node: str) -> dict[str, object]:
+    values = {}
+    for attr in cmds.listAttr(node, settable=True, scalar=True) or []:
+        with contextlib.suppress(RuntimeError, ValueError):
+            values[attr] = read(f"{node}.{attr}")
+    return values
+
+
+def side_effects(plug: str, before: dict[str, object]) -> list[tuple[str, object]]:
+    """What else on the node changed since `before`, to put back; the plug itself is left out."""
+    node = plug.split(".", 1)[0]
+    own = {cmds.attributeName(each, long=True) for each in [plug, *child_plugs(plug)]}
+    now = settable_values(node)
+    return [
+        (f"{node}.{attr}", was)
+        for attr, was in before.items()
+        if attr not in own and now.get(attr, was) != was
+    ]
+
+
 def shown(value: object) -> object:
     if isinstance(value, float):
         return round(value, 4)
@@ -134,8 +154,11 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
                     if link not in detached:
                         cmds.disconnectAttr(*link)
                         detached.append(link)
+                at = len(restore)
                 restore.append((plug, was))
+                before = settable_values(plug.split(".", 1)[0])
                 write(plug, value)
+                restore[at:at] = side_effects(plug, before)
                 changed[plug] = [shown(was), shown(read(plug))]
             if changed:
                 report["set"] = changed
