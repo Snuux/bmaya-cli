@@ -10,6 +10,7 @@ Vec = tuple[float, float, float]
 MOST_PARTS = 8
 STEP_TOLERANCE = 0.02
 WEIGHT_EPSILON = 1e-6
+FLAT_GAP = 1e-3
 
 
 def usual_gap(gaps: dict[float, int]) -> float | None:
@@ -32,6 +33,24 @@ def shared_gap(gaps: dict[float, int]) -> float | None:
     return usual_gap(gaps)
 
 
+def flat_triangles(sizes: list[int], normals: list[tuple[float, ...]]) -> int:
+    """Triangles of the faces whose corners all share one normal, as hard edges shade them.
+    `normals` holds a unit normal per corner, face after face. Comparing the corners with
+    each other rather than with the face's own normal keeps the count the same however a
+    non-planar face is cut into triangles."""
+    flat = 0
+    at = 0
+    for size in sizes:
+        x, y, z = normals[at][:3]
+        if all(
+            abs(n[0] - x) <= FLAT_GAP and abs(n[1] - y) <= FLAT_GAP and abs(n[2] - z) <= FLAT_GAP
+            for n in normals[at + 1 : at + size]
+        ):
+            flat += max(size - 2, 0)
+        at += size
+    return flat
+
+
 class ModelFileError(Exception):
     def __init__(self, message: str, hint: str = "") -> None:
         super().__init__(message)
@@ -48,6 +67,9 @@ class Mesh(NamedTuple):
     materials: list[str]
     influences: int
     unweighted: int
+    distinct: int
+    flat: int | None
+    color_sets: list[str]
 
 
 class Joint(NamedTuple):

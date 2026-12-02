@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Any
 
 from bmaya_cli import fbxfile
 from bmaya_cli.contents import (
@@ -15,6 +16,7 @@ from bmaya_cli.contents import (
     Take,
     Texture,
     Vec,
+    flat_triangles,
     usual_gap,
 )
 from bmaya_cli.fbxfile import Document, Node, Value, child, children, props70, split_name
@@ -66,6 +68,7 @@ UNITS = {
 }
 ROTATION_ORDERS = ("xyz", "xzy", "yzx", "yxz", "zxy", "zyx")
 JOINT_TYPES = frozenset({"LimbNode", "Limb", "Root"})
+INDEX_ARRAYS = {"Normals": "NormalsIndex", "UV": "UVIndex", "Colors": "ColorIndex"}
 
 
 def vec(values: list[Value] | None, default: Vec) -> Vec:
@@ -169,27 +172,76 @@ def read_mesh(scene: Scene, key: int, model: Node) -> Mesh:
     geometries = scene.below(key, "Geometry")
     materials = [name_of(scene.objects[m]) for m in scene.below(key, "Material")]
     if not geometries:
-        return Mesh(name_of(model), 0, 0, 0, [], materials, 0, 0)
+        return Mesh(name_of(model), 0, 0, 0, [], materials, 0, 0, 0, None, [])
     geometry = scene.objects[geometries[0]]
     points = array_of(geometry, "Vertices")
     verts = points.count // 3 if points is not None else 0
-    polys = 0
-    tris = 0
-    indices = array_of(geometry, "PolygonVertexIndex")
-    if indices is not None:
-        size = 0
-        for index in indices.values():
-            size += 1
-            if index < 0:
-                polys += 1
-                tris += max(size - 2, 0)
-                size = 0
-    uv_sets = []
-    for layer in children(geometry, "LayerElementUV"):
-        name = child(layer, "Name")
-        uv_sets.append(str(name.props[0]) if name is not None and name.props else "")
+    found = array_of(geometry, "PolygonVertexIndex")
+    indices = found.values() if found is not None else []
+    corner_points = [index if index >= 0 else -index - 1 for index in indices]
+    sizes = []
+    size = 0
+    for index in indices:
+        size += 1
+        if index < 0:
+            sizes.append(size)
+            size = 0
+    tris = sum(max(size - 2, 0) for size in sizes)
+    columns: list[list[Any]] = [corner_points]
+    normal_layer = child(geometry, "LayerElementNormal")
+    flat = None
+    if normal_layer is not None:
+        normals = corner_values(normal_layer, "Normals", 3, corner_points, sizes)
+        flat = flat_triangles(sizes, normals)
+        columns.append(normals)
+    uv_layers = children(geometry, "LayerElementUV")
+    color_layers = children(geometry, "LayerElementColor")
+    columns += [corner_values(layer, "UV", 2, corner_points, sizes) for layer in uv_layers]
+    columns += [corner_values(layer, "Colors", 4, corner_points, sizes) for layer in color_layers]
+    distinct = len(set(zip(*columns, strict=False)))
     influences, unweighted = skin_of(scene, geometries[0], verts)
-    return Mesh(name_of(model), verts, polys, tris, uv_sets, materials, influences, unweighted)
+    return Mesh(
+        name_of(model),
+        verts,
+        len(sizes),
+        tris,
+        [layer_name(layer) for layer in uv_layers],
+        materials,
+        influences,
+        unweighted,
+        distinct,
+        flat,
+        [layer_name(layer) for layer in color_layers],
+    )
+
+
+def corner_values(
+    layer: Node, name: str, width: int, corner_points: list[int], sizes: list[int]
+) -> list[tuple[float, ...]]:
+    """A layer element's value at each polygon corner, whatever its mapping and reference."""
+    found = array_of(layer, name)
+    flat = found.values() if found is not None else []
+    values = [tuple(flat[at : at + width]) for at in range(0, len(flat) - width + 1, width)]
+    mapping = text_of(layer, "MappingInformationType")
+    if mapping in ("ByVertice", "ByVertex", "ByControlPoint"):
+        spots = corner_points
+    elif mapping == "ByPolygon":
+        spots = [face for face, size in enumerate(sizes) for _ in range(size)]
+    elif mapping == "AllSame":
+        spots = [0] * len(corner_points)
+    else:
+        spots = list(range(len(corner_points)))
+    lookup = array_of(layer, INDEX_ARRAYS[name])
+    if text_of(layer, "ReferenceInformationType") != "Direct" and lookup is not None:
+        table = lookup.values()
+        spots = [table[spot] if 0 <= spot < len(table) else -1 for spot in spots]
+    missing = (0.0,) * width
+    return [values[spot] if 0 <= spot < len(values) else missing for spot in spots]
+
+
+def text_of(node: Node, name: str) -> str:
+    found = child(node, name)
+    return str(found.props[0]) if found is not None and found.props else ""
 
 
 def skin_of(scene: Scene, geometry: int, verts: int) -> tuple[int, int]:

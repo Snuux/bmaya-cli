@@ -284,6 +284,10 @@ def export_gltf(
     return code, json.loads(out) if out else None, captured.err
 
 
+# tests/fixtures/arm.glb was written by maya-glb-io, which gives every triangle its own vertices.
+REPEATED = "mesh 'arm': 36 vertices, only 14 distinct; an engine keeps every copy"
+
+
 def test_a_glb_goes_to_the_gltf_export_and_is_read_back(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:
@@ -296,7 +300,7 @@ def test_a_glb_goes_to_the_gltf_export_and_is_read_back(
     (written,) = out["written"]["items"]
     assert (written["meshes"], written["joints"]) == (1, 2)
     assert written["takes"] == [{"name": "wave", "frames": [0.0, 10.0]}]
-    assert out["issues"]["total"] == 0, out["issues"]
+    assert out["issues"]["items"] == [REPEATED], out["issues"]
 
 
 def test_a_glb_that_lacks_a_clip_says_so(
@@ -309,7 +313,10 @@ def test_a_glb_that_lacks_a_clip_says_so(
     handler = exporter("arm.glb", wanted)
     code, out, _ = export_gltf(home, make_bridge, capsys, handler, str(tmp_path / "arm.gltf"))
     assert code == 0
-    assert out["issues"]["items"] == ["no take named 'run' in the file (takes: wave)"]
+    assert out["issues"]["items"] == [
+        REPEATED,
+        "no take named 'run' in the file (takes: wave)",
+    ]
 
 
 def test_gltf_arguments(capsys: Output) -> None:

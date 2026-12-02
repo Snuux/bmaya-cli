@@ -188,3 +188,41 @@ def test_layout_leaves_out_a_mesh_without_uvs(tmp_path: Path) -> None:
     path = tmp_path / "bare.glb"
     path.write_bytes(glb(doc, data))
     assert read_gltf_layouts(path) == []
+
+
+def test_normals_colours_and_repeated_vertices(tmp_path: Path) -> None:
+    corners = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 1, 0], [1, 0, 0], [1, 1, 0]]
+    blobs = [
+        packed("fff", corners),
+        packed("fff", [[0, 0, 1]] * 5 + [[0, 0.6, 0.8]]),
+        packed("ffff", [[1, 1, 1, 1]] * 6),
+        packed("ffff", [[float(i), 0, 0, 1] for i in range(6)]),
+    ]
+    views = []
+    data = b""
+    for blob in blobs:
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(blob)})
+        data += blob
+    kinds = ["VEC3", "VEC3", "VEC4", "VEC4"]
+    accessors = [
+        {"bufferView": i, "componentType": 5126, "count": 6, "type": kind}
+        for i, kind in enumerate(kinds)
+    ]
+    attributes = {"POSITION": 0, "NORMAL": 1, "COLOR_0": 2, "TANGENT": 3}
+    doc = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"name": "card", "mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": attributes}]}],
+        "accessors": accessors,
+        "bufferViews": views,
+        "buffers": [{"byteLength": len(data)}],
+    }
+    path = tmp_path / "card.glb"
+    path.write_bytes(glb(doc, data))
+    (card,) = read_gltf(path).meshes
+    assert (card.verts, card.distinct, card.tris, card.flat) == (6, 4, 2, 1)
+    assert card.color_sets == ["COLOR_0"]
+    doc, data = model()
+    path.write_bytes(glb(doc, data))
+    (bare,) = read_gltf(path).meshes
+    assert (bare.flat, bare.color_sets, bare.distinct) == (None, [], 4)

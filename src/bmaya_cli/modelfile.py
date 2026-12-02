@@ -17,6 +17,7 @@ MAX_LIMIT = 1000
 NAMES_IN_ISSUE = 5
 FRAME_TOLERANCE = 0.5
 RATE_TOLERANCE = 0.01
+REPEATED_SHARE = 0.1
 READS = "binary .fbx (version 7.1 and newer), .glb and .gltf"
 
 
@@ -142,6 +143,11 @@ def issues_of(contents: Contents) -> list[str]:
             out.append(f"mesh '{mesh.name}' is empty: it has no faces")
         if mesh.unweighted:
             out.append(f"mesh '{mesh.name}': {mesh.unweighted} vertices have no skin weight")
+        if contents.format != "fbx" and mesh.distinct < mesh.verts * (1 - REPEATED_SHARE):
+            out.append(
+                f"mesh '{mesh.name}': {mesh.verts} vertices, only {mesh.distinct} distinct; "
+                "an engine keeps every copy"
+            )
     clashes = [
         name for name, count in Counter(j.name for j in contents.joints).items() if count > 1
     ]
@@ -170,11 +176,18 @@ def report(contents: Contents, limit: int = DEFAULT_LIMIT, axes: bool = False) -
         entry: dict[str, Any] = {
             "name": mesh.name,
             "verts": mesh.verts,
+            "distinct": mesh.distinct,
             "polys": mesh.polys,
             "tris": mesh.tris,
-            "uv_sets": mesh.uv_sets,
-            "materials": mesh.materials,
         }
+        if mesh.flat is None:
+            entry["normals"] = False
+        else:
+            entry["flat"] = mesh.flat
+        entry["uv_sets"] = mesh.uv_sets
+        if mesh.color_sets:
+            entry["color_sets"] = mesh.color_sets
+        entry["materials"] = mesh.materials
         if mesh.influences:
             entry["skin"] = {"influences": mesh.influences, "unweighted": mesh.unweighted}
         if mesh.polys == 0:

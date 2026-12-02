@@ -1209,8 +1209,12 @@ def build_parser() -> argparse.ArgumentParser:
         "and fps the file declares, every mesh with its vertex, face and triangle counts, UV\n"
         "sets, materials and skin, the skeleton with world positions at bind time (`from`\n"
         "says where they came from), the takes with their frame ranges and curve counts, and\n"
-        "the textures with whether each file is found. `issues` lists empty meshes,\n"
-        "unweighted vertices, joint names used twice and missing textures.\n"
+        "the textures with whether each file is found. Per mesh, `distinct` counts the\n"
+        "vertices an engine makes (corners differing in position, normal, UVs or colours),\n"
+        "`flat` the triangles whose corners share one normal (hard edges shade them so),\n"
+        "`normals: false` a mesh without normals, `color_sets` its vertex colours.\n"
+        "`issues` lists empty meshes, unweighted vertices, glTF vertices repeated instead of\n"
+        "shared, joint names used twice and missing textures.\n"
         "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit.",
         examples(
             "bmaya inspect hero.fbx",

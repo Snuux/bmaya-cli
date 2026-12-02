@@ -23,7 +23,7 @@ def contents(**changes: object) -> Contents:
         up="y",
         fps=30.0,
         fps_from="file",
-        meshes=[Mesh("body", 8, 6, 12, ["map1"], ["skin"], 2, 0)],
+        meshes=[Mesh("body", 8, 6, 12, ["map1"], ["skin"], 2, 0, 24, 12, [])],
         joints=[Joint("root", "", (0.0, 0.0, 0.0), AXES), Joint("spine", "root", (0, 1, 0), AXES)],
         joints_from="bind_pose",
         takes=[Take("walk", (0.0, 1.0), 6, 2, (0.0, 1.0), 1 / 30)],
@@ -101,7 +101,10 @@ def test_a_gltf_with_few_keys_is_read_at_the_scene_rate() -> None:
 def test_issues() -> None:
     found = issues_of(
         contents(
-            meshes=[Mesh("ghost", 0, 0, 0, [], [], 0, 0), Mesh("arm", 4, 1, 2, [], [], 3, 2)],
+            meshes=[
+                Mesh("ghost", 0, 0, 0, [], [], 0, 0, 0, None, []),
+                Mesh("arm", 4, 1, 2, [], [], 3, 2, 4, 0, []),
+            ],
             joints=[Joint("hand", "", (0, 0, 0), AXES), Joint("hand", "", (1, 0, 0), AXES)],
             textures=[Texture("m", "DiffuseColor", "C:/gone.png", "")],
         )
@@ -112,6 +115,19 @@ def test_issues() -> None:
         "1 joint names are used twice, engines keep one: hand",
         "1 textures not found: C:/gone.png",
     ]
+
+
+def test_shading_colours_and_repeated_vertices() -> None:
+    sphere = Mesh("sphere", 1056, 352, 352, [], [], 0, 0, 219, 0, ["COLOR_0"])
+    bare = Mesh("bare", 3, 1, 1, [], [], 0, 0, 3, None, [])
+    out = report(contents(format="glb", meshes=[sphere, bare]))
+    first, second = out["meshes"]["items"]
+    assert (first["distinct"], first["flat"], first["color_sets"]) == (219, 0, ["COLOR_0"])
+    assert second["normals"] is False and "flat" not in second and "color_sets" not in second
+    assert out["issues"] == [
+        "mesh 'sphere': 1056 vertices, only 219 distinct; an engine keeps every copy"
+    ]
+    assert issues_of(contents(meshes=[sphere])) == []
 
 
 def test_inspect_runs_without_maya(

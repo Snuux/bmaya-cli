@@ -279,3 +279,45 @@ def test_layout_picks_the_named_uv_set_and_empties_faces_without_uvs(tmp_path: P
         (0.25, 0.25),
     )
     assert read_fbx_layouts(path, "nothing")[0].uv_set == "map1"
+
+
+def test_normals_colours_and_the_vertices_an_engine_makes(tmp_path: Path) -> None:
+    up = [0.0, 0.0, 1.0]
+    tilted = [0.0, 0.6, 0.8]
+    mesh = geometry(12, [[0, 1, 2, 3], [0, 3, 1]])
+    mesh.children.extend(
+        [
+            N(
+                "LayerElementNormal",
+                [0],
+                [
+                    N("MappingInformationType", ["ByPolygonVertex"]),
+                    N("ReferenceInformationType", ["Direct"]),
+                    N("Normals", [Arr("d", up * 4 + tilted + up + up)]),
+                ],
+            ),
+            N(
+                "LayerElementColor",
+                [0],
+                [
+                    N("Name", ["ao"]),
+                    N("MappingInformationType", ["ByVertice"]),
+                    N("ReferenceInformationType", ["IndexToDirect"]),
+                    N("Colors", [Arr("d", [1.0, 1.0, 1.0, 1.0])]),
+                    N("ColorIndex", [Arr("i", [0, 0, 0, 0])]),
+                ],
+            ),
+        ]
+    )
+    objects = [N("Model", [11, name("card", "Model"), "Mesh"]), mesh]
+    path = tmp_path / "shaded.fbx"
+    path.write_bytes(write(build(objects, [("OO", 11, 0), ("OO", 12, 11)])))
+    (card,) = read_fbx(path).meshes
+    assert (card.verts, card.tris, card.flat, card.color_sets) == (4, 3, 2, ["ao"])
+    assert card.distinct == 5
+
+    bare = tmp_path / "bare.fbx"
+    objects = [N("Model", [11, name("card", "Model"), "Mesh"]), geometry(12, [[0, 1, 2]])]
+    bare.write_bytes(write(build(objects, [("OO", 11, 0), ("OO", 12, 11)])))
+    (plain,) = read_fbx(bare).meshes
+    assert (plain.flat, plain.color_sets, plain.distinct) == (None, [], 3)

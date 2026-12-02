@@ -17,6 +17,7 @@ from bmaya_cli.contents import (
     ModelFileError,
     Take,
     Texture,
+    flat_triangles,
     shared_gap,
 )
 from bmaya_cli.matrix import (
@@ -79,7 +80,8 @@ class Buffers:
         path = self.folder / uri
         return path.read_bytes() if path.is_file() else None
 
-    def read(self, accessor_index: int) -> list[list[float]] | None:
+    def items(self, accessor_index: int) -> tuple[bytes, struct.Struct, int, int] | None:
+        """The buffer, the item layout, the stride and the first byte of an accessor."""
         accessors = self.doc.get("accessors", [])
         if not 0 <= accessor_index < len(accessors):
             return None
@@ -90,17 +92,34 @@ class Buffers:
         data = self.buffer(view["buffer"])
         if data is None:
             return None
-        code, scale = COMPONENT_TYPES[accessor["componentType"]]
-        width = COMPONENTS[accessor["type"]]
-        item = struct.Struct("<" + code * width)
+        code, _ = COMPONENT_TYPES[accessor["componentType"]]
+        item = struct.Struct("<" + code * COMPONENTS[accessor["type"]])
         stride = view.get("byteStride") or item.size
-        start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return data, item, stride, view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+
+    def read(self, accessor_index: int) -> list[list[float]] | None:
+        found = self.items(accessor_index)
+        if found is None:
+            return None
+        data, item, stride, start = found
+        accessor = self.doc["accessors"][accessor_index]
+        scale = COMPONENT_TYPES[accessor["componentType"]][1]
         normalized = accessor.get("normalized", False) and scale
         out = []
         for i in range(accessor["count"]):
             values = item.unpack_from(data, start + i * stride)
             out.append([v / scale for v in values] if normalized else list(values))
         return out
+
+    def raw(self, accessor_index: int) -> list[bytes] | None:
+        """Each item's bytes: two vertices are the same when all their attributes' bytes are."""
+        found = self.items(accessor_index)
+        if found is None:
+            return None
+        data, item, stride, start = found
+        count = self.doc["accessors"][accessor_index]["count"]
+        size = item.size
+        return [data[at : at + size] for at in range(start, start + count * stride, stride)]
 
 
 def split_glb(data: bytes) -> tuple[dict[str, Any], bytes | None]:
@@ -168,7 +187,10 @@ def read_meshes(doc: dict[str, Any], buffers: Buffers) -> list[Mesh]:
         mesh = doc["meshes"][node["mesh"]]
         verts = 0
         tris = 0
+        distinct = 0
+        flat: int | None = 0
         uv_sets: list[str] = []
+        color_sets: list[str] = []
         names: list[str] = []
         unweighted = 0
         for primitive in mesh.get("primitives", []):
@@ -177,14 +199,19 @@ def read_meshes(doc: dict[str, Any], buffers: Buffers) -> list[Mesh]:
                 doc["accessors"][attributes["POSITION"]]["count"] if "POSITION" in attributes else 0
             )
             verts += count
+            distinct += distinct_vertices(buffers, attributes, count)
             if primitive.get("mode", TRIANGLES) == TRIANGLES:
                 if "indices" in primitive:
                     tris += doc["accessors"][primitive["indices"]]["count"] // 3
                 else:
                     tris += count // 3
+                shaded = flat_of(buffers, primitive, count)
+                flat = None if flat is None or shaded is None else flat + shaded
             for key in sorted(attributes):
                 if key.startswith("TEXCOORD_") and key not in uv_sets:
                     uv_sets.append(key)
+                if key.startswith("COLOR_") and key not in color_sets:
+                    color_sets.append(key)
             material = primitive.get("material")
             if material is not None and 0 <= material < len(materials):
                 name = materials[material].get("name", f"material{material}")
@@ -196,8 +223,44 @@ def read_meshes(doc: dict[str, Any], buffers: Buffers) -> list[Mesh]:
                     unweighted += sum(1 for row in weights if sum(row) < WEIGHT_EPSILON)
         influences = len(skins[node["skin"]].get("joints", [])) if "skin" in node else 0
         name = node.get("name") or mesh.get("name") or f"node{index}"
-        out.append(Mesh(name, verts, tris, tris, uv_sets, names, influences, unweighted))
+        out.append(
+            Mesh(
+                name,
+                verts,
+                tris,
+                tris,
+                uv_sets,
+                names,
+                influences,
+                unweighted,
+                distinct,
+                flat,
+                color_sets,
+            )
+        )
     return out
+
+
+def distinct_vertices(buffers: Buffers, attributes: dict[str, int], count: int) -> int:
+    """Vertices left once equal ones are merged. Tangents are left out: an engine that gets
+    none computes its own, and one per triangle would keep every copy apart."""
+    columns = [buffers.raw(index) for key, index in sorted(attributes.items()) if key != "TANGENT"]
+    if not columns or any(column is None for column in columns):
+        return count
+    return len(set(zip(*columns, strict=False)))
+
+
+def flat_of(buffers: Buffers, primitive: dict[str, Any], count: int) -> int | None:
+    attributes = primitive["attributes"]
+    normals = buffers.read(attributes["NORMAL"]) if "NORMAL" in attributes else None
+    if normals is None:
+        return None
+    if "indices" in primitive:
+        order = [int(row[0]) for row in buffers.read(primitive["indices"]) or []]
+    else:
+        order = list(range(count))
+    corners = [normals[index] for index in order[: len(order) - len(order) % 3]]
+    return flat_triangles([3] * (len(corners) // 3), corners)
 
 
 def read_skeleton(doc: dict[str, Any], buffers: Buffers) -> tuple[list[Joint], str]:
