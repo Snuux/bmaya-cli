@@ -279,7 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya batch --wait 580 -f steps.txt   # a long build, with a 10-minute tool call",
             "bmaya batch <<'EOF'                   # bash, zsh",
             "exec -f build.py",
-            "export out/mall.glb",
+            "export out/level.glb",
             "shot --camera cam_r01 --with roof.visibility=off -o r01.png",
             "EOF",
         ),
@@ -321,7 +321,7 @@ def build_parser() -> argparse.ArgumentParser:
         "`bmaya inspect PICTURE.png` prints them and --camera PICTURE.png shoots from there.\n\n"
         "--only A,B hides every mesh, curve and surface not under these nodes for this shot;\n"
         "lights stay as they are. --with takes * and ? in node names, so\n"
-        "--with mall_roof_*.visibility=off hides a set by name.",
+        "--with roof_*.visibility=off hides a set by name.",
         examples(
             "bmaya shot -o shot.png",
             "bmaya shot --camera front --size 1200 -o front.png",
@@ -329,7 +329,7 @@ def build_parser() -> argparse.ArgumentParser:
             'bmaya shot --camera "at=0,100,0 to=0,0,0 width=40" -o plan.png',
             "bmaya shot --camera hall.png -o hall_after.png   # the camera of an older shot",
             "bmaya shot --only hero,crate --fit hero -o hero.png",
-            'bmaya shot --with "mall_roof_*.visibility=off" -o inside.png',
+            'bmaya shot --with "roof_*.visibility=off" -o inside.png',
             "bmaya shot --camera front --aspect 1:1 --light unlit -o front.png",
             "bmaya shot --camera cam_aerial --light day -o location.png",
             "bmaya shot --frames 1,6,12,18,24 -o walk.png",
@@ -427,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hand --views front,persp --style silhouette -o shape.png",
             "bmaya views engine --style xray --section x -o inside.png",
             "bmaya views engine --section y=12.5 -o cut.png",
-            "bmaya views mall --style materials -o materials.png",
+            "bmaya views level --style materials -o materials.png",
             "bmaya views hero --style shaded --light soft -o look.png",
             "bmaya views hand_r --style weights --joint index_01_r -o weights.png",
             "bmaya views hand_r --style influence --views front,persp -o joints.png",

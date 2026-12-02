@@ -33,7 +33,7 @@ Several steps in one call: write one bmaya command per line into a file and run 
 
 ```text
 exec -f build.py
-export out/mall.glb
+export out/level.glb
 shot --camera cam_r01 --with roof.visibility=off -o r01.png
 ```
 
