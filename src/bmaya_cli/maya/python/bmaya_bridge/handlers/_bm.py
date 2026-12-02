@@ -18,6 +18,9 @@ Positions are in the scene unit and come as numpy arrays, one row per vertex, wo
     bm.zone(mesh, "thigh_l")      vertex ids of a zone: joint=0.2, vtx:0:20, near:node:5, a+b
     bm.skin(mesh)                 weights and linear skinning: .names, .weights, .bind,
                                   .pose(bind_xyz) and .unpose(shown_xyz)
+    bm.material(name, "#c82828")  a lambert and nameSG from a colour as it looks on screen;
+                                  texture="C:/t/a.png" instead of a colour; the same name
+                                  and look again returns it, a different look raises
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from numpy.typing import ArrayLike
 
 from bmaya_bridge import undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _skin, _zone
+from bmaya_bridge.handlers import _material, _skin, _zone
 from bmaya_bridge.handlers._common import dag_path, unit_per_cm
 
 AXES = {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}
@@ -287,3 +290,9 @@ def zone(mesh: str, spec: str) -> np.ndarray:
 
 def skin(mesh: str) -> Skin:
     return Skin(mesh)
+
+
+def material(name: str, color: str | ArrayLike | None = None, texture: str = "") -> str:
+    """A lambert and its shading group `name`SG from a colour as it looks on screen, stored in
+    the scene's rendering space; the same name and look again returns the existing one."""
+    return _material.make(name, color, texture)

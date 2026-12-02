@@ -18,6 +18,7 @@
 | `bm.closest(mesh, xyz)` | nearest surface points and their face ids |
 | `bm.zone(mesh, "thigh_l")` | vertex ids of a zone (`bmaya guide look`) |
 | `bm.skin(mesh)` | `.names`, `.weights` (N, J), `.bind`, `.pose(bind_xyz)` (linear skinning with the joints as they stand), `.unpose(shown_xyz)` (an edit made in a pose, carried back before the skin) |
+| `bm.material(name, "#c82828")` | a lambert `name` and its shading group `nameSG`; `texture="C:/t/crate.png"` instead of a colour |
 
 ```bash
 bmaya exec <<'PY'
@@ -29,6 +30,17 @@ PY
 ```
 
 Use them instead of writing your own skinning math, `MItMeshEdge` loops or matrix-to-rotate conversions. `bm.skin` refuses dual quaternion skinning, and its `bind` leaves out blend shape offsets in front of the skin.
+
+## Colours
+
+A material colour is stored in the scene's rendering space (ACEScg by default), not as it looks: a lambert colour of 0.5 shows as 187, not 128, in `shot --light unlit`. `bm.material` takes the colour as it looks on screen, `"#c82828"` or `(r, g, b)` from 0 to 1, and stores what shows that colour. Running the same build again returns the material when the name already has that colour or texture; a different one raises.
+
+```bash
+bmaya exec <<'PY'
+red = bm.material("crate_red", "#c82828")
+cmds.sets("crate", edit=True, forceElement=red + "SG")
+PY
+```
 
 ## Earlier calls
 

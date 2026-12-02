@@ -74,7 +74,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 `bmaya guide TOPIC`, or `bmaya guide all` for everything:
 
 - `look`: hold values for one command, several poses on one sheet, zones, shot options
-- `code`: the `bm` helpers in `exec` (points, skin math, joints), the code of earlier calls
+- `code`: the `bm` helpers in `exec` (points, skin math, joints, materials by colour), the code of earlier calls
 - `model`: modeling loop, reading a `views` sheet, audit, diff, topo, remesh, reduce, cleanup, recipes
 - `uv`: UV checks, texture fit, baking, UV recipes
 - `skin`: binding, weights, copy and mirror, transfer of blend shapes

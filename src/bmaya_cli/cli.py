@@ -222,7 +222,8 @@ def build_parser() -> argparse.ArgumentParser:
         "`bm` holds helpers that return numpy arrays in the scene unit: bm.points(mesh),\n"
         "bm.points(mesh, bind=True), bm.set_points (one undo step), bm.matrix, bm.turn,\n"
         "bm.aim, bm.twist, bm.edges, bm.neighbors, bm.triangles, bm.mirror, bm.closest and\n"
-        "bm.skin(mesh) with .weights, .pose() and .unpose(). print(bm.__doc__) lists them.",
+        "bm.skin(mesh) with .weights, .pose() and .unpose(), and bm.material(name, '#c82828'),\n"
+        "a lambert from a colour as it looks on screen. print(bm.__doc__) lists them.",
         examples(
             'bmaya exec "result = cmds.ls(selection=True)"',
             "bmaya exec -f build_barrel.py",

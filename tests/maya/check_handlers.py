@@ -399,6 +399,49 @@ def check_screenshot_looks() -> str:
     return "render aspect, --aspect, unlit colors of an 8192 texture, soft and scene light ok"
 
 
+def check_bm_material() -> str:
+    cmds.file(new=True, force=True)
+    card = cmds.polyPlane(name="mat_card", width=10, height=10, axis=(0, 0, 1))[0]
+    camera = cmds.rename(cmds.camera(orthographic=True, orthographicWidth=4)[0], "mat_cam")
+    cmds.move(0, 0, 20, camera)
+    prefs = cmds.colorManagementPrefs
+    space = prefs(query=True, renderingSpaceName=True)
+    assert space == "ACEScg", space
+    seen = []
+    try:
+        for rendering in ("ACEScg", "scene-linear Rec.709-sRGB"):
+            prefs(edit=True, renderingSpaceName=rendering)
+            for color, pixel in (("#808080", (128, 128, 128)), ("#c82828", (200, 40, 40))):
+                name = f"mat_{len(seen)}"
+                made = bm_run(f"result = bm.material('{name}', '{color}')")
+                assert made == name and cmds.objExists(name + "SG"), made
+                cmds.sets(card, edit=True, forceElement=name + "SG")
+                shot = call("get_viewport_screenshot", camera=camera, light="unlit", max_size=200)
+                seen.append(center_color(shot["path"]))
+                assert close_to(seen[-1], pixel, 3), f"{color} in {rendering} shot as {seen[-1]}"
+    finally:
+        prefs(edit=True, renderingSpaceName=space)
+
+    assert bm_run("result = bm.material('mat_1', (0.787, 0.157, 0.157))") == "mat_1"
+    expect_error(
+        "execute_maya_code",
+        "colour #c82828, not colour #c82830",
+        code=("bm.material('mat_1', '#c82830')"),
+    )
+    expect_error("execute_maya_code", "not a lambert", code="bm.material('mat_card', '#ffffff')")
+    expect_error("execute_maya_code", "one of the two", code="bm.material('mat_9')")
+    expect_error("execute_maya_code", "Bad colour", code="bm.material('mat_9', (200, 40, 40))")
+    texture = make_texture(64, "material.png")
+    code = f"result = bm.material('mat_tex', texture='{texture}')"
+    assert bm_run(code) == bm_run(code) == "mat_tex"
+    expect_error("execute_maya_code", "texture", code="bm.material('mat_tex', '#c83c28')")
+    cmds.sets(card, edit=True, forceElement="mat_texSG")
+    shot = call("get_viewport_screenshot", camera=camera, light="unlit", max_size=200)
+    assert close_to(center_color(shot["path"]), TEXTURE_RED, 6), center_color(shot["path"])
+    cmds.file(new=True, force=True)
+    return f"unlit pixels {seen} in ACEScg and linear Rec.709, same look reused, texture ok"
+
+
 def check_audit_mesh() -> str:
     cmds.select("crate", replace=True)
     by_selection = assert_read_only("audit_mesh")
@@ -3544,6 +3587,7 @@ EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bridge dispatch", check_bridge_dispatch),
     ("shared maya", check_shared_maya),
     ("screenshot looks", check_screenshot_looks),
+    ("bm material", check_bm_material),
     ("fbx frame rate", check_fbx_frame_rate),
 ]
 
