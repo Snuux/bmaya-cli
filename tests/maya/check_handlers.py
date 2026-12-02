@@ -1000,6 +1000,101 @@ def check_cleanup_mesh() -> str:
     return "split vertices merged, normals turned outward, opposite flag cleared, one undo step ok"
 
 
+def corner_mesh(name: str, hard: bool) -> str:
+    """A floor and a wall of one mesh, 200 wide, meeting along x = -100."""
+    floor = cmds.polyPlane(width=200, height=200, subdivisionsX=4, subdivisionsY=4)[0]
+    wall = cmds.polyPlane(width=200, height=200, subdivisionsX=4, subdivisionsY=4)[0]
+    cmds.rotate(0, 0, -90, wall)
+    cmds.move(-100, 100, 0, wall)
+    mesh = cmds.polyUnite(floor, wall, name=name, constructionHistory=False)[0]
+    cmds.polyMergeVertex(mesh, distance=0.01, constructionHistory=False)
+    cmds.polySoftEdge(mesh, angle=0 if hard else 180, constructionHistory=False)
+    return mesh
+
+
+def corner_colors(mesh: str, color_set: str = "ao") -> dict[tuple[int, int], float]:
+    fn = om.MFnMesh(om.MSelectionList().add(mesh).getDagPath(0))
+    colors = fn.getFaceVertexColors(color_set)
+    counts, verts = fn.getVertices()
+    found = {}
+    corner = 0
+    for face, count in enumerate(counts):
+        for vertex in verts[corner : corner + count]:
+            found[(face, vertex)] = colors[corner].r
+            corner += 1
+    return found
+
+
+def check_bake_occlusion() -> str:
+    hard = corner_mesh("ao_hard", hard=True)
+    soft = corner_mesh("ao_soft", hard=False)
+    made = [hard, soft]
+    try:
+        cmds.flushUndo()
+        baked = call("bake_occlusion", names=hard, by=hard)
+        assert baked["reach"] == 100 and baked["rays"] == 16 and baked["total"] == 1, baked
+        assert baked["issues"] == [] and 0 < baked["min"] < baked["max"] <= 1, baked
+        assert cmds.polyColorSet(hard, query=True, currentColorSet=True) == ["ao"]
+        fn = om.MFnMesh(om.MSelectionList().add(hard).getDagPath(0))
+        points = fn.getPoints(om.MSpace.kWorld)
+        floor_on_wall = [
+            value
+            for (face, vertex), value in corner_colors(hard).items()
+            if fn.getPolygonNormal(face).y > 0.9
+            and abs(points[vertex].x + 100) < 0.01
+            and abs(points[vertex].z) < 99
+        ]
+        assert floor_on_wall and all(0.35 < v < 0.65 for v in floor_on_wall), floor_on_wall
+        cmds.undo()
+        assert not cmds.polyColorSet(hard, query=True, allColorSets=True), "undo kept the set"
+
+        smooth = call("bake_occlusion", names=soft, by=soft, reach=500)
+        assert smooth["meshes"][0]["samples"] == cmds.polyEvaluate(soft, vertex=True), smooth
+        wide = call("bake_occlusion", names=soft, by=soft, reach=20, rays=4)
+        assert "gradients" in wide["issues"][0] and wide["reach"] == 20, wide
+
+        box = cmds.polyCube(name="ao_painted", constructionHistory=False)[0]
+        made.append(box)
+        cmds.polyColorSet(box, create=True, colorSet="ao", representation="RGB")
+        cmds.polyColorPerVertex(box, rgb=(0.25, 0.25, 0.25), colorDisplayOption=True)
+        cmds.polyColorSet(box, create=True, colorSet="paint", representation="RGB")
+        cmds.polyColorSet(box, currentColorSet=True, colorSet="paint")
+        cmds.flushUndo()
+        call("bake_occlusion", names=box, by=f"{box},{hard}", limit=1)
+        assert set(corner_colors(box).values()) != {0.25}, "the bake did not write"
+        cmds.undo()
+        assert set(corner_colors(box).values()) == {0.25}, corner_colors(box)
+        assert cmds.polyColorSet(box, query=True, currentColorSet=True) == ["paint"]
+
+        crate = cmds.polyCube(name="ao_history", height=4, subdivisionsY=4)[0]
+        cmds.polyBevel(crate + ".e[0]")
+        cmds.select(clear=True)
+        low = cmds.joint(name="ao_low", position=(0, -2, 0))
+        cmds.joint(name="ao_high", position=(0, 2, 0))
+        skinned = cmds.polyCube(name="ao_skinned", height=4, subdivisionsY=4)[0]
+        cmds.skinCluster(low, skinned)
+        made += [crate, low, skinned]
+        call("bake_occlusion", names=f"{crate},{skinned}", by=hard)
+        baked_colors = {name: corner_colors(name) for name in (crate, skinned)}
+        assert len(set(baked_colors[crate].values())) > 1, baked_colors
+        cmds.currentTime(7)
+        cmds.setAttr(low + ".rotateZ", 20)
+        path = WORK_DIR / "ao_kept.ma"
+        cmds.select(crate, low, skinned, replace=True)
+        cmds.file(str(path), exportSelected=True, type="mayaAscii", force=True)
+        cmds.file(str(path), i=True, namespace="ao_kept")
+        for name in (crate, skinned):
+            for mesh in (name, "ao_kept:" + name):
+                assert corner_colors(mesh) == baked_colors[name], f"{mesh} lost its colors"
+        expect_error("bake_occlusion", "--reach", names=hard, reach=-1)
+    finally:
+        cmds.currentTime(1)
+        cmds.delete([node for node in made if cmds.objExists(node)])
+        if cmds.namespace(exists="ao_kept"):
+            cmds.namespace(removeNamespace="ao_kept", deleteNamespaceContent=True)
+    return "half dark where floor meets a hard wall, one sample per smooth vertex, undo ok"
+
+
 def check_get_animation_info() -> str:
     overview = assert_read_only("get_animation_info")
     assert overview["curves"] == 2 and overview["key_range"] == [1, 24], overview
@@ -3641,6 +3736,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("reduce_mesh", check_reduce_mesh),
     ("remesh_mesh", check_remesh_mesh),
     ("cleanup_mesh", check_cleanup_mesh),
+    ("bake_occlusion", check_bake_occlusion),
     ("get_animation_info", check_get_animation_info),
     ("get_clips", check_get_clips),
     ("edit_clip", check_edit_clip),

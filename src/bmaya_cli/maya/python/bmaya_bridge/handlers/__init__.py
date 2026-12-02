@@ -99,6 +99,7 @@ COMMANDS: dict[str, Handler] = {
     "remesh_mesh": modeling.remesh_mesh,
     "reduce_mesh": modeling.reduce_mesh,
     "cleanup_mesh": modeling.cleanup_mesh,
+    "bake_occlusion": modeling.bake_occlusion,
     "edit_skin": skin.edit_skin,
     "rebind_skin": skin.rebind_skin,
     "set_pose": bones.set_pose,

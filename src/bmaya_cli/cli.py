@@ -39,7 +39,7 @@ for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 GROUPS = (
     ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
     ("change it", "code", ("exec", "undo", "file")),
-    ("modeling", "model", ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "uv")),
+    ("modeling", "model", ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "uv", "ao")),
     ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
     ("export", "export", ("export",)),
@@ -716,6 +716,44 @@ def build_parser() -> argparse.ArgumentParser:
         help="merge vertices closer than this (default: 0.001%% of the mesh's size)",
     )
     cleanup.add_argument("--ngons", action="store_true", help="triangulate faces with 5+ sides")
+
+    ao = add(
+        "ao",
+        "cmd_ao",
+        "bake ambient occlusion into a color set of meshes",
+        "Casts rays from every vertex of the meshes over the half of space its normal faces\n"
+        "and writes how many get away, from 0 (closed in) to 1 (open), into the color set\n"
+        "`ao` (or --set), which becomes the current set. A vertex on a hard edge gets a\n"
+        "value for each side, so a floor corner against a wall comes out half dark. With no\n"
+        "names it bakes the selection, or every mesh when nothing is selected.\n\n"
+        "Rays stop at --reach, 1 meter by default whatever meshes are named, so a scene\n"
+        "baked in parts matches at the seams. Every visible mesh blocks them unless --by\n"
+        "names the occluders. The value lives on vertices only: when a mesh's edges are\n"
+        "longer than half the reach, `issues` says the occlusion shows as gradients across\n"
+        "its faces. The reply has the values' `min`, `mean` and `max` and `seconds`. It is\n"
+        "one undo step; 50000 vertices take about 15 seconds.",
+        examples(
+            "bmaya ao wall_01 column_02",
+            "bmaya ao crate --by crate,floor --reach 0.5",
+            "bmaya ao --rays 64 --set occlusion   # every mesh, smoother",
+        ),
+    )
+    ao.add_argument("names", nargs="*", help="mesh or group names")
+    ao.add_argument(
+        "--by", default="", metavar="A,B", help="meshes that block rays (default every visible one)"
+    )
+    ao.add_argument(
+        "--reach",
+        type=float,
+        default=0,
+        metavar="LENGTH",
+        help="how far rays look, in scene units (default 1 meter)",
+    )
+    ao.add_argument("--rays", type=int, default=0, metavar="N", help="rays per vertex (default 16)")
+    ao.add_argument(
+        "--set", dest="color_set", default="", metavar="NAME", help="color set (default ao)"
+    )
+    ao.add_argument("--limit", type=int, default=0, metavar="N", help="meshes listed (default 50)")
 
     anim = add(
         "anim",

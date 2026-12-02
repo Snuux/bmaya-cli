@@ -337,6 +337,7 @@ def test_mesh_edits_map_their_arguments(
         **echo("remesh_mesh"),
         **echo("reduce_mesh"),
         **echo("cleanup_mesh"),
+        **echo("bake_occlusion"),
     }
     one_maya(home, make_bridge, handlers)
     assert run(capsys, "diff", "crate", "--mark")[1] == {
@@ -369,6 +370,16 @@ def test_mesh_edits_map_their_arguments(
     }
     assert run(capsys, "cleanup", "scan", "--merge", "0.01", "--ngons")[1] == {
         "got": {"name": "scan", "merge": 0.01, "ngons": True}
+    }
+    assert run(capsys, "ao", "wall", "column", "--by", "wall,floor", "--reach", "0.5")[1] == {
+        "got": {
+            "names": "wall,column",
+            "by": "wall,floor",
+            "reach": 0.5,
+            "rays": 0,
+            "set": "",
+            "limit": 0,
+        }
     }
 
 
@@ -841,7 +852,7 @@ def test_guide_and_help_cover_every_command(capsys: Output) -> None:
         assert f"bmaya {name}" in guide
     for name in ("undo", "motion", "rig", "playblast", "skin", "bones", "pose", "mirror", "clip"):
         assert f"bmaya {name}" in guide
-    for name in ("views", "diff", "remesh", "reduce", "cleanup", "topo", "uv"):
+    for name in ("views", "diff", "remesh", "reduce", "cleanup", "topo", "uv", "ao"):
         assert f"bmaya {name}" in guide
     for usage in ("bmaya file status", "--compare mark", "bmaya diff crate -o"):
         assert usage in guide

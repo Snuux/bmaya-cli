@@ -430,6 +430,18 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     return forward(args, "cleanup_mesh", params)
 
 
+def cmd_ao(args: argparse.Namespace) -> int:
+    params = {
+        "names": ",".join(args.names),
+        "by": args.by,
+        "reach": args.reach,
+        "rays": args.rays,
+        "set": args.color_set,
+        "limit": args.limit,
+    }
+    return forward(args, "bake_occlusion", params)
+
+
 def cmd_anim(args: argparse.Namespace) -> int:
     if not args.plot:
         if args.frames or args.clip or args.attrs or args.output:

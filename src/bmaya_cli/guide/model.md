@@ -35,6 +35,7 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - `bmaya remesh NAME --to tris --edge 0.5` rebuilds the mesh as even triangles; `--to quads --faces 800` runs Retopologize. UVs and skin weights are lost: remesh before unwrapping and skinning, or remesh a copy and `bmaya skin COPY --copy-from OLD`.
 - `bmaya reduce NAME --tris 5000` (or `--percent 50`) lowers the triangle count and keeps the shape; `--keep-uvs`, `--keep-borders`, `--keep-hard-edges`, `--keep-quads` pin what matters.
 - `bmaya cleanup NAME` merges vertices on one spot, removes zero-area faces, zero-length edges and lamina faces, makes the faces wind one way, turns normals outward, and clears the opposite flag a negative-scale freeze leaves (Maya draws such a mesh right, a game gets it inside out).
+- `bmaya ao NAME ...` bakes ambient occlusion into the color set `ao`: rays from every vertex, 1 meter reach (`--reach`), every visible mesh blocks them (`--by A,B` for fewer). Use it instead of writing a ray tracer. `issues` warns when faces are too large for vertex colors to show the occlusion; it does not subdivide.
 
 `remesh`, `reduce` and `cleanup` work on one mesh, are one undo step each, answer with `before`, `after` and the audit `issues` left, and mark the mesh first. On exit code 3 do not resend: `bmaya wait` prints the result, `bmaya diff NAME` shows what changed.
 

@@ -1,22 +1,27 @@
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from typing import Any
 
 import maya.api.OpenMaya as om
 from maya import cmds, mel
 
-from bmaya_bridge import meshcheck
+from bmaya_bridge import meshcheck, occlusion, undoable
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
     bool_param,
+    cm_per_unit,
+    display_name,
     float_param,
     int_param,
     rnd,
     select_only,
+    split_by,
     text_param,
 )
+from bmaya_bridge.handlers._skin import run_undoable
 from bmaya_bridge.handlers.mesh import (
     audit_one,
     dag_path,
@@ -27,6 +32,7 @@ from bmaya_bridge.handlers.mesh import (
     single_mesh,
     size_of,
     take_mark,
+    target_meshes,
     transform_of,
 )
 
@@ -42,6 +48,13 @@ REDUCE_BY_PERCENT = 0
 REDUCE_BY_TRIANGLES = 2
 CONFORM = 2
 REVERSE = 0
+AO_SET = "ao"
+AO_RAYS = 16
+AO_REACH_CM = 100.0
+AO_GRID = 128
+AO_LISTED = 50
+# Rays start this share of the reach off the surface.
+AO_OFFSET = 1e-3
 
 
 def edited(name: str, command: str, edit: Callable[[str], dict[str, Any]]) -> dict[str, Any]:
@@ -232,3 +245,174 @@ def cleanup_mesh(params: dict[str, Any]) -> dict[str, Any]:
         return result
 
     return edited(name, "cleanup", cleanup)
+
+
+def visible_meshes() -> list[str]:
+    meshes = cmds.ls(type="mesh", long=True, noIntermediate=True) or []
+    return [mesh for mesh in meshes if dag_path(mesh).isVisible()]
+
+
+def merged(shapes: list[str]) -> om.MObject:
+    """All the meshes as one mesh of world space triangles, outside the scene: one grid to
+    cast into is far quicker than a ray per mesh."""
+    points: list[om.MPoint] = []
+    corners: list[int] = []
+    for shape in shapes:
+        mesh = om.MFnMesh(dag_path(shape))
+        offset = len(points)
+        corners.extend(offset + vertex for vertex in mesh.getTriangles()[1])
+        # Copies: the items of a returned MPointArray die with it.
+        points.extend(om.MPoint(point) for point in mesh.getPoints(om.MSpace.kWorld))
+    data = om.MFnMeshData().create()
+    om.MFnMesh().create(om.MPointArray(points), [3] * (len(corners) // 3), corners, parent=data)
+    return data
+
+
+class Bake:
+    """One mesh's face corner colors, written undoably by `bake_occlusion`."""
+
+    def __init__(self, shape: str, values: list[float]) -> None:
+        self.shape = shape
+        mesh = om.MFnMesh(dag_path(shape))
+        counts, corners = mesh.getVertices()
+        self.faces = om.MIntArray([face for face, count in enumerate(counts) for _ in range(count)])
+        self.verts = corners
+        self.colors = om.MColorArray([om.MColor((value, value, value, 1.0)) for value in values])
+        self.modifier = om.MDGModifier()
+
+    def write(self) -> None:
+        # With history the modifier adds a polyColorPerVertex node, so the colors outlast
+        # the next evaluation of the mesh; undoIt removes that node again.
+        self.modifier = om.MDGModifier()
+        mesh = om.MFnMesh(dag_path(self.shape))
+        mesh.setFaceVertexColors(
+            self.colors, self.faces, self.verts, self.modifier, om.MFnMesh.kRGB
+        )
+        self.modifier.doIt()
+
+
+def open_share(
+    blocker: om.MFnMesh,
+    grid: om.MMeshIsectAccelParams,
+    start: occlusion.Vec,
+    directions: list[occlusion.Vec],
+    reach_cm: float,
+) -> float:
+    origin = om.MFloatPoint(*start)
+    blocked = 0
+    for direction in directions:
+        if blocker.anyIntersection(
+            origin,
+            om.MFloatVector(*direction),
+            om.MSpace.kObject,
+            reach_cm,
+            False,
+            accelParams=grid,
+        ):
+            blocked += 1
+    return 1.0 - blocked / len(directions)
+
+
+def bake_occlusion(params: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    meshes, _ = target_meshes(text_param(params, "names"))
+    by = text_param(params, "by")
+    occluders = target_meshes(by)[0] if by else visible_meshes()
+    reach = float_param(params, "reach")
+    if reach is not None and reach <= 0:
+        raise BridgeError(
+            "--reach must be a distance above zero.", hint="Like --reach 0.5, in scene units."
+        )
+    reach_cm = reach * cm_per_unit() if reach is not None else AO_REACH_CM
+    rays = int_param(params, "rays", AO_RAYS, 4, 256)
+    color_set = text_param(params, "set") or AO_SET
+    limit = int_param(params, "limit", AO_LISTED, 1, 100000)
+    if not occluders:
+        raise BridgeError(
+            "No visible mesh to block the rays.", hint="Name the occluders: --by floor,walls."
+        )
+    data = merged(occluders)
+    blocker = om.MFnMesh(data)
+    grid = blocker.uniformGridParams(AO_GRID, AO_GRID, AO_GRID)
+    directions = occlusion.hemisphere(rays)
+    unit = 1.0 / cm_per_unit()
+    bakes = []
+    items = []
+    every: list[float] = []
+    for shape in meshes:
+        mesh = om.MFnMesh(dag_path(shape))
+        points = [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
+        counts, corner_vertex = mesh.getVertices()
+        normals = mesh.getNormals(om.MSpace.kWorld)
+        found = occlusion.samples(
+            list(corner_vertex), [tuple(normals[index]) for index in mesh.getNormalIds()[1]]
+        )
+        vertex_normals = mesh.getVertexNormals(False, om.MSpace.kWorld)
+        values = []
+        for at, vertex in enumerate(found.vertex):
+            normal = found.normal[at]
+            start = occlusion.origin(
+                points[vertex], normal, tuple(vertex_normals[vertex]), reach_cm * AO_OFFSET
+            )
+            values.append(
+                open_share(blocker, grid, start, occlusion.turned(directions, normal), reach_cm)
+            )
+        every.extend(values)
+        bakes.append(Bake(shape, [values[sample] for sample in found.of_corner]))
+        longest = occlusion.longest_edge(points, split_by(counts, corner_vertex)) * unit
+        items.append(
+            {
+                "name": display_name(transform_of(shape)),
+                "samples": len(values),
+                "min": rnd(min(values, default=1.0), 3),
+                "mean": rnd(sum(values) / max(1, len(values)), 3),
+                "longest_edge": rnd(longest),
+            }
+        )
+    restore = []
+    for bake in bakes:
+        sets = cmds.polyColorSet(bake.shape, query=True, allColorSets=True) or []
+        if color_set in sets:
+            if not cmds.listHistory(bake.shape, pruneDagObjects=True):
+                old = om.MFnMesh(dag_path(bake.shape)).getFaceVertexColors(color_set)
+                restore.append((bake, old))
+        else:
+            cmds.polyColorSet(bake.shape, create=True, colorSet=color_set, representation="RGB")
+        cmds.polyColorSet(bake.shape, currentColorSet=True, colorSet=color_set)
+
+    def write() -> None:
+        for bake in bakes:
+            bake.write()
+
+    def take_back() -> None:
+        for bake in reversed(bakes):
+            bake.modifier.undoIt()
+        for bake, old in restore:
+            om.MFnMesh(dag_path(bake.shape)).setFaceVertexColors(old, bake.faces, bake.verts)
+
+    run_undoable(undoable.Step(do=write, undo=take_back))
+    reach_shown = reach_cm * unit
+    wide = [item for item in items if item["longest_edge"] > reach_shown / 2]
+    issues = []
+    if wide:
+        names = ", ".join(item["name"] for item in wide[:5])
+        more = f" and {len(wide) - 5} more" if len(wide) > 5 else ""
+        issues.append(
+            f"{len(wide)} meshes have edges longer than half the reach ({names}{more}): their "
+            "faces get occlusion only at the corners, so it shows as gradients across them"
+        )
+    return {
+        "set": color_set,
+        "reach": rnd(reach_shown),
+        "rays": rays,
+        "occluders": len(occluders),
+        "min": rnd(min(every, default=1.0), 3),
+        "mean": rnd(sum(every) / max(1, len(every)), 3),
+        "max": rnd(max(every, default=1.0), 3),
+        "meshes": items[:limit],
+        "shown": min(limit, len(items)),
+        "total": len(items),
+        "seconds": rnd(time.perf_counter() - started, 2),
+        "issues": issues,
+        "next": "`bmaya undo` takes the bake back",
+    }

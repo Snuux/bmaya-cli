@@ -90,3 +90,9 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 Each works on one mesh, is one undo step (`bmaya undo`), and answers with `before`, `after` and the audit `issues` that are left. Each marks the mesh before it runs, so `bmaya diff NAME` shows the change even when the reply was lost: exit code 3 means Maya is still working, and the command must not be sent again.
 
 Remeshing replaces the topology, so UVs, vertex colors and skin weights do not survive it. Remesh first, unwrap and skin after.
+
+## Ambient occlusion in vertex colors
+
+`bmaya ao [NAME ...]` casts `--rays` rays (16 by default, spread around the normal and weighted toward it) from every vertex and writes the share that gets `--reach` away (1 meter by default, in scene units with `--reach`) into the color set `ao` (`--set`), which becomes current. 1 is open, 0 closed in. A vertex on a hard edge gets one value per side, so a floor meeting a wall at a hard edge is half dark along it. Without names it bakes the selection, or every mesh. Every visible mesh blocks rays, or the meshes `--by` names.
+
+The reach does not depend on which meshes are named, so a location baked in parts matches at the seams. The reply has `min`, `mean` and `max` over every value, `seconds`, and per mesh (`--limit`, with `shown` and `total`) its `samples`, `min`, `mean` and `longest_edge`. The value exists only at vertices: when a mesh's edges are longer than half the reach, `issues` says the occlusion will show as gradients across its faces. Add edges there or bake with a longer reach; `ao` does not subdivide. It is one undo step; on a mesh with history or a skin the colors go into a `polyColorPerVertex` node, so they stay through evaluation and a save. 50000 vertices take about 15 seconds; past 50 seconds the command answers with exit code 3 and `bmaya wait` gives the result.
