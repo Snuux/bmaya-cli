@@ -42,6 +42,19 @@ cmds.sets("crate", edit=True, forceElement=red + "SG")
 PY
 ```
 
+## Many copies of one mesh
+
+`cmds.instance` is quick. A `cmds.parent` for each instance is not: every call takes longer the more instances the shape has, so 600 copies take 100 s. Make the instances first, then parent them all with one call (1 s):
+
+```bash
+bmaya exec <<'PY'
+copies = [cmds.instance("column")[0] for _ in range(600)]
+for index, copy in enumerate(copies):
+    cmds.xform(copy, translation=(index * 4.0, 0, 0))
+cmds.parent(copies, "columns", relative=True)
+PY
+```
+
 ## Earlier calls
 
 The journal keeps the code of every `bmaya exec`: `bmaya logs --session PID --code 1` prints the latest one whole (2 the one before), even when its file is gone.
