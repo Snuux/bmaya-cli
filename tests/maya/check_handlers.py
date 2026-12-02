@@ -567,6 +567,12 @@ def check_audit_shapes() -> str:
         issues = call("audit_mesh", names=shared)["meshes"][0]["issues"]
         assert "audit_sharedShape is instanced under 2 transforms" in issues, issues
 
+        faced = cmds.polyCube(name="audit_faced", constructionHistory=False)[0]
+        made.append(faced)
+        cmds.sets(faced + ".f[0:2]", edit=True, forceElement="box_matSG")
+        issues = call("audit_mesh", names=faced)["meshes"][0]["issues"]
+        assert not any(issue.startswith("construction history") for issue in issues), issues
+
         from bmaya_bridge.handlers._shapes import preflight
 
         blocking, rest = preflight(["|audit_flagged", "|audit_stray"])

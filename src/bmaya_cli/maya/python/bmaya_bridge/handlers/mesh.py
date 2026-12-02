@@ -136,7 +136,8 @@ def creation_history(shape: str) -> list[str]:
         if cmds.objectType(node, isAType="geometryFilter"):
             continue
         node_type = cmds.nodeType(node)
-        if node_type in ("groupId", "groupParts") or node_type in kept:
+        # Materials on faces feed the shape from their shading engine.
+        if node_type in ("groupId", "groupParts", "shadingEngine") or node_type in kept:
             continue
         kept.append(node_type)
     return kept
