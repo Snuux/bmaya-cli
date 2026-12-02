@@ -40,6 +40,7 @@ from bmaya_bridge.handlers._offscreen import (
     soft_lights,
     viewer_transform,
 )
+from bmaya_bridge.handlers._state import holding
 from bmaya_bridge.handlers._timeline import resolve_frames
 from bmaya_bridge.handlers.framing import (
     FIT_SAMPLES,
@@ -367,6 +368,22 @@ def capture_offscreen(
         return finish_trail(result, painter)
 
 
+def hidden_for(keep: list[str]) -> list[str]:
+    """One path per visible geometry shape with no instance under the `keep` nodes."""
+    paths = cmds.ls(geometry=True, noIntermediate=True, long=True, allPaths=True) or []
+    kept = {
+        cmds.ls(path, uuid=True)[0]
+        for path in paths
+        if any(path == node or path.startswith(node + "|") for node in keep)
+    }
+    hide: dict[str, str] = {}
+    for path in paths:
+        uuid = cmds.ls(path, uuid=True)[0]
+        if uuid not in kept and uuid not in hide and cmds.getAttr(path + ".visibility"):
+            hide[uuid] = path
+    return list(hide.values())
+
+
 @contextlib.contextmanager
 def framed(
     camera_path: str,
@@ -400,9 +417,12 @@ def shoot_frames(
     light = parse_light(text_param(params, "light"))
     trail_paths = trail_nodes(text_param(params, "trail"))
     fit_paths = fit_nodes(text_param(params, "fit"))
+    only = fit_nodes(text_param(params, "only"))
     camera_path = camera_transform(camera) if camera else ""
     offscreen = bool(cmds.about(batch=True))
     with scene_kept(), contextlib.ExitStack() as stack:
+        hidden = hidden_for(only) if only else []
+        stack.enter_context(holding([(path + ".visibility", False) for path in hidden], None))
         trail = None
         if trail_paths:
             trail = build_trail(trail_paths, trail_span(requested), frames)
@@ -429,6 +449,8 @@ def shoot_frames(
         result["camera"] = camera_path.rsplit("|", 1)[-1]
     if fit_paths:
         result["fitted"] = [display_name(path) for path in fit_paths]
+    if only:
+        result["only"] = {"hidden": len(hidden)}
     return result
 
 

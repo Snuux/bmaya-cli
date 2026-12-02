@@ -437,13 +437,24 @@ def red_at(path: str, x: float, y: float) -> bool:
 
 def check_placed_camera() -> str:
     cmds.file(new=True, force=True)
-    red_cube("place_far", 2, (0, 0, -3))
+    kept = red_cube("place_far", 2, (0, 0, -3))
+    red_cube("place_other", 2, (3, 0, 0))
+    twin = cmds.instance(kept, name="place_twin")[0]
+    cmds.move(-3, 0, 0, twin)
     cmds.file(modified=False)
     nodes = sorted(cmds.ls())
 
     plan = {"at": [0, 100, 0], "to": [0, 0, 0], "width": 10}
     top = assert_read_only("get_viewport_screenshot", camera=plan, aspect="1:1", light="unlit")
     assert red_at(top["path"], 0.5, 0.2) and not red_at(top["path"], 0.5, 0.8), "-Z is not up"
+    assert red_at(top["path"], 0.8, 0.5) and red_at(top["path"], 0.2, 0.5), top
+    alone = assert_read_only(
+        "get_viewport_screenshot", camera=plan, aspect="1:1", light="unlit", only="place_far"
+    )
+    assert alone["only"] == {"hidden": 1}, alone
+    assert not red_at(alone["path"], 0.8, 0.5), "--only left another cube in the picture"
+    assert red_at(alone["path"], 0.2, 0.5), "--only hid an instance of a kept shape"
+    assert cmds.getAttr("place_otherShape.visibility"), "--only did not show it again"
     side = {"at": [0, 0, 30], "to": [0, 0, -3], "fov": 20}
     near = assert_read_only("get_viewport_screenshot", camera=side, aspect="1:1", light="unlit")
     assert red_at(near["path"], 0.5, 0.5) and not red_at(near["path"], 0.1, 0.5), "fov 20 missed"
@@ -3560,6 +3571,14 @@ def check_held_state() -> str:
         named = call("get_object_info", name="skin_plain", state={"set": ["skin_plain.mode=high"]})
         assert named["state"]["set"]["skin_plain.mode"] == [0, 5], named
         assert cmds.getAttr("skin_plain.mode") == 0
+
+        pair = [cmds.polyCube(name=f"pat_{side}")[0] for side in "ab"]
+        hidden = call("get_object_info", name="lo_r", state={"set": ["pat_?.visibility=off"]})
+        rows = hidden["state"]["set"]
+        assert rows == {"pat_?.visibility": {"matched": 2, "now": False}}, rows
+        assert all(cmds.getAttr(cube + ".visibility") for cube in pair), "pattern not put back"
+        expect_error("get_object_info", "pat_x*", name="lo_r", state={"set": ["pat_x*.v=0"]})
+        cmds.delete(pair)
 
         lamp = cmds.directionalLight()
         cmds.setAttr(lamp + ".useRayTraceShadows", True)

@@ -176,7 +176,12 @@ def with_state(args: argparse.Namespace, command: str, params: dict[str, Any]) -
 
 # A parameter the bridge answers with a key of its own; an older bridge ignores the
 # parameter and leaves the key out, which would pass off an unchanged result as the asked one.
-ECHOES = (("state", "state", "--at/--with"), ("rows", "rows", "--row"), ("zone", "zone", "--zone"))
+ECHOES = (
+    ("state", "state", "--at/--with"),
+    ("rows", "rows", "--row"),
+    ("zone", "zone", "--zone"),
+    ("only", "only", "--only"),
+)
 
 
 def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -> None:
@@ -338,6 +343,7 @@ def cmd_shot(args: argparse.Namespace) -> int:
         "light": args.light,
         "trail": args.trail,
         "fit": args.fit,
+        "only": args.only,
     }
     deliver_png(call(args, "get_viewport_screenshot", params), args.output)
     return EXIT_OK

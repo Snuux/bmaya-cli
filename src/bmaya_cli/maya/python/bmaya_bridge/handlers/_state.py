@@ -131,6 +131,20 @@ def shown(value: object) -> object:
     return value
 
 
+def matching(item: str) -> list[str]:
+    """The plugs a `--with` plug names: itself, or every plug its * or ? pattern matches."""
+    if "*" not in item and "?" not in item:
+        return [item]
+    found = cmds.ls(item, long=True) or []
+    if not found:
+        node, _, attr = item.partition(".")
+        raise BridgeError(
+            f"No node matching '{node}' has the attribute '{attr}'.",
+            hint=f"`bmaya scene --query {node}` lists the names the pattern matches.",
+        )
+    return found
+
+
 @contextlib.contextmanager
 def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dict[str, Any]]:
     """Goes to the frame and holds the values, then puts the time and every value back.
@@ -138,7 +152,8 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
     Key curves are disconnected while a keyed plug is set, so the value survives the time
     changes a handler makes. The caller keeps undo off.
     """
-    lifted = {plug: check(plug) for plug, _ in sets}
+    items = [(item, value, matching(item)) for item, value in sets]
+    lifted = {plug: check(plug) for _, _, plugs in items for plug in plugs}
     report: dict[str, Any] = {}
     restore: list[tuple[str, object]] = []
     detached: list[tuple[str, str]] = []
@@ -147,19 +162,23 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
             if frame is not None:
                 cmds.currentTime(frame, update=True)
                 report["at"] = shown(frame)
-            changed = {}
-            for plug, value in sets:
-                was = read(plug)
-                for link in lifted[plug]:
-                    if link not in detached:
-                        cmds.disconnectAttr(*link)
-                        detached.append(link)
-                at = len(restore)
-                restore.append((plug, was))
-                before = settable_values(plug.split(".", 1)[0])
-                write(plug, value)
-                restore[at:at] = side_effects(plug, before)
-                changed[plug] = [shown(was), shown(read(plug))]
+            changed: dict[str, Any] = {}
+            for item, value, plugs in items:
+                for plug in plugs:
+                    was = read(plug)
+                    for link in lifted[plug]:
+                        if link not in detached:
+                            cmds.disconnectAttr(*link)
+                            detached.append(link)
+                    at = len(restore)
+                    restore.append((plug, was))
+                    before = settable_values(plug.split(".", 1)[0])
+                    write(plug, value)
+                    restore[at:at] = side_effects(plug, before)
+                if plugs == [item]:
+                    changed[item] = [shown(was), shown(read(item))]
+                else:
+                    changed[item] = {"matched": len(plugs), "now": shown(read(plugs[0]))}
             if changed:
                 report["set"] = changed
             yield report

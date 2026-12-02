@@ -118,7 +118,8 @@ def add_state(command: argparse.ArgumentParser, at: bool = True) -> None:
         default=[],
         metavar="NODE.ATTR=VALUE",
         help="hold this value while the command runs: thigh_l.rx=90, hips.t=0,10,0, "
-        "body_blendShape.arm_up=1, an enum by name; repeat for more",
+        "body_blendShape.arm_up=1, an enum by name, roof_*.visibility=off for every match; "
+        "repeat for more",
     )
 
 
@@ -308,12 +309,17 @@ def build_parser() -> argparse.ArgumentParser:
         "where it stands, the point it looks at, and the horizontal angle (default about 54)\n"
         "or width=SIZE for an orthographic view. It is upright in the scene's up axis; looking\n"
         "straight down, the screen's top is where Maya's top camera has it. Near and far take\n"
-        "in the whole scene. No camera is left in the scene.",
+        "in the whole scene. No camera is left in the scene.\n\n"
+        "--only A,B hides every mesh, curve and surface not under these nodes for this shot;\n"
+        "lights stay as they are. --with takes * and ? in node names, so\n"
+        "--with mall_roof_*.visibility=off hides a set by name.",
         examples(
             "bmaya shot -o shot.png",
             "bmaya shot --camera front --size 1200 -o front.png",
             'bmaya shot --camera "at=95,70,95 to=0,8,0 fov=50" -o hall.png',
             'bmaya shot --camera "at=0,100,0 to=0,0,0 width=40" -o plan.png',
+            "bmaya shot --only hero,crate --fit hero -o hero.png",
+            'bmaya shot --with "mall_roof_*.visibility=off" -o inside.png',
             "bmaya shot --camera front --aspect 1:1 --light unlit -o front.png",
             "bmaya shot --frames 1,6,12,18,24 -o walk.png",
             "bmaya shot --frames 0:32 -o walk.png        # 12 evenly spaced frames of 0..32",
@@ -344,6 +350,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="A,B",
         help="frame these nodes on every frame, looking the camera's way",
+    )
+    shot.add_argument(
+        "--only",
+        default="",
+        metavar="A,B",
+        help="show only the geometry under these nodes (lights stay as they are)",
     )
     shot.add_argument(
         "--trail",
@@ -475,8 +487,8 @@ def build_parser() -> argparse.ArgumentParser:
         "by the step). Without ffmpeg the PNG frames stay in a folder next to OUT; a folder\n"
         "name as OUT always gives PNGs. Frames go to Maya in chunks small enough to answer in\n"
         "time, so a long range never times out. A frame takes about 0.2-0.4 s, so run long\n"
-        "ranges in the background. --camera, --size, --aspect, --light, --trail and --fit\n"
-        "work as in `bmaya shot`.\n\n"
+        "ranges in the background. --camera, --size, --aspect, --light, --trail, --fit and\n"
+        "--only work as in `bmaya shot`.\n\n"
         "A preview is for people. To judge motion yourself use `bmaya motion` and\n"
         "`bmaya shot --frames`, which you can read.",
         examples(
@@ -504,6 +516,12 @@ def build_parser() -> argparse.ArgumentParser:
     playblast.add_argument("--trail", default="", metavar="A,B", help="draw these nodes' paths")
     playblast.add_argument(
         "--fit", default="", metavar="A,B", help="keep these nodes in view on every frame"
+    )
+    playblast.add_argument(
+        "--only",
+        default="",
+        metavar="A,B",
+        help="show only the geometry under these nodes (lights stay as they are)",
     )
 
     audit = add(

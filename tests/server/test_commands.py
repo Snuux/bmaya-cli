@@ -274,6 +274,7 @@ def test_shot_moves_the_png_to_the_asked_place(
         "light": "unlit",
         "trail": "",
         "fit": "",
+        "only": "",
     }
     assert target.read_bytes() == PNG
     assert not temp.exists()
