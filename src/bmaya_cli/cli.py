@@ -42,7 +42,7 @@ for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 
 GROUPS = (
     ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
-    ("change it", "code", ("exec", "undo", "file")),
+    ("change it", "code", ("exec", "batch", "undo", "file")),
     ("modeling", "model", ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "uv", "ao")),
     ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
@@ -258,6 +258,33 @@ def build_parser() -> argparse.ArgumentParser:
         "code", nargs="?", default="", help="Python source; '-' or nothing reads stdin"
     )
     execute.add_argument("-f", "--file", default="", help="read the code from this file")
+
+    batch = add(
+        "batch",
+        "cmd_batch",
+        "run several bmaya commands in order in one call",
+        "Runs one bmaya command per line, in order, in this one process: build, export and\n"
+        "pictures in one call. Each prints the line of JSON it prints alone, as soon as it\n"
+        "ends, and does what it does alone (a picture goes to -o, an export is read back).\n"
+        "The word `bmaya` at the start of a line is optional; blank lines and lines starting\n"
+        "with # are skipped. Quote like a shell; a backslash stays a backslash.\n\n"
+        "Every line is checked first: one that does not parse exits with code 2 and nothing\n"
+        "runs. The first command that fails stops the batch with its own exit code, and\n"
+        "stderr names that line and the lines not run. --session, --client and --wait carry\n"
+        "to every line; --wait is the time for the whole batch. Code for exec comes from an\n"
+        "argument or -f, since the steps are what stdin holds.",
+        examples(
+            "bmaya batch -f steps.txt",
+            "bmaya batch --wait 580 -f steps.txt   # a long build, with a 10-minute tool call",
+            "bmaya batch <<'EOF'                   # bash, zsh",
+            "exec -f build.py",
+            "export out/mall.glb",
+            "shot --camera cam_r01 --with roof.visibility=off -o r01.png",
+            "EOF",
+        ),
+        module="batch",
+    )
+    batch.add_argument("-f", "--file", default="", help="read the steps from this file")
 
     shot = add(
         "shot",

@@ -89,7 +89,7 @@ If a `note:` line says a Maya was started for you, save with `bmaya file save PA
 | | Commands | Read more |
 |---|---|---|
 | Look | `scene` `object` `shot` `views` `playblast` | [Modeling](docs/modeling.md), [Animation](docs/animation.md) |
-| Change | `exec` `undo` `file` `file status` `wait` | [Scene changes](docs/scene.md) |
+| Change | `exec` `batch` `undo` `file` `file status` `wait` | [Scene changes](docs/scene.md) |
 | Model | `audit` `diff` `remesh` `reduce` `cleanup` `ao` `mirror` | [Modeling](docs/modeling.md) |
 | UVs and edge flow | `uv` `topo` | [UVs and textures](docs/uv.md), [Topology](docs/topology.md) |
 | Skin and skeleton | `skin` `bones` `pose` `rig` `transfer` | [Skin weights](docs/skin.md), [Skeletons and mirroring](docs/skeleton.md) |

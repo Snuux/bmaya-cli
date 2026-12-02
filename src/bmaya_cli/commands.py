@@ -267,7 +267,13 @@ def shot_target(output: str) -> Path:
     old = sorted(folder.glob("*.png"), key=lambda path: path.stat().st_mtime)
     for path in old[: max(0, len(old) - SHOTS_KEPT + 1)]:
         path.unlink(missing_ok=True)
-    return folder / f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}.png"
+    name = f"shot-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+    target = folder / f"{name}.png"
+    number = 1
+    while target.exists():
+        number += 1
+        target = folder / f"{name}-{number}.png"
+    return target
 
 
 def deliver_png(reply: dict[str, Any], output: str) -> None:
