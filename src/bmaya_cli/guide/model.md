@@ -43,7 +43,7 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 
 Each block is one `bmaya exec` call, tested in Maya 2027.
 
-A mesh made with `om.MFnMesh.create` has every edge smooth, a `cmds.polyCube` has hard ones: after building from points run `cmds.polySoftEdge(mesh, angle=0, constructionHistory=False)` to make it faceted (`bmaya audit` shows `hard_edges`).
+The points `om.MFnMesh.create` takes are centimetres whatever the scene unit: in a metre scene multiply by 100. A mesh made with it has every edge smooth, a `cmds.polyCube` has hard ones: after building from points run `cmds.polySoftEdge(mesh, angle=0, constructionHistory=False)` to make it faceted (`bmaya audit` shows `hard_edges`).
 
 ```python
 # create, place, freeze, clean
