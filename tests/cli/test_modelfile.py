@@ -117,6 +117,24 @@ def test_issues() -> None:
     ]
 
 
+def test_geometry_the_scene_expects() -> None:
+    cube = Mesh("cube", 36, 12, 12, [], [], 0, 0, 14, 0, [])
+    file = contents(format="glb", meshes=[cube])
+    want = {"tris": 12, "materials": 2, "flat": 12, "color_sets": ["ao"]}
+    assert compare(file, {"meshes": ["cube"], "geometry": {"cube": want}}) == [
+        "mesh 'cube': 0 of 12 triangles are flat in the file, 12 in the scene",
+        "mesh 'cube': the file has 0 materials, the scene 2",
+        "mesh 'cube': the scene has vertex colours (ao), the file none",
+    ]
+    big = Mesh("cube", 300, 200, 200, [], ["a", "b", "c"], 0, 0, 300, 101, ["COLOR_0"])
+    close = {"tris": 200, "materials": 2, "flat": 99, "color_sets": ["ao"]}
+    assert compare(contents(meshes=[big]), {"geometry": {"cube": close}}) == []
+    more = {**close, "tris": 50}
+    assert compare(contents(meshes=[big]), {"geometry": {"cube": more, "gone": close}}) == [
+        "mesh 'cube': the file has 200 triangles, the scene 50"
+    ]
+
+
 def test_shading_colours_and_repeated_vertices() -> None:
     sphere = Mesh("sphere", 1056, 352, 352, [], [], 0, 0, 219, 0, ["COLOR_0"])
     bare = Mesh("bare", 3, 1, 1, [], [], 0, 0, 3, None, [])

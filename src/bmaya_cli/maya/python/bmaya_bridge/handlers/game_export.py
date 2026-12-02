@@ -161,6 +161,7 @@ def node_expectation(node: str, nodes: list[str], takes: list[dict[str, Any]]) -
     expected["takes"] = takes
     if takes:
         expected["meshes"] = []
+        expected["geometry"] = {}
     return expected
 
 

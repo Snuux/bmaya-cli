@@ -1800,10 +1800,11 @@ def check_export_gltf() -> str:
 
     folder = WORK_DIR / "gltf"
     target = folder / "hero.glb"
+    geometry = check_export_geometry()
     missing = gltf_missing()
     if missing:
         expect_error("export_gltf", "bmaya install --gltf", path=str(target))
-        return f"skipped, {missing}"
+        return f"skipped, {missing}; {geometry}"
     cmds.select("crate", replace=True)
     time = cmds.currentTime(query=True)
     result = assert_read_only("export_gltf", path=str(target), clips=True)
@@ -1813,7 +1814,8 @@ def check_export_gltf() -> str:
     assert names == ["spin", "nod", "wave"], names
     contents = read(target)
     assert [take.name for take in contents.takes] == names, contents.takes
-    assert compare(contents, result["expected"]) == [], compare(contents, result["expected"])
+    named = {**result["expected"], "geometry": {}}
+    assert compare(contents, named) == [], compare(contents, named)
     spine = next(joint for joint in contents.joints if joint.name == "spine")
     assert max(abs(a - b) for a, b in zip(spine.at, (0.0, 0.02, 0.0), strict=True)) < 1e-4, spine
     assert contents.unit == "m" and contents.up == "y", (contents.unit, contents.up)
@@ -1829,7 +1831,67 @@ def check_export_gltf() -> str:
     expect_error("export_gltf", ".glb or .gltf", path=str(WORK_DIR / "hero.fbx"))
     expect_error("export_gltf", "cannot go with", path=str(target), clips=True, clip="nod")
     cmds.select(clear=True)
-    return f"3 clips in one file, {result['size']} bytes, bind pose in metres, .gltf, static"
+    return (
+        f"3 clips in one file, {result['size']} bytes, bind pose in metres, .gltf, static; "
+        f"{geometry}"
+    )
+
+
+def geometry_cases() -> list[str]:
+    cube = cmds.polyCube(name="geo_cube", constructionHistory=False)[0]
+    for faces, name in (("f[0:2]", "geo_red"), ("f[3:5]", "geo_blue")):
+        shader = cmds.shadingNode("lambert", asShader=True, name=name)
+        engine = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=name + "SG")
+        cmds.connectAttr(shader + ".outColor", engine + ".surfaceShader")
+        cmds.sets(f"{cube}.{faces}", edit=True, forceElement=engine)
+    bevel = cmds.polyCube(name="geo_bevel", constructionHistory=False)[0]
+    cmds.polyBevel3(bevel, fraction=0.2, segments=2, constructionHistory=False)
+    cmds.polySoftEdge(bevel, angle=40, constructionHistory=False)
+    colored = cmds.polyCube(name="geo_colored", constructionHistory=False)[0]
+    cmds.polyColorPerVertex(colored, rgb=(0.2, 0.4, 0.6), colorDisplayOption=True)
+    return [cube, bevel, colored]
+
+
+def check_export_geometry() -> str:
+    from bmaya_cli.modelfile import compare, read
+
+    made = geometry_cases()
+    try:
+        cmds.select(made, replace=True)
+        for preset in ("unity", "unreal"):
+            path = WORK_DIR / f"geometry_{preset}.fbx"
+            reply = call("export_fbx", path=str(path), preset=preset, selection_only=True)
+            geometry = reply["expected"]["geometry"]
+            assert geometry["geo_cube"] == {"tris": 12, "materials": 2, "flat": 12}, geometry
+            assert geometry["geo_bevel"]["flat"] == 32, geometry
+            assert geometry["geo_colored"]["color_sets"], geometry
+            issues = compare(read(path), reply["expected"])
+            assert issues == [], (preset, issues)
+        wrong = {**reply["expected"], "geometry": {"geo_cube": {**geometry["geo_cube"]}}}
+        wrong["geometry"]["geo_cube"].update(tris=6, color_sets=["ao"])
+        assert compare(read(path), wrong) == [
+            "mesh 'geo_cube': the file has 12 triangles, the scene 6",
+            "mesh 'geo_cube': the scene has vertex colours (ao), the file none",
+        ]
+        if gltf_missing():
+            return "FBX holds what the scene has, both presets; glTF skipped"
+        # 1.1.2 cannot export a colour set (backlog A1).
+        cmds.select(made[:2], replace=True)
+        path = WORK_DIR / "gltf" / "geometry.glb"
+        reply = call("export_gltf", path=str(path), selection_only=True)
+        issues = compare(read(path), reply["expected"])
+        if reply["library"]["version"] == "1.1.2":
+            assert issues == [
+                "mesh 'geo_cube': 0 of 12 triangles are flat in the file, 12 in the scene",
+                "mesh 'geo_cube': the file has 0 materials, the scene 2",
+                "mesh 'geo_bevel': 0 of 92 triangles are flat in the file, 32 in the scene",
+            ], issues
+        else:
+            assert issues == [], issues
+    finally:
+        cmds.select(clear=True)
+        cmds.delete(made)
+    return "FBX holds what the scene has, both presets; the glTF library's losses caught"
 
 
 def check_import_gltf() -> str:
@@ -1887,7 +1949,8 @@ def check_gltf_names() -> str:
         assert kept["expected"]["meshes"] == ["Lid Part.001"], kept["expected"]
         contents = read(folder / "lid.glb")
         assert [mesh.name for mesh in contents.meshes] == ["Lid Part.001"], contents.meshes
-        assert compare(contents, kept["expected"]) == [], compare(contents, kept["expected"])
+        named = {**kept["expected"], "geometry": {}}
+        assert compare(contents, named) == [], compare(contents, named)
 
         renamed = cmds.rename(lid, "lid_renamed")
         assert _gltf.written_name(renamed) == "lid_renamed"

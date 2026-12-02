@@ -4,12 +4,15 @@ import os
 from collections.abc import Callable
 from typing import Any
 
+import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds, mel
 
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _drivers, _gltf
 from bmaya_bridge.handlers._common import (
     bool_param,
+    dag_path,
     display_name,
     fps,
     frame,
@@ -26,6 +29,7 @@ from bmaya_bridge.handlers._timeline import clips, find_clip
 
 NODE_LIMIT = 30
 EXPECTED_LIMIT = 500
+FLAT_GAP = 1e-3
 REFUSALS_SHOWN = 3
 
 # Units are not converted: FBXExportConvertUnitString has no effect in Maya 2027, and the
@@ -233,6 +237,42 @@ def skin_joints(transforms: list[str]) -> list[str]:
     return out
 
 
+def geometry_of(transform: str) -> dict[str, Any] | None:
+    """What the file should hold of a transform's one visible mesh: triangles, materials,
+    triangles whose corners share one normal (the way `bmaya inspect` counts them), and
+    colour sets. None with several visible shapes: the shape checks report those."""
+    shapes = cmds.listRelatives(
+        transform, shapes=True, type="mesh", fullPath=True, noIntermediate=True
+    )
+    if not shapes or len(shapes) > 1:
+        return None
+    path = dag_path(shapes[0])
+    try:
+        mesh = om.MFnMesh(path)
+    except ValueError:
+        return None
+    _, shaders = mesh.getConnectedShaders(path.instanceNumber())
+    sizes = np.array(mesh.getVertices()[0], dtype=np.int64)
+    triangles = np.maximum(sizes - 2, 0)
+    flat = 0
+    if len(sizes):
+        table = np.array([(n.x, n.y, n.z) for n in mesh.getNormals()])
+        corners = table[np.array(mesh.getNormalIds()[1], dtype=np.int64)]
+        starts = np.cumsum(sizes) - sizes
+        first = np.repeat(corners[starts], sizes, axis=0)
+        same = np.all(np.abs(corners - first) <= FLAT_GAP, axis=1)
+        flat = int(triangles[np.logical_and.reduceat(same, starts)].sum())
+    entry: dict[str, Any] = {
+        "tris": int(triangles.sum()),
+        "materials": len({shader for shader in shaders if shader >= 0}),
+        "flat": flat,
+    }
+    colors = mesh.getColorSetNames()
+    if colors:
+        entry["color_sets"] = list(colors)
+    return entry
+
+
 def expectation(
     nodes: list[str],
     options: dict[str, Any],
@@ -257,11 +297,17 @@ def expectation(
         if written not in joints:
             joints.append(written)
     meshes = [name(transform) for transform in transforms]
+    geometry = {}
+    for transform, written in zip(transforms[:EXPECTED_LIMIT], meshes, strict=False):
+        entry = geometry_of(transform)
+        if entry is not None and meshes.count(written) == 1:
+            geometry[written] = entry
     takes = []
     if options["animation"]:
         takes.append({"name": options["take"], "frames": options["bake"]})
     return {
         "meshes": meshes[:EXPECTED_LIMIT],
+        "geometry": geometry,
         "joints": joints[:EXPECTED_LIMIT],
         "takes": takes,
         "fps": rnd(fps(), 3),

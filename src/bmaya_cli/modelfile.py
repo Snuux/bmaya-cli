@@ -7,7 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from bmaya_cli.contents import Contents, Joint, ModelFileError, Take
+from bmaya_cli.contents import Contents, Joint, Mesh, ModelFileError, Take
 from bmaya_cli.fbxcontents import read_fbx, read_fbx_layouts
 from bmaya_cli.fbxfile import MAGIC as FBX_MAGIC
 from bmaya_cli.gltfcontents import GLB_MAGIC, read_gltf, read_gltf_layouts
@@ -18,6 +18,7 @@ NAMES_IN_ISSUE = 5
 FRAME_TOLERANCE = 0.5
 RATE_TOLERANCE = 0.01
 REPEATED_SHARE = 0.1
+FLAT_TOLERANCE = 0.01
 READS = "binary .fbx (version 7.1 and newer), .glb and .gltf"
 
 
@@ -268,6 +269,29 @@ def compare_takes(contents: Contents, wanted: list[dict[str, Any]], fps: float) 
     return out
 
 
+def compare_geometry(mesh: Mesh, name: str, want: dict[str, Any]) -> list[str]:
+    """A file mesh against what the scene holds: lost triangles, shading, materials, colours."""
+    out = []
+    if mesh.tris != want["tris"]:
+        out.append(f"mesh '{name}': the file has {mesh.tris} triangles, the scene {want['tris']}")
+    elif mesh.flat is not None and abs(mesh.flat - want["flat"]) > FLAT_TOLERANCE * mesh.tris:
+        out.append(
+            f"mesh '{name}': {mesh.flat} of {mesh.tris} triangles are flat in the file, "
+            f"{want['flat']} in the scene"
+        )
+    if len(mesh.materials) < want["materials"]:
+        out.append(
+            f"mesh '{name}': the file has {len(mesh.materials)} materials, "
+            f"the scene {want['materials']}"
+        )
+    if want.get("color_sets") and not mesh.color_sets:
+        out.append(
+            f"mesh '{name}': the scene has vertex colours ({', '.join(want['color_sets'])}), "
+            "the file none"
+        )
+    return out
+
+
 def compare(contents: Contents, expected: dict[str, Any]) -> list[str]:
     """What the written file lacks or got wrong, against what the scene meant to export."""
     out = []
@@ -280,6 +304,9 @@ def compare(contents: Contents, expected: dict[str, Any]) -> list[str]:
     ]
     if empty:
         out.append(f"{len(empty)} meshes are empty in the file: {some(empty)}")
+    for name, want in expected.get("geometry", {}).items():
+        if name in meshes and meshes[name].polys:
+            out.extend(compare_geometry(meshes[name], name, want))
     joints = {leaf(joint.name) for joint in contents.joints}
     wanted = expected.get("joints", [])
     lost = [name for name in wanted if name not in joints]
