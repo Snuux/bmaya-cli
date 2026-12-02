@@ -303,10 +303,17 @@ def build_parser() -> argparse.ArgumentParser:
         "range for one frame): a dot per frame, so spacing shows, a bigger dot with its\n"
         "number on each key, and a ring where the node is on each tile.\n\n"
         "--fit frames the named nodes on every frame of the shot with a temporary copy of\n"
-        "the camera, which keeps its direction; the camera itself is not touched.",
+        "the camera, which keeps its direction; the camera itself is not touched.\n\n"
+        '--camera "at=X,Y,Z to=X,Y,Z fov=DEG" shoots from a place instead of a camera node:\n'
+        "where it stands, the point it looks at, and the horizontal angle (default about 54)\n"
+        "or width=SIZE for an orthographic view. It is upright in the scene's up axis; looking\n"
+        "straight down, the screen's top is where Maya's top camera has it. Near and far take\n"
+        "in the whole scene. No camera is left in the scene.",
         examples(
             "bmaya shot -o shot.png",
             "bmaya shot --camera front --size 1200 -o front.png",
+            'bmaya shot --camera "at=95,70,95 to=0,8,0 fov=50" -o hall.png',
+            'bmaya shot --camera "at=0,100,0 to=0,0,0 width=40" -o plan.png',
             "bmaya shot --camera front --aspect 1:1 --light unlit -o front.png",
             "bmaya shot --frames 1,6,12,18,24 -o walk.png",
             "bmaya shot --frames 0:32 -o walk.png        # 12 evenly spaced frames of 0..32",
@@ -316,7 +323,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     shot.add_argument("-o", "--output", default="", metavar="FILE", help="where to write the PNG")
-    shot.add_argument("--camera", default="", help="camera to look through (default: the view)")
+    shot.add_argument(
+        "--camera",
+        default="",
+        metavar="NAME|PLACE",
+        help='camera to look through, or a place "at=X,Y,Z to=X,Y,Z fov=DEG|width=SIZE" '
+        "(default: the view)",
+    )
     add_frames(shot, "frames for a contact sheet")
     shot.add_argument("--size", type=int, default=0, help="longest side in pixels (default 800)")
     shot.add_argument(
@@ -475,7 +488,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     playblast.add_argument("output", metavar="OUT", help="walk.gif, walk.mp4, or a folder")
     add_frames(playblast, "frames to render (default: the playback range)")
-    playblast.add_argument("--camera", default="", help="camera to look through")
+    playblast.add_argument(
+        "--camera",
+        default="",
+        metavar="NAME|PLACE",
+        help='camera to look through, or a place "at=X,Y,Z to=X,Y,Z fov=DEG"',
+    )
     playblast.add_argument(
         "--size", type=int, default=0, help="longest side in pixels (default 640)"
     )

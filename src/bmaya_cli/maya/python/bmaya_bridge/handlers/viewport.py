@@ -41,7 +41,13 @@ from bmaya_bridge.handlers._offscreen import (
     viewer_transform,
 )
 from bmaya_bridge.handlers._timeline import resolve_frames
-from bmaya_bridge.handlers.framing import FIT_SAMPLES, fit_frames, fit_nodes, fitted_camera
+from bmaya_bridge.handlers.framing import (
+    FIT_SAMPLES,
+    fit_frames,
+    fit_nodes,
+    fitted_camera,
+    placed_camera,
+)
 from bmaya_bridge.handlers.trail import Trail, TrailPainter, build_trail, trail_nodes, trail_span
 
 MAX_FRAMES = 12
@@ -388,18 +394,21 @@ def shoot_frames(
     shoot: Shoot,
 ) -> dict[str, Any]:
     """Sets up camera, light, trail and framing for `shoot`, and puts everything back."""
-    camera = text_param(params, "camera")
+    place = params.get("camera") if isinstance(params.get("camera"), dict) else None
+    camera = "" if place else text_param(params, "camera")
     aspect = parse_aspect(text_param(params, "aspect"))
     light = parse_light(text_param(params, "light"))
     trail_paths = trail_nodes(text_param(params, "trail"))
     fit_paths = fit_nodes(text_param(params, "fit"))
     camera_path = camera_transform(camera) if camera else ""
     offscreen = bool(cmds.about(batch=True))
-    with scene_kept():
+    with scene_kept(), contextlib.ExitStack() as stack:
         trail = None
         if trail_paths:
             trail = build_trail(trail_paths, trail_span(requested), frames)
             fit_samples = sorted(set(fit_samples) | set(framespec.thin(trail.frames, FIT_SAMPLES)))
+        if place:
+            camera_path = stack.enter_context(placed_camera(place))
         if offscreen:
             camera_path = camera_path or default_camera()
         with (

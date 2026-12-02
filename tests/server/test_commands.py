@@ -283,6 +283,29 @@ def test_shot_moves_the_png_to_the_asked_place(
     assert default.read_bytes() == PNG
 
 
+def test_camera_by_place_is_parsed_before_maya() -> None:
+    assert commands.camera_param("ns:cam") == "ns:cam"
+    assert commands.camera_param("at=95,70,95 to=0,8,0 fov=50") == {
+        "at": [95.0, 70.0, 95.0],
+        "to": [0.0, 8.0, 0.0],
+        "fov": 50.0,
+    }
+    assert commands.camera_param(" to=0,0,0  at=0,100,0 width=40 ")["width"] == 40.0
+    for bad in (
+        "at=1,2,3",
+        "at=1,2,3 to=0,0,0 lens=35",
+        "at=1,2 to=0,0,0",
+        "at=1,2,3 to=0,0,0 fov=50 width=4",
+        "at=1,2,3 at=1,2,3 to=0,0,0",
+        "at=1,2,3 to=1,2,3",
+        "at=1,2,3 to=0,0,0 fov=180",
+        "at=nan,0,0 to=0,0,0",
+    ):
+        with pytest.raises(commands.CommandFailed) as caught:
+            commands.camera_param(bad)
+        assert caught.value.code == commands.EXIT_USAGE and "width" in caught.value.hint
+
+
 def test_views_maps_its_flags_and_moves_the_png(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:

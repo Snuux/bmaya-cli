@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import math
 from collections.abc import Iterator
+from typing import Any
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -16,6 +17,9 @@ FIT_SAMPLES = 60
 FIT_POINTS = 500
 MARGIN = 1.1
 FIT_CAMERA = "bmaya_fit_cam"
+PLACE_CAMERA = "bmaya_place_cam"
+FOV = 54.43
+NEAR_SHARE = 1e-4
 
 Box = tuple[list[float], list[float]]
 
@@ -89,10 +93,68 @@ def aim(camera: str, box: Box, shape: tuple[int, int]) -> None:
     position = [center[axis] + back[axis] * distance for axis in range(3)]
     cmds.xform(camera, worldSpace=True, translation=position)
     cmds.setAttr(camera_shape + ".centerOfInterest", distance)
+    clip_planes(camera_shape, distance, radius)
+
+
+def clip_planes(camera_shape: str, distance: float, radius: float) -> None:
+    """Near and far around a ball `radius` wide whose center is `distance` from the camera."""
     far = cmds.getAttr(camera_shape + ".farClipPlane")
     cmds.setAttr(camera_shape + ".farClipPlane", max(far, (distance + radius) * 2.0))
-    if not camera_lens.isOrtho():
-        cmds.setAttr(camera_shape + ".nearClipPlane", (distance - radius) * 0.5)
+    cmds.setAttr(
+        camera_shape + ".nearClipPlane", max((distance - radius) * 0.5, radius * NEAR_SHARE)
+    )
+
+
+def look_rotation(at: list[float], to: list[float]) -> list[float]:
+    """World rotation in degrees of a camera at `at` looking at `to`, upright."""
+    back = (om.MVector(at) - om.MVector(to)).normal()
+    z_up = cmds.upAxis(query=True, axis=True) == "z"
+    up = om.MVector(0, 0, 1) if z_up else om.MVector(0, 1, 0)
+    if (up ^ back).length() < 1e-6:
+        # Straight down or up: the screen-up Maya's own top camera has.
+        up = om.MVector(0, back.z, 0) if z_up else om.MVector(0, 0, -back.y)
+    right = (up ^ back).normal()
+    up = back ^ right
+    rows = [right.x, right.y, right.z, 0, up.x, up.y, up.z, 0, back.x, back.y, back.z, 0]
+    turn = om.MTransformationMatrix(om.MMatrix([*rows, 0, 0, 0, 1])).rotation()
+    return [math.degrees(angle) for angle in (turn.x, turn.y, turn.z)]
+
+
+def scene_ball() -> tuple[list[float], float] | None:
+    shapes = cmds.ls(type=("mesh", "nurbsSurface"), noIntermediate=True)
+    if not shapes:
+        return None
+    found = cmds.exactWorldBoundingBox(shapes)
+    low, high = found[:3], found[3:]
+    center = [(low[axis] + high[axis]) / 2.0 for axis in range(3)]
+    return center, max(0.5 * math.dist(low, high), 1e-3)
+
+
+@contextlib.contextmanager
+def placed_camera(place: dict[str, Any]) -> Iterator[str]:
+    """A camera at `place["at"]` looking at `place["to"]`, with `fov` or `width`; deleted after."""
+    width = place.get("width")
+    made = cmds.camera(name=PLACE_CAMERA, orthographic=bool(width))[0]
+    try:
+        camera = cmds.ls(made, long=True)[0]
+        camera_shape = cmds.listRelatives(camera, shapes=True, fullPath=True)[0]
+        cmds.setAttr(camera_shape + ".renderable", False)
+        cmds.setAttr(camera_shape + ".filmFit", 1)
+        if width:
+            cmds.setAttr(camera_shape + ".orthographicWidth", float(width))
+        else:
+            cmds.camera(camera_shape, edit=True, horizontalFieldOfView=place.get("fov") or FOV)
+        at = [float(value) for value in place["at"]]
+        to = [float(value) for value in place["to"]]
+        cmds.xform(camera, worldSpace=True, translation=at, rotation=look_rotation(at, to))
+        cmds.setAttr(camera_shape + ".centerOfInterest", math.dist(at, to))
+        ball = scene_ball()
+        if ball:
+            clip_planes(camera_shape, math.dist(at, ball[0]), ball[1])
+        yield camera
+    finally:
+        if cmds.objExists(made):
+            cmds.delete(made)
 
 
 @contextlib.contextmanager

@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 import shutil
 import sys
@@ -293,10 +294,44 @@ def deliver_png(reply: dict[str, Any], output: str) -> None:
     emit(reply)
 
 
+PLACE_HINT = (
+    'Write --camera "at=X,Y,Z to=X,Y,Z fov=DEGREES" (fov is the horizontal angle, default '
+    'about 54) or "at=X,Y,Z to=X,Y,Z width=SIZE" for an orthographic view; at, to, fov and '
+    "width are the keys."
+)
+
+
+def camera_param(raw: str) -> str | dict[str, Any]:
+    """A camera name, or with `=` a place: `at=95,70,95 to=0,8,0 fov=50` (or `width=40`)."""
+    if "=" not in raw:
+        return raw
+    place: dict[str, Any] = {}
+    for word in raw.split():
+        key, _, text = word.partition("=")
+        try:
+            numbers = [float(part) for part in text.split(",")]
+        except ValueError:
+            numbers = []
+        size = 3 if key in ("at", "to") else 1
+        known = key in ("at", "to", "fov", "width") and key not in place
+        if not known or len(numbers) != size or not all(map(math.isfinite, numbers)):
+            raise usage(f"Bad --camera word '{word}'.", PLACE_HINT)
+        place[key] = numbers if size == 3 else numbers[0]
+    if "at" not in place or "to" not in place:
+        raise usage("A --camera place needs both at= and to=.", PLACE_HINT)
+    if "fov" in place and "width" in place:
+        raise usage("A --camera place takes fov= or width=, not both.", PLACE_HINT)
+    if place["at"] == place["to"]:
+        raise usage("--camera at= and to= are the same point.", PLACE_HINT)
+    if not 0 < place.get("fov", 1) < 180 or place.get("width", 1) <= 0:
+        raise usage("fov is between 0 and 180 degrees, width above 0.", PLACE_HINT)
+    return place
+
+
 def cmd_shot(args: argparse.Namespace) -> int:
     params = {
         "max_size": args.size,
-        "camera": args.camera,
+        "camera": camera_param(args.camera),
         "frames": args.frames,
         "clip": args.clip,
         "aspect": args.aspect,

@@ -416,6 +416,51 @@ def check_screenshot_looks() -> str:
     return "render aspect, --aspect, unlit colors of an 8192 texture, soft and scene light ok"
 
 
+def red_cube(name: str, size: float, at: tuple[float, float, float]) -> str:
+    cube = cmds.polyCube(name=name, width=size, height=size, depth=size)[0]
+    cmds.move(*at, cube)
+    material = cmds.shadingNode("lambert", asShader=True, name=name + "_mat")
+    cmds.setAttr(material + ".color", 1, 0, 0, type="double3")
+    engine = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=name + "_SG")
+    cmds.connectAttr(material + ".outColor", engine + ".surfaceShader")
+    cmds.sets(cube, edit=True, forceElement=engine)
+    return cube
+
+
+def red_at(path: str, x: float, y: float) -> bool:
+    from PySide6 import QtGui
+
+    image = QtGui.QImage(path)
+    red, green, _, _ = image.pixelColor(int(image.width() * x), int(image.height() * y)).getRgb()
+    return red > 100 and red > 2 * green
+
+
+def check_placed_camera() -> str:
+    cmds.file(new=True, force=True)
+    red_cube("place_far", 2, (0, 0, -3))
+    cmds.file(modified=False)
+    nodes = sorted(cmds.ls())
+
+    plan = {"at": [0, 100, 0], "to": [0, 0, 0], "width": 10}
+    top = assert_read_only("get_viewport_screenshot", camera=plan, aspect="1:1", light="unlit")
+    assert red_at(top["path"], 0.5, 0.2) and not red_at(top["path"], 0.5, 0.8), "-Z is not up"
+    side = {"at": [0, 0, 30], "to": [0, 0, -3], "fov": 20}
+    near = assert_read_only("get_viewport_screenshot", camera=side, aspect="1:1", light="unlit")
+    assert red_at(near["path"], 0.5, 0.5) and not red_at(near["path"], 0.1, 0.5), "fov 20 missed"
+    assert sorted(cmds.ls()) == nodes, "the placed camera was left behind"
+    assert not cmds.file(query=True, modified=True), "the placed camera marked the scene modified"
+
+    cmds.file(new=True, force=True)
+    cmds.currentUnit(linear="m")
+    red_cube("place_metres", 1000, (0, 0, 0))
+    # Past a new camera's far plane of 10000.
+    far = {"at": [0, 0, 30000], "to": [0, 0, 0], "fov": 10}
+    metres = assert_read_only("get_viewport_screenshot", camera=far, aspect="1:1", light="unlit")
+    assert red_at(metres["path"], 0.5, 0.5), "a cube 30 km away was clipped"
+    cmds.file(new=True, force=True)
+    return "plan view with -Z up, fov, a metres scene 30 km away, nothing left behind ok"
+
+
 def check_bm_material() -> str:
     cmds.file(new=True, force=True)
     card = cmds.polyPlane(name="mat_card", width=10, height=10, axis=(0, 0, 1))[0]
@@ -3835,6 +3880,7 @@ EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bridge dispatch", check_bridge_dispatch),
     ("shared maya", check_shared_maya),
     ("screenshot looks", check_screenshot_looks),
+    ("placed camera", check_placed_camera),
     ("bm material", check_bm_material),
     ("scene materials", check_scene_materials),
     ("fbx frame rate", check_fbx_frame_rate),
