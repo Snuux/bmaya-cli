@@ -49,3 +49,8 @@ def test_instances_and_several_visible_shapes() -> None:
         "2 visible shapes on one transform: aShape, bShape",
     ]
     assert not any(p.blocking for p in problems)
+
+
+def test_a_gltf_export_writes_instances_and_every_shape() -> None:
+    facts = [shape("aShape", instances=2), shape("bShape"), shape("cShape", faces=0)]
+    assert classify(facts, gltf=True) == [Problem("cShape has no faces", True)]

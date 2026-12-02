@@ -1859,7 +1859,12 @@ def geometry_cases() -> list[str]:
     cmds.polySoftEdge(bevel, angle=40, constructionHistory=False)
     colored = cmds.polyCube(name="geo_colored", constructionHistory=False)[0]
     cmds.polyColorPerVertex(colored, rgb=(0.2, 0.4, 0.6), colorDisplayOption=True)
-    return [cube, bevel, colored]
+    pair = cmds.polyCube(name="geo_pair", constructionHistory=False)[0]
+    card = cmds.polyPlane(subdivisionsX=1, subdivisionsY=1, constructionHistory=False)[0]
+    cmds.parent(cmds.listRelatives(card, shapes=True)[0], pair, shape=True, relative=True)
+    cmds.delete(card)
+    copy = cmds.instance(bevel, name="geo_bevel_copy")[0]
+    return [cube, bevel, colored, pair, copy]
 
 
 def check_export_geometry() -> str:
@@ -1875,6 +1880,9 @@ def check_export_geometry() -> str:
             assert geometry["geo_cube"] == {"tris": 12, "materials": 2, "flat": 12}, geometry
             assert geometry["geo_bevel"]["flat"] == 32, geometry
             assert geometry["geo_colored"]["color_sets"], geometry
+            assert "geo_pair" not in geometry, geometry
+            lost = [issue.split(":")[0] for issue in reply["issues"]]
+            assert lost == ["geo_bevel", "geo_pair", "geo_bevel_copy"], reply["issues"]
             issues = compare(read(path), reply["expected"])
             assert issues == [], (preset, issues)
         wrong = {**reply["expected"], "geometry": {"geo_cube": {**geometry["geo_cube"]}}}
@@ -1887,13 +1895,15 @@ def check_export_geometry() -> str:
             return "FBX holds what the scene has, both presets; glTF skipped"
         path = WORK_DIR / "gltf" / "geometry.glb"
         reply = call("export_gltf", path=str(path), selection_only=True)
-        assert sorted(reply["expected"]["geometry"]) == sorted(made), reply["expected"]
-        issues = read_back(str(path), reply["expected"]).issues
+        geometry = reply["expected"]["geometry"]
+        assert sorted(geometry) == sorted(made), reply["expected"]
+        assert geometry["geo_pair"] == {"tris": 14, "materials": 1, "flat": 14}, geometry
+        issues = reply["issues"] + read_back(str(path), reply["expected"]).issues
         assert issues == [], issues
     finally:
         cmds.select(clear=True)
         cmds.delete(made)
-    return "FBX and glTF hold what the scene has"
+    return "FBX and glTF hold what the scene has; FBX loses a second shape"
 
 
 def check_import_gltf() -> str:

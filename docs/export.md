@@ -31,7 +31,8 @@ The meshes that go into the file are checked first:
 |---|---|
 | A mesh with no faces | Export refused. |
 | The opposite flag over inside-out faces, left by freezing a negative scale | Export refused: Maya draws the mesh the right way, the file gets it inside out. `bmaya cleanup NAME` clears the flag and turns the faces out. |
-| The opposite flag over faces stored the right way, instanced shapes, several visible shapes on one transform, unused intermediate shapes | Listed in `issues`; the file is written. |
+| The opposite flag over faces stored the right way, unused intermediate shapes | Listed in `issues`; the file is written. |
+| Several visible shapes on one transform, instanced shapes | FBX only, listed in `issues`: the FBX keeps one shape of the transform and writes a copy of the mesh for each instance. A glTF holds every shape, and instances share one mesh. |
 | Locked normals, left by imports, combines and normal edits | Listed in `issues`: the file keeps them, with a vertex for each different normal at a corner (a combined hat: 2320 vertices instead of 855). Unlocking them (`polyNormalPerVertex -unFreezeNormal`) gives the shading back to soft and hard edges and can change the look: compare a picture before and after. |
 
 `--ignore-checks` writes the file anyway and lists the problems in `issues`. `bmaya audit` reports the same problems.
@@ -42,7 +43,7 @@ The command line reads the written file back (the same reader as `bmaya inspect`
 
 - `written` lists each file with its size, mesh and joint counts and its takes.
 - `issues` adds what is wrong in the file: meshes that are missing or came out empty, scene joints that are not there (also the joints a skin needs when Include Children is off), a take that is missing, covers other frames than asked, has no curves, or whose keys are baked at another frame rate than the scene's, and an fps or up axis that differs.
-- Per mesh (a transform with one visible shape), `issues` also names what the file changed: another number of triangles (a mesh written subdivided), another number of flat triangles than the scene's hard edges give (more than 1% of the triangles apart; edges smoothed or normals replaced), fewer materials than the faces use, and vertex colours the scene has and the file lacks. More materials in the file, other vertex counts and tangents are not issues. `bmaya inspect` counts the same way.
+- Per mesh (in an FBX a transform with one visible shape; in a glTF all its visible shapes together), `issues` also names what the file changed: another number of triangles (a mesh written subdivided), another number of flat triangles than the scene's hard edges give (more than 1% of the triangles apart; edges smoothed or normals replaced), fewer materials than the faces use, and vertex colours the scene has and the file lacks. More materials in the file, other vertex counts and tangents are not issues. `bmaya inspect` counts the same way.
 
 A file that was not rewritten (read-only, or open in another program) fails the export instead of passing as an old file. Without a window the first FBX export after a texture change can fail in a UI callback; bmaya tries once more and adds `retried: true`.
 

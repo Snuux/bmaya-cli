@@ -238,39 +238,42 @@ def skin_joints(transforms: list[str]) -> list[str]:
     return out
 
 
-def geometry_of(transform: str) -> dict[str, Any] | None:
-    """What the file should hold of a transform's one visible mesh: triangles, materials,
+def geometry_of(transform: str, gltf: bool = False) -> dict[str, Any] | None:
+    """What the file should hold of a transform's visible meshes: triangles, materials,
     triangles whose corners share one normal (the way `bmaya inspect` counts them), and
-    colour sets. None with several visible shapes: the shape checks report those."""
+    colour sets. None with several visible shapes in an FBX: it keeps one, and the shape
+    checks report that."""
     shapes = cmds.listRelatives(
         transform, shapes=True, type="mesh", fullPath=True, noIntermediate=True
     )
-    if not shapes or len(shapes) > 1:
+    if not shapes or (len(shapes) > 1 and not gltf):
         return None
-    path = dag_path(shapes[0])
-    try:
-        mesh = om.MFnMesh(path)
-    except ValueError:
-        return None
-    _, shaders = mesh.getConnectedShaders(path.instanceNumber())
-    sizes = np.array(mesh.getVertices()[0], dtype=np.int64)
-    triangles = np.maximum(sizes - 2, 0)
+    tris = 0
     flat = 0
-    if len(sizes):
-        table = np.array([(n.x, n.y, n.z) for n in mesh.getNormals()])
-        corners = table[np.array(mesh.getNormalIds()[1], dtype=np.int64)]
-        starts = np.cumsum(sizes) - sizes
-        first = np.repeat(corners[starts], sizes, axis=0)
-        same = np.all(np.abs(corners - first) <= FLAT_GAP, axis=1)
-        flat = int(triangles[np.logical_and.reduceat(same, starts)].sum())
-    entry: dict[str, Any] = {
-        "tris": int(triangles.sum()),
-        "materials": len({shader for shader in shaders if shader >= 0}),
-        "flat": flat,
-    }
-    colors = mesh.getColorSetNames()
+    engines: set[str] = set()
+    colors: list[str] = []
+    for shape in shapes:
+        path = dag_path(shape)
+        try:
+            mesh = om.MFnMesh(path)
+        except ValueError:
+            return None
+        objects, shaders = mesh.getConnectedShaders(path.instanceNumber())
+        engines.update(om.MFnDependencyNode(objects[i]).name() for i in set(shaders) if i >= 0)
+        sizes = np.array(mesh.getVertices()[0], dtype=np.int64)
+        triangles = np.maximum(sizes - 2, 0)
+        tris += int(triangles.sum())
+        if len(sizes):
+            table = np.array([(n.x, n.y, n.z) for n in mesh.getNormals()])
+            corners = table[np.array(mesh.getNormalIds()[1], dtype=np.int64)]
+            starts = np.cumsum(sizes) - sizes
+            first = np.repeat(corners[starts], sizes, axis=0)
+            same = np.all(np.abs(corners - first) <= FLAT_GAP, axis=1)
+            flat += int(triangles[np.logical_and.reduceat(same, starts)].sum())
+        colors += [name for name in mesh.getColorSetNames() if name not in colors]
+    entry: dict[str, Any] = {"tris": tris, "materials": len(engines), "flat": flat}
     if colors:
-        entry["color_sets"] = list(colors)
+        entry["color_sets"] = colors
     return entry
 
 
@@ -279,6 +282,7 @@ def expectation(
     options: dict[str, Any],
     children: bool = True,
     name: Callable[[str], str] = leaf,
+    gltf: bool = False,
 ) -> dict[str, Any]:
     """What the written file should hold; the command line reads the file and compares.
     `name` is the name a node has in the file."""
@@ -300,7 +304,7 @@ def expectation(
     meshes = [name(transform) for transform in transforms]
     geometry = {}
     for transform, written in zip(transforms[:EXPECTED_LIMIT], meshes, strict=False):
-        entry = geometry_of(transform)
+        entry = geometry_of(transform, gltf)
         if entry is not None and meshes.count(written) == 1:
             geometry[written] = entry
     takes = []
@@ -316,8 +320,10 @@ def expectation(
     }
 
 
-def check_shapes(nodes: list[str], ignore: bool, animation: bool = False) -> list[str]:
-    blocking, issues = preflight(nodes)
+def check_shapes(
+    nodes: list[str], ignore: bool, animation: bool = False, gltf: bool = False
+) -> list[str]:
+    blocking, issues = preflight(nodes, gltf)
     meshes = mesh_transforms(nodes)
     joints = skin_joints(meshes)
     for node in nodes:
@@ -464,7 +470,7 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
     selection_only = bool_param(params, "selection_only")
     animations = gltf_animations(params, path)
     nodes = export_roots(selection_only, text_param(params, "names"))
-    issues = check_shapes(nodes, bool_param(params, "ignore_checks"), bool(animations))
+    issues = check_shapes(nodes, bool_param(params, "ignore_checks"), bool(animations), gltf=True)
     if cmds.upAxis(query=True, axis=True) == "z":
         issues.append(
             "the scene is Z-up and glTF is Y-up: the file is not turned, so it lies on its back "
@@ -477,7 +483,7 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
         "take": animations[0][0] if animations else "",
         "bake": [frame(animations[0][1]), frame(animations[0][2])] if animations else [],
     }
-    expected = expectation(nodes, options, name=gltf_name)
+    expected = expectation(nodes, options, name=gltf_name, gltf=True)
     expected["takes"] = [
         {"name": name, "frames": [frame(first), frame(last)]} for name, first, last in animations
     ]

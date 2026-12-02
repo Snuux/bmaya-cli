@@ -51,9 +51,9 @@ def facts_of(shape: str) -> ShapeFacts:
     )
 
 
-def shape_problems(transform: str) -> list[Problem]:
+def shape_problems(transform: str, gltf: bool = False) -> list[Problem]:
     shapes = cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []
-    return classify([facts_of(shape) for shape in shapes])
+    return classify([facts_of(shape) for shape in shapes], gltf)
 
 
 def mesh_transforms(nodes: list[str]) -> list[str]:
@@ -69,14 +69,14 @@ def mesh_transforms(nodes: list[str]) -> list[str]:
     return out
 
 
-def preflight(nodes: list[str]) -> tuple[list[str], list[str]]:
+def preflight(nodes: list[str], gltf: bool = False) -> tuple[list[str], list[str]]:
     """Problems of every mesh under the nodes, skin ones too: (blocking, the rest), each led by
     the mesh name."""
     blocking = []
     issues = []
     for transform in mesh_transforms(nodes):
         name = display_name(transform)
-        for problem in shape_problems(transform):
+        for problem in shape_problems(transform, gltf):
             (blocking if problem.blocking else issues).append(f"{name}: {problem.text}")
         shown = cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []
         for shape in shown:

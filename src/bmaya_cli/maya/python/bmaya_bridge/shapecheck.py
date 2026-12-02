@@ -29,7 +29,9 @@ def names(facts: list[ShapeFacts]) -> str:
     return shown
 
 
-def classify(facts: list[ShapeFacts]) -> list[Problem]:
+def classify(facts: list[ShapeFacts], gltf: bool = False) -> list[Problem]:
+    """With `gltf`, instances and several visible shapes are left out: a glTF export writes
+    every shape of a transform, and instances share one mesh."""
     visible = [fact for fact in facts if not fact.intermediate]
     unused = [fact for fact in facts if fact.intermediate and not fact.feeds]
     out = []
@@ -52,10 +54,10 @@ def classify(facts: list[ShapeFacts]) -> list[Problem]:
                     False,
                 )
             )
-        if fact.instances > 1:
+        if fact.instances > 1 and not gltf:
             text = f"{fact.name} is instanced under {fact.instances} transforms"
             out.append(Problem(text, False))
-    if len(visible) > 1:
+    if len(visible) > 1 and not gltf:
         text = f"{len(visible)} visible shapes on one transform: {names(visible)}"
         out.append(Problem(text, False))
     if unused:
