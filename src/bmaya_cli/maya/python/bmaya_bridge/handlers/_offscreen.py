@@ -5,9 +5,11 @@ import glob
 import os
 import re
 from collections.abc import Iterator
+from typing import Any
 
 from maya import cmds
 
+from bmaya_bridge import statespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
     frame,
@@ -45,6 +47,12 @@ UNTONEMAPPED_VIEW = "Un-tone-mapped"
 TEXTURE_CLAMP = "hardwareRenderingGlobals.enableTextureMaxRes"
 
 
+ANTI_ALIASING = (
+    ("hardwareRenderingGlobals.multiSampleEnable", True),
+    ("hardwareRenderingGlobals.multiSampleCount", 4),
+)
+
+
 @contextlib.contextmanager
 def render_settings(prefix: str) -> Iterator[None]:
     saved = {
@@ -63,6 +71,23 @@ def render_settings(prefix: str) -> Iterator[None]:
         )
         cmds.setAttr("defaultRenderGlobals.imageFormat", saved["imageFormat"])
         cmds.setAttr("defaultRenderGlobals.animation", saved["animation"])
+
+
+@contextlib.contextmanager
+def anti_aliasing(params: dict[str, Any]) -> Iterator[None]:
+    """Smooth edges for the picture; an attribute the caller holds with --with stays theirs."""
+    items = [str(item) for item in (params.get("state") or {}).get("set") or []]
+    held = {plug for plug, _ in statespec.parse_sets(items)}
+    saved = []
+    try:
+        for plug, value in ANTI_ALIASING:
+            if plug not in held:
+                saved.append((plug, cmds.getAttr(plug)))
+                cmds.setAttr(plug, value)
+        yield
+    finally:
+        for plug, was in saved:
+            cmds.setAttr(plug, was)
 
 
 @contextlib.contextmanager

@@ -360,6 +360,19 @@ def check_screenshot_looks() -> str:
             "get_viewport_screenshot", camera="look_cam", max_size=1920, aspect="16:9"
         )
         assert (full_hd["width"], full_hd["height"]) == (1920, 1080), full_hd
+        assert any(center_color(full_hd["path"])), "the 1920x1080 picture is black"
+
+        enable = "hardwareRenderingGlobals.multiSampleEnable"
+        count = "hardwareRenderingGlobals.multiSampleCount"
+        cmds.setAttr(enable, False)
+        cmds.setAttr(count, 2)
+        with _offscreen.anti_aliasing({}):
+            assert cmds.getAttr(enable) is True and cmds.getAttr(count) == 4
+        assert cmds.getAttr(enable) is False and cmds.getAttr(count) == 2
+        held = {"state": {"set": [f"{count}=2"]}}
+        with _offscreen.anti_aliasing(held):
+            assert cmds.getAttr(enable) is True and cmds.getAttr(count) == 2
+        assert cmds.getAttr(enable) is False
 
         unlit = assert_read_only("get_viewport_screenshot", camera="look_cam", light="unlit")
         assert unlit["light"] == "unlit", unlit

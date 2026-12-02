@@ -29,6 +29,7 @@ from bmaya_bridge.handlers._images import (
     new_image_path,
 )
 from bmaya_bridge.handlers._offscreen import (
+    anti_aliasing,
     full_size_textures,
     lighting_mode,
     ogs_frame,
@@ -401,7 +402,10 @@ def shoot_frames(
             fit_samples = sorted(set(fit_samples) | set(framespec.thin(trail.frames, FIT_SAMPLES)))
         if offscreen:
             camera_path = camera_path or default_camera()
-        with framed(camera_path, fit_paths, fit_samples, aspect, offscreen) as shooting:
+        with (
+            framed(camera_path, fit_paths, fit_samples, aspect, offscreen) as shooting,
+            anti_aliasing(params),
+        ):
             if offscreen:
                 result = capture_offscreen(shooting, aspect, light, trail, shoot)
             else:
