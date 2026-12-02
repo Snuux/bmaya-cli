@@ -19,6 +19,7 @@ from bmaya_bridge.handlers._common import (
     leaf,
     listing,
     number_text,
+    resolve,
     rnd,
     scene_kept,
     select_only,
@@ -337,7 +338,9 @@ def check_shapes(nodes: list[str], ignore: bool, animation: bool = False) -> lis
     return blocking + issues
 
 
-def export_roots(selection_only: bool) -> list[str]:
+def export_roots(selection_only: bool, names: str = "") -> list[str]:
+    if names:
+        return [resolve(name.strip()) for name in names.split(",") if name.strip()]
     if selection_only:
         nodes = cmds.ls(selection=True, long=True, objectsOnly=True) or []
         if not nodes:
@@ -366,7 +369,8 @@ def export_fbx(params: dict[str, Any]) -> dict[str, Any]:
     animation = bool_param(params, "animation") or bool(clip)
 
     selection = cmds.ls(selection=True, long=True) or []
-    nodes = export_roots(selection_only)
+    names = text_param(params, "names")
+    nodes = export_roots(selection_only, names)
 
     options: dict[str, Any] = dict(PRESETS[preset])
     options.update(COMMON_OPTIONS)
@@ -386,7 +390,9 @@ def export_fbx(params: dict[str, Any]) -> dict[str, Any]:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         apply_options(options)
-        retried = run_fbx_export(path, selection_only)
+        if names:
+            cmds.select(nodes, replace=True, noExpand=True)
+        retried = run_fbx_export(path, selection_only or bool(names))
     finally:
         mel.eval("FBXExportSplitAnimationIntoTakes -clear")
         select_only(selection)
@@ -457,7 +463,7 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
     binary = path.lower().endswith(".glb")
     selection_only = bool_param(params, "selection_only")
     animations = gltf_animations(params, path)
-    nodes = export_roots(selection_only)
+    nodes = export_roots(selection_only, text_param(params, "names"))
     issues = check_shapes(nodes, bool_param(params, "ignore_checks"), bool(animations))
     if cmds.upAxis(query=True, axis=True) == "z":
         issues.append(

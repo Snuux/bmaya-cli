@@ -87,8 +87,8 @@ UNRECORDED: dict[str, Handler] = {
     "bake_uv": without_undo(uv.bake_uv),
     "get_skin_info": without_undo(stateful(skin.get_skin_info)),
     "save_skin_weights": without_undo(skin.save_skin_weights),
-    "export_fbx": without_undo(export.export_fbx),
-    "export_gltf": without_undo(export.export_gltf),
+    "export_fbx": without_undo(stateful(export.export_fbx)),
+    "export_gltf": without_undo(stateful(export.export_gltf)),
     "plan_game_export": without_undo(game_export.plan_game_export),
     "export_game_file": without_undo(game_export.export_game_file),
 }

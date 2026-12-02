@@ -153,6 +153,8 @@ STATEFUL = frozenset(
         "get_topology",
         "get_uv",
         "get_skin_info",
+        "export_fbx",
+        "export_gltf",
     }
 )
 

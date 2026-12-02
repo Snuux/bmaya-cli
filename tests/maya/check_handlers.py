@@ -1349,6 +1349,15 @@ def check_export_fbx() -> str:
     assert mel.eval("FBXExportTriangulate -q") == 0, "unity triangulate not applied"
     assert mel.eval("FBXExportCameras -q") == 0, "cameras not turned off"
 
+    cmds.select(clear=True)
+    held = {"set": ["crate.tx=7"]}
+    named = call("export_fbx", path=str(WORK_DIR / "named.fbx"), names="crate", state=held)
+    assert named["nodes"]["items"] == ["crate"] and named["state"], named
+    assert [mesh.name for mesh in read(WORK_DIR / "named.fbx").meshes] == ["crate"]
+    assert cmds.getAttr("crate.tx") != 7 and not cmds.ls(selection=True), "state or selection"
+    expect_error("export_fbx", "No object named", path=str(target), names="no_such_node")
+    cmds.select("crate", replace=True)
+
     from_zero = call("export_fbx", path=str(target), animation=True, start="0", end="5")
     assert from_zero["options"]["bake"] == [0, 5], from_zero["options"]
     old_cli = call("export_fbx", path=str(target), animation=True, start=0, end=0)
@@ -1827,6 +1836,8 @@ def check_export_gltf() -> str:
     assert [round(s * 24, 3) for s in nod_take.seconds] == [2, 4], nod_take
     static = call("export_gltf", path=str(folder / "static.glb"), selection_only=True)
     assert static["options"]["animations"] == [] and not read(folder / "static.glb").takes
+    named = call("export_gltf", path=str(folder / "named.glb"), names="crate")
+    assert named["nodes"]["items"] == ["crate"], named
 
     expect_error("export_gltf", ".glb or .gltf", path=str(WORK_DIR / "hero.fbx"))
     expect_error("export_gltf", "cannot go with", path=str(target), clips=True, clip="nod")

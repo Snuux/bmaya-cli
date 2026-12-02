@@ -16,11 +16,13 @@ from bmaya_cli.commands import (
     OLD_MODULE_HINT,
     CommandFailed,
     absolute,
+    check_echoes,
     emit,
     manager_for,
     note_autostart,
     timed_out,
     usage,
+    with_state,
 )
 from bmaya_cli.modelfile import ReadBack, listing, read_back
 from bmaya_cli.sessions import SessionManager
@@ -56,6 +58,7 @@ def export_file(args: argparse.Namespace, params: dict[str, Any]) -> dict[str, A
             back = read_back(reply["path"], reply.get("expected"))
     finally:
         note_autostart(manager)
+    check_echoes("export_fbx", params, reply)
     return checked(reply, back)
 
 
@@ -70,6 +73,7 @@ def export_gltf(args: argparse.Namespace, params: dict[str, Any]) -> dict[str, A
         reply = manager.call("export_gltf", params)
     finally:
         note_autostart(manager)
+    check_echoes("export_gltf", params, reply)
     return checked(reply, read_back(reply["path"], reply.get("expected")))
 
 
@@ -81,6 +85,11 @@ def check_arguments(args: argparse.Namespace) -> None:
                 "--game-exporter writes to the paths set on the Game Exporter nodes.",
             )
         used = [flag for flag in FILE_ONLY_FLAGS if getattr(args, flag)]
+        if args.names or args.with_values:
+            raise usage(
+                "Node names and --with cannot go with --game-exporter.",
+                "The Game Exporter nodes carry their own sets; export named nodes to a FILE.",
+            )
         if used:
             names = ", ".join("--" + flag for flag in used)
             raise usage(
@@ -94,6 +103,11 @@ def check_arguments(args: argparse.Namespace) -> None:
             "Give the file to write, or --game-exporter.",
             "bmaya export hero.fbx --preset godot, or bmaya export --game-exporter to export "
             "the way the scene's Game Exporter nodes are set up.",
+        )
+    if args.names and args.selection:
+        raise usage(
+            "Give node names or --selection, not both.",
+            "Names right after FILE export those nodes; --selection exports what is selected.",
         )
     if is_gltf(args.path):
         used = [flag for flag in FBX_ONLY_FLAGS if getattr(args, flag)]
@@ -254,6 +268,7 @@ def cmd_export(args: argparse.Namespace) -> int:
         return EXIT_OK
     params = {
         "path": absolute(args.path),
+        "names": ",".join(args.names),
         "preset": args.preset,
         "selection_only": args.selection,
         "animation": args.animation,
@@ -265,7 +280,8 @@ def cmd_export(args: argparse.Namespace) -> int:
     if is_gltf(args.path):
         params.pop("preset")
         params["clips"] = args.clips
+        params = with_state(args, "export_gltf", params)
         emit(export_gltf(args, params))
         return EXIT_OK
-    emit(export_file(args, params))
+    emit(export_file(args, with_state(args, "export_fbx", params)))
     return EXIT_OK

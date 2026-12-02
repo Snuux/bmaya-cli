@@ -18,6 +18,8 @@ Units are not converted. `FBXExportConvertUnitString` has no effect in Maya 2027
 
 The path must end in `.fbx`. Missing folders are created, and the selection is restored after export.
 
+Node names right after the file (`bmaya export out/bush.glb bush_a bush_b`) export those nodes with their children; `--selection` exports the selected ones; with neither, the whole scene goes. `--with NODE.ATTR=VALUE` holds a value only while the file is written and puts it back after, as it does for `shot`: `--with bush_a.t=0,0,0` writes a prop at the origin without moving it in the scene. The result lists the held values in `state`. Names and `--with` do not go with `--game-exporter`.
+
 
 Both FBX and glTF exports list in `issues` what the file cannot carry: blend shape weights driven by Maya nodes (the targets are written, the driver is not), and, without `--animation`, joints that constraints, driven keys or node networks set (only their current pose is written). Drive those in the engine. `bmaya object NAME` shows each driver.
 

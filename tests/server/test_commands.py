@@ -185,6 +185,7 @@ def test_relative_paths_are_resolved_where_the_command_runs(
     exported = run(capsys, "export", "out/hero.fbx", "--preset", "unreal", "--selection")[1]["got"]
     assert exported == {
         "path": f"{here}/out/hero.fbx",
+        "names": "",
         "preset": "unreal",
         "selection_only": True,
         "animation": False,

@@ -1136,7 +1136,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Writes an FBX file. Units are not converted: the scene unit is what the importer\n"
         "sees. The unreal preset triangulates and writes smoothing groups. --animation bakes\n"
         "the playback range, or --start/--end, or the frames of --clip (which implies\n"
-        "--animation), into one take named after the clip or the file.\n"
+        "--animation), into one take named after the clip or the file. NAMEs right after\n"
+        "FILE export those nodes with their children instead of the whole scene; --with\n"
+        "holds a value only while the file is written, a prop moved to the origin say.\n"
         "FILE.glb or FILE.gltf writes glTF through maya-glb-io (`bmaya install --gltf`): Y-up,\n"
         "metres, textures embedded in .glb and copied next to .gltf, every moving node sampled\n"
         "each frame (keys, constraints, IK). --clips writes every clip of the scene as its own\n"
@@ -1154,6 +1156,7 @@ def build_parser() -> argparse.ArgumentParser:
         "the copies, for engines that look for them there.",
         examples(
             "bmaya export hero.fbx",
+            "bmaya export out/bush.glb bush_a --with bush_a.t=0,0,0   # at the origin",
             "bmaya export out/walk.fbx --preset unreal --selection --animation --start 0 --end 24",
             "bmaya export out/walk.fbx --preset godot --selection --clip zombie_walk",
             "bmaya export out/zombie.glb --clips               # every clip, one file",
@@ -1165,6 +1168,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export.add_argument(
         "path", metavar="FILE", nargs="?", default="", help="target .fbx, .glb or .gltf file"
+    )
+    export.add_argument(
+        "names", metavar="NAME", nargs="*", help="nodes to export, right after FILE"
     )
     export.add_argument("--preset", default="", help="unity (default), unreal or godot")
     export.add_argument("--selection", action="store_true", help="export only the selection")
@@ -1454,7 +1460,7 @@ def build_parser() -> argparse.ArgumentParser:
     demo.add_argument("--out", type=Path, default=Path("demo"), help="output folder")
     for reader in (obj, shot, views, audit, diff, topo, uv, skin):
         add_state(reader)
-    for sampler in (playblast, motion):
+    for sampler in (playblast, motion, export):
         add_state(sampler, at=False)
     lines = []
     for title, topic, names in GROUPS:

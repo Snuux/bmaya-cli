@@ -330,6 +330,33 @@ def test_gltf_arguments(capsys: Output) -> None:
         assert "error:" in capsys.readouterr().err
 
 
+def test_named_nodes_with_a_held_state(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def holding(params: dict[str, Any]) -> dict[str, Any]:
+        return {**exporter("arm.glb", ARM)(params), "state": [{"set": "bush_a.t"}]}
+
+    target = str(tmp_path / "bush.glb")
+    argv = (target, "bush_a", "bush_b", "--with", "bush_a.t=0,0,0")
+    code, out, _ = export_gltf(home, make_bridge, capsys, holding, *argv)
+    assert code == 0
+    assert out["got"]["names"] == "bush_a,bush_b"
+    assert out["got"]["state"] == {"at": "", "set": ["bush_a.t=0,0,0"]}
+    assert out["state"] == [{"set": "bush_a.t"}]
+    handler = exporter("arm.glb", ARM)
+    code, _, err = export_gltf(home, make_bridge, capsys, handler, *argv)
+    assert code == 1 and "older bmaya bridge" in err
+
+
+def test_names_and_with_go_with_a_file_only(capsys: Output) -> None:
+    for argv in (
+        ["export", "a.fbx", "crate", "--selection"],
+        ["export", "--game-exporter", "--with", "crate.tx=0"],
+    ):
+        assert main(argv) == 2, argv
+        assert "error:" in capsys.readouterr().err
+
+
 def test_gltf_export_on_an_old_maya_module(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:
