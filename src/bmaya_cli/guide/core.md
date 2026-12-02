@@ -43,6 +43,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 | rebuild, reduce or clean a whole mesh (remesh loses UVs and skin) | `remesh`, `reduce`, `cleanup` | model |
 | find edge loops, tubes, joint places | `topo NAME` | model |
 | check UVs and texture fit, bake maps | `uv NAME` | uv |
+| make a material from a screen colour, list materials | `bm.material`, `scene --materials` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |

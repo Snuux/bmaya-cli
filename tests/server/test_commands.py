@@ -78,8 +78,10 @@ def test_scene_flags_become_command_params(
     bridge = one_maya(home, make_bridge, echo("get_scene_info"))
     code, out, _ = run(capsys, "scene", "-q", "barrel", "--type", "mesh", "-n", "5")
     assert code == 0
-    assert out == {"got": {"query": "barrel", "node_type": "mesh", "limit": 5}}
+    assert out == {"got": {"query": "barrel", "node_type": "mesh", "limit": 5, "materials": False}}
     assert bridge.requests[-1]["client"] == "tester"
+    code, out, _ = run(capsys, "scene", "--materials")
+    assert code == 0 and out["got"]["materials"] is True
 
 
 @pytest.mark.parametrize(

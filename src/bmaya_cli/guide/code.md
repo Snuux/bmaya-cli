@@ -33,7 +33,7 @@ Use them instead of writing your own skinning math, `MItMeshEdge` loops or matri
 
 ## Colours
 
-A material colour is stored in the scene's rendering space (ACEScg by default), not as it looks: a lambert colour of 0.5 shows as 187, not 128, in `shot --light unlit`. `bm.material` takes the colour as it looks on screen, `"#c82828"` or `(r, g, b)` from 0 to 1, and stores what shows that colour. Running the same build again returns the material when the name already has that colour or texture; a different one raises.
+A material colour is stored in the scene's rendering space (ACEScg by default), not as it looks: a lambert colour of 0.5 shows as 187, not 128, in `shot --light unlit`. `bm.material` takes the colour as it looks on screen, `"#c82828"` or `(r, g, b)` from 0 to 1, and stores what shows that colour. Running the same build again returns the material when the name already has that colour or texture; a different one raises. `bmaya scene --materials` reports every material's colour both ways, its texture and where it is assigned.
 
 ```bash
 bmaya exec <<'PY'

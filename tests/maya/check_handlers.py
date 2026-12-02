@@ -442,6 +442,41 @@ def check_bm_material() -> str:
     return f"unlit pixels {seen} in ACEScg and linear Rec.709, same look reused, texture ok"
 
 
+def check_scene_materials() -> str:
+    cmds.file(new=True, force=True)
+    whole = cmds.polyCube(name="mat_whole")[0]
+    parts = cmds.polyCube(name="mat_parts")[0]
+    bm_run("bm.material('red', '#c82828')\nbm.material('spare', '#808080')")
+    cmds.sets(whole, edit=True, forceElement="redSG")
+    green = bm_run("result = bm.material('green', (0, 1, 0))")
+    cmds.sets(parts + ".f[0:1]", edit=True, forceElement=green + "SG")
+    missing = cmds.shadingNode("file", asTexture=True)
+    cmds.setAttr(missing + ".fileTextureName", "C:/nowhere/wood.png", type="string")
+    wood = cmds.shadingNode("phong", asShader=True, name="wood")
+    cmds.connectAttr(missing + ".outColor", wood + ".color")
+    try:
+        report = assert_read_only("get_scene_info", materials=True)
+        assert report["space"] == "ACEScg", report
+        rows = {row["name"]: row for row in report["materials"]["items"]}
+        assert sorted(rows) == ["green", "openPBR_shader1", "red", "spare", "wood"], sorted(rows)
+        assert report["materials"]["total"] == 5 and report["unused"] == 2, report
+        red = rows["red"]
+        assert red["type"] == "lambert" and red["color"]["screen"] == "#c82828", red
+        assert red["color"]["stored"] == [0.3623, 0.0603, 0.0327], red
+        assert red["assigned"] == {"items": ["mat_whole"], "shown": 1, "total": 1}, red
+        assert "faces" not in red and red["texture"] is None, red
+        assert rows["green"]["faces"] and rows["openPBR_shader1"]["faces"], rows
+        assert rows["openPBR_shader1"]["assigned"]["items"] == ["mat_parts"], rows
+        assert rows["wood"]["color"] is None, rows["wood"]
+        assert rows["wood"]["texture"] == {"path": "C:/nowhere/wood.png", "found": False}
+        assert rows["spare"]["assigned"]["total"] == 0, rows["spare"]
+        limited = call("get_scene_info", materials=True, query="re", limit=1)
+        assert limited["materials"]["shown"] == 1 and limited["materials"]["total"] == 3, limited
+    finally:
+        cmds.file(new=True, force=True)
+    return f"{report['materials']['total']} materials, {report['unused']} unused, faces, textures"
+
+
 def check_audit_mesh() -> str:
     cmds.select("crate", replace=True)
     by_selection = assert_read_only("audit_mesh")
@@ -3588,6 +3623,7 @@ EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("shared maya", check_shared_maya),
     ("screenshot looks", check_screenshot_looks),
     ("bm material", check_bm_material),
+    ("scene materials", check_scene_materials),
     ("fbx frame rate", check_fbx_frame_rate),
 ]
 

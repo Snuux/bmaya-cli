@@ -5,9 +5,9 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge import clients, lifecycle
+from bmaya_bridge import clients, colorspace, lifecycle
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _drivers, _gltf
+from bmaya_bridge.handlers import _drivers, _gltf, _material, _offscreen
 from bmaya_bridge.handlers._common import (
     anim_curves,
     bool_param,
@@ -34,6 +34,7 @@ ANIM_LIMIT = 40
 MAX_UNDO_STEPS = 50
 MAX_UI_ENTRIES = 200
 HISTORY_NOISE = {"groupId", "groupParts", "tweak"}
+ASSIGNED_LIMIT = 20
 
 FILE_TYPES = {
     ".ma": "mayaAscii",
@@ -97,10 +98,69 @@ def find_nodes(query: str, node_type: str) -> list[str]:
     return [node for node in nodes if root_of(node) not in camera_roots]
 
 
+def assigned_to(shader: str) -> tuple[list[str], bool]:
+    """The transforms a material is on, and whether it is on some of their faces only."""
+    engines = cmds.listConnections(shader + ".outColor", source=False, type="shadingEngine")
+    names = []
+    faces = False
+    for engine in dict.fromkeys(engines or []):
+        for member in cmds.sets(engine, query=True) or []:
+            node, _, component = member.partition(".")
+            faces = faces or bool(component)
+            if cmds.objectType(node, isAType="shape"):
+                node = cmds.listRelatives(node, parent=True, fullPath=True)[0]
+            names.append(display_name(node))
+    return list(dict.fromkeys(names)), faces
+
+
+def material_entry(shader: str, meshes: list[str], faces: bool, space: str) -> dict[str, Any]:
+    entry: dict[str, Any] = {"name": shader, "type": cmds.nodeType(shader)}
+    plug = _material.color_plug(shader)
+    node = _material.texture_node(plug) if plug else ""
+    entry["color"] = None
+    entry["texture"] = None
+    if node:
+        path = _material.texture_path(node)
+        entry["texture"] = {"path": path, "found": bool(_offscreen.texture_files(node))}
+    elif plug:
+        stored = cmds.getAttr(plug)[0]
+        screen = None
+        if space == colorspace.RAW or space in colorspace.TO_LINEAR_SRGB:
+            screen = colorspace.hex_color(colorspace.to_screen(stored, space))
+        entry["color"] = {"screen": screen, "stored": rnd_list(stored)}
+    entry["assigned"] = listing(meshes, ASSIGNED_LIMIT)
+    if faces:
+        entry["faces"] = True
+    return entry
+
+
+def scene_materials(query: str, limit: int) -> dict[str, Any]:
+    space = _material.rendering_space()
+    pattern = query if any(c in query for c in "*?") else f"*{query}*"
+    if query:
+        shaders = cmds.ls(pattern, materials=True, recursive=True)
+    else:
+        shaders = cmds.ls(materials=True)
+    defaults = set(cmds.ls(defaultNodes=True) or [])
+    found = []
+    for shader in shaders or []:
+        meshes, faces = assigned_to(shader)
+        if meshes or shader not in defaults:
+            found.append((shader, meshes, faces))
+    items = [material_entry(*row, space) for row in found[:limit]]
+    return {
+        "space": space,
+        "materials": {"items": items, "shown": len(items), "total": len(found)},
+        "unused": sum(1 for _, meshes, _ in found if not meshes),
+    }
+
+
 def get_scene_info(params: dict[str, Any]) -> dict[str, Any]:
     query = text_param(params, "query")
     node_type = text_param(params, "node_type")
     limit = int_param(params, "limit", 50, 1, 500)
+    if bool_param(params, "materials"):
+        return scene_materials(query, limit)
 
     nodes = find_nodes(query, node_type)
     selection = cmds.ls(selection=True) or []

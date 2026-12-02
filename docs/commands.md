@@ -4,7 +4,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 
 | Command | What it does |
 |---|---|
-| `bmaya scene [-q QUERY] [-t TYPE] [-n LIMIT]` | File, unit, up axis, fps, frame range, selection, nodes. |
+| `bmaya scene [-q QUERY] [-t TYPE\|--materials] [-n LIMIT]` | File, unit, up axis, fps, frame range, selection, nodes. `--materials` lists materials instead: colour as on screen and as stored, texture file and whether it is found, where each is assigned, how many are unused. |
 | `bmaya object NAME` | One node: transform, bounding box, mesh counts, UV sets, materials, history, keys; `drivers` (constraints, driven keys, connections, node networks and what they read); a mesh's `deformers` in order, with blend shape targets, weights and their drivers. |
 | `bmaya exec [CODE] [-f FILE]` | Runs Python in Maya with `cmds`, `mel`, `om` and the `bm` helpers loaded (points, matrices, turns, topology, mirror twins, closest points, linear skinning as numpy arrays in the scene unit; `bm.material` from a colour as it looks on screen). Assign to `result` to return data. One undo step per call. Code also comes from stdin. |
 | `bmaya shot [-o FILE] [--camera C] [--frames 1,12,24\|0:30:2\|--clip NAME] [--size N] [--aspect W:H] [--light unlit\|soft\|scene] [--trail A,B] [--fit A,B]` | Writes a PNG of the viewport and prints its path. `--frames` makes a contact sheet (a range is thinned to 12 tiles), `--aspect` sets the frame shape, `--light` the lighting for this shot, `--trail` draws node paths with a dot per frame, `--fit` frames nodes on every frame without moving the camera. |

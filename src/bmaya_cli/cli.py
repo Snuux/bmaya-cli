@@ -180,15 +180,22 @@ def build_parser() -> argparse.ArgumentParser:
         "list the scene: file, units, up axis, fps, selection, nodes",
         "Prints the scene file, unit, up axis, fps, frame range, the selection and the nodes.\n"
         "Without filters the nodes are the top-level ones. `shown` and `total` say how many\n"
-        "matched.",
+        "matched.\n\n"
+        "--materials lists the materials instead: type, colour as it looks on screen and as\n"
+        "stored in the rendering space (`space`), texture file and whether it is found, the\n"
+        "nodes it is on (`faces` when only on some faces), and how many are on nothing\n"
+        "(`unused`). Maya's default materials are left out while nothing uses them.",
         examples(
             "bmaya scene",
             "bmaya scene --query barrel            # names containing 'barrel'; * and ? work",
             "bmaya scene --type joint --limit 200  # every joint",
+            "bmaya scene --materials               # colours, textures, where each is assigned",
         ),
     )
     scene.add_argument("-q", "--query", default="", help="name filter, substring or wildcard")
-    scene.add_argument("-t", "--type", default="", help="Maya node type: mesh, joint, camera, ...")
+    kind = scene.add_mutually_exclusive_group()
+    kind.add_argument("-t", "--type", default="", help="Maya node type: mesh, joint, camera, ...")
+    kind.add_argument("--materials", action="store_true", help="list the materials instead")
     scene.add_argument("-n", "--limit", type=int, default=0, help="most nodes to list (default 50)")
 
     obj = add(

@@ -201,7 +201,12 @@ def absolute(path: str) -> str:
 
 
 def cmd_scene(args: argparse.Namespace) -> int:
-    params = {"query": args.query, "node_type": args.type, "limit": args.limit}
+    params = {
+        "query": args.query,
+        "node_type": args.type,
+        "limit": args.limit,
+        "materials": args.materials,
+    }
     return forward(args, "get_scene_info", params)
 
 
