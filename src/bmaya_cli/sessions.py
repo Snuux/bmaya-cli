@@ -81,6 +81,7 @@ class SessionManager:
         store: StateStore | None = None,
         override: str = "",
         deadline: float | None = None,
+        reply_wait: float | None = None,
     ) -> None:
         self.home = home or bmaya_home()
         self.label = label
@@ -89,6 +90,7 @@ class SessionManager:
         self.launch_wait = LAUNCH_WAIT if launch_wait is None else launch_wait
         self.override = override.strip()
         self.deadline = deadline
+        self.reply_wait = reply_wait
         self._late_client: BridgeClient | None = None
         self.autostarted: Session | None = None
         self._store = store
@@ -219,7 +221,7 @@ class SessionManager:
             if command == "late_result":
                 return session, self._late_reply(client)
             try:
-                return session, client.request(command, params)
+                return session, client.request(command, params, wait=self.reply_wait)
             except BridgeCommandError as error:
                 if error.type != "Timeout" or self._seconds_left() <= 0:
                     raise

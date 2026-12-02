@@ -195,6 +195,26 @@ def test_timeout_reply_while_job_keeps_running(
     client.close()
 
 
+def test_a_caller_that_waits_less_than_the_bridge_is_answered_sooner(
+    make_bridge: Callable[..., BridgeServer],
+) -> None:
+    release = threading.Event()
+
+    def slow(params: dict[str, Any]) -> dict[str, Any]:
+        release.wait(10)
+        return {"done": True}
+
+    bridge = make_bridge({"slow": slow}, timeout=0.5)
+    client = Client(bridge.port, bridge.token)
+    assert "after 0.1 seconds" in client.call("slow", wait=0.1)["error"]["message"]
+    release.set()
+    assert client.call("late_result", {"wait": 5})["result"] == {"done": True}
+    release.clear()
+    assert "after 0.5 seconds" in client.call("slow", wait=30)["error"]["message"]
+    release.set()
+    client.close()
+
+
 def test_a_command_queued_behind_another_says_it_waits(
     make_bridge: Callable[..., BridgeServer],
 ) -> None:

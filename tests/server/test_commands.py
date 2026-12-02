@@ -810,6 +810,16 @@ def test_command_still_running_in_maya_exits_with_retry_code(
     assert "hint: Do not resend." in err
 
 
+def test_wait_tells_the_bridge_how_long_the_caller_waits(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    bridge = one_maya(home, make_bridge, {"get_scene_info": lambda params: {}})
+    run(capsys, "scene", "--wait", "5")
+    run(capsys, "scene")
+    asked = [request for request in bridge.requests if request["command"] == "get_scene_info"]
+    assert [request["wait"] for request in asked] == [5.0, 100.0]
+
+
 def test_no_maya_and_no_autostart_explains_how_to_start_one(home: Path, capsys: Output) -> None:
     code, out, err = run(capsys, "scene")
     assert code == commands.EXIT_ERROR

@@ -57,7 +57,11 @@ class Client:
         self.next_id = 0
 
     def call(
-        self, command: str, params: dict[str, Any] | None = None, token: str | None = None
+        self,
+        command: str,
+        params: dict[str, Any] | None = None,
+        token: str | None = None,
+        wait: float | None = None,
     ) -> dict[str, Any]:
         self.next_id += 1
         request = {
@@ -67,6 +71,8 @@ class Client:
             "command": command,
             "params": params or {},
         }
+        if wait is not None:
+            request["wait"] = wait
         self.sock.sendall(encode_frame(request))
         body = read_frame(self.sock)
         assert body is not None

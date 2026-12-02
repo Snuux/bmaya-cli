@@ -276,7 +276,10 @@ class BridgeServer:
             )
         chunked = command not in unchunked
         self.clients.touch(client)
-        job = self.dispatcher.submit(request_id, client, command, handler, params, chunked)
+        wait = request.get("wait")
+        if not isinstance(wait, (int, float)):
+            wait = None
+        job = self.dispatcher.submit(request_id, client, command, handler, params, chunked, wait)
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}
         return {"id": request_id, "ok": True, "result": job.result}

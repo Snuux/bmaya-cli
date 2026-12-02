@@ -127,6 +127,7 @@ def manager_for(args: argparse.Namespace, autostart: bool = True) -> SessionMana
         store=store,
         override=getattr(args, "session", "") or "",
         deadline=getattr(args, "started", time.monotonic()) + getattr(args, "wait", 0),
+        reply_wait=getattr(args, "wait", None),
     )
     MANAGERS.append(manager)
     return manager

@@ -143,8 +143,8 @@ def add_target(group: argparse._ArgumentGroup, top_level: bool) -> None:
         type=float,
         default=WAIT if top_level else argparse.SUPPRESS,
         metavar="SECONDS",
-        help=f"how long this call may take before exit code 3 (default {WAIT:g}): a command "
-        "that runs longer than the bridge's 50 s reply is waited for until then",
+        help=f"how long this call waits for the command before exit code 3 (default {WAIT:g}); "
+        "the command goes on in Maya and `bmaya wait` prints its result",
     )
 
 

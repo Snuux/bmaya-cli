@@ -171,7 +171,7 @@ def test_timeout_reply_then_session_recovers(home: Path, spawn: Spawn) -> None:
     spawn(timeout=0.5)
     slow = bmaya(home, "exec", "--wait", "0", "import time\ntime.sleep(2.5)\nresult = 'slow'")
     assert slow.code == 3
-    assert "still running in Maya after 0.5 seconds" in slow.err
+    assert "still running in Maya after 0 seconds" in slow.err
     assert "do not send it again" in slow.err
     assert bmaya(home, "sessions").json["sessions"][0]["busy"] is True
     assert bmaya(home, "wait").json["result"] == "slow"

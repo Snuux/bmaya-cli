@@ -100,20 +100,23 @@ class Dispatcher:
         handler: Handler,
         params: dict[str, Any],
         undo_chunk: bool = True,
+        wait: float | None = None,
     ) -> Job:
+        """`wait` is how long the caller will wait for the reply, when less than the timeout."""
+        seconds = self.timeout if wait is None else max(0.0, min(self.timeout, wait))
         job = Job(request_id, client, command, handler, params, undo_chunk)
         with self._queue_lock:
             self._queue.append(job)
         self._schedule(self._run_next)
-        if job.done.wait(self.timeout):
+        if job.done.wait(seconds):
             return job
-        self.journal.event("timeout", id=request_id, command=command, seconds=self.timeout)
+        self.journal.event("timeout", id=request_id, command=command, seconds=seconds)
         self.late[client] = job
         late = Job(request_id, client, command, handler, params)
         state = "running" if job.started else "waiting behind another client's command"
         late.error = {
             "type": TIMEOUT,
-            "message": f"'{command}' is still {state} in Maya after {self.timeout:g} seconds.",
+            "message": f"'{command}' is still {state} in Maya after {seconds:g} seconds.",
             "hint": WAIT_HINT,
         }
         return late
