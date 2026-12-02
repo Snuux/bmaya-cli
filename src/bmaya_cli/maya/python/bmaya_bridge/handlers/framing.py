@@ -130,6 +130,11 @@ def scene_ball() -> tuple[list[float], float] | None:
     return center, max(0.5 * math.dist(low, high), 1e-3)
 
 
+def tidy(values: list[float]) -> list[float]:
+    """Rounded, and -0.0 written as 0.0."""
+    return [round(value, 4) + 0.0 for value in values]
+
+
 def camera_info(camera: str, shape: tuple[int, int]) -> dict[str, Any]:
     """Where the camera stands and what it sees, in world space and the scene unit.
 
@@ -143,9 +148,9 @@ def camera_info(camera: str, shape: tuple[int, int]) -> dict[str, Any]:
     back = om.MVector(matrix[8], matrix[9], matrix[10]).normal()
     reach = cmds.getAttr(camera_shape + ".centerOfInterest")
     info: dict[str, Any] = {
-        "position": [round(value, 4) for value in position],
-        "rotation": [round(math.degrees(angle), 4) for angle in (turn.x, turn.y, turn.z)],
-        "target": [round(position[axis] - back[axis] * reach, 4) for axis in range(3)],
+        "position": tidy(position),
+        "rotation": tidy([math.degrees(angle) for angle in (turn.x, turn.y, turn.z)]),
+        "target": tidy([position[axis] - back[axis] * reach for axis in range(3)]),
     }
     if cmds.getAttr(camera_shape + ".orthographic"):
         info["width"] = round(cmds.getAttr(camera_shape + ".orthographicWidth"), 4)

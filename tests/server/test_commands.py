@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -10,11 +11,18 @@ from conftest import BridgeFactory
 from fake_bridge import FakeBridge, FakeError
 from test_launch import FakeLauncher
 
-from bmaya_cli import commands, sessions
+from bmaya_cli import commands, pngtext, sessions
 from bmaya_cli.cli import TOPICS, build_parser, main
 
-PNG = b"\x89PNG\r\n\x1a\n fake"
+HEADER = pngtext.SIGNATURE + pngtext.chunk(b"IHDR", bytes(13))
+PNG = HEADER + pngtext.chunk(b"IEND", b"")
 Output = pytest.CaptureFixture[str]
+
+
+def is_picture(path: Path) -> bool:
+    """The PNG Maya wrote, with bmaya's block after the header."""
+    raw = path.read_bytes()
+    return pngtext.read(path) is not None and raw.startswith(HEADER) and raw.endswith(PNG[33:])
 
 
 class Terminal(io.StringIO):
@@ -153,7 +161,7 @@ def test_anim_plot_moves_the_png_and_needs_a_name(
     target = tmp_path / "curves.png"
     argv = ["anim", "hips", "--plot", "-o", str(target), "--attrs", "ty,rx", "--frames", "0:30"]
     code, out, _ = run(capsys, *argv)
-    assert code == 0 and target.read_bytes() == PNG
+    assert code == 0 and is_picture(target)
     assert out["got"] == {
         "name": "hips",
         "attrs": "ty,rx",
@@ -276,12 +284,88 @@ def test_shot_moves_the_png_to_the_asked_place(
         "fit": "",
         "only": "",
     }
-    assert target.read_bytes() == PNG
+    assert is_picture(target)
     assert not temp.exists()
 
     default = Path(run(capsys, "shot")[1]["path"])
     assert default.parent == home / "shots"
-    assert default.read_bytes() == PNG
+    assert is_picture(default)
+
+
+def test_a_picture_remembers_its_camera_and_gives_it_back(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    camera = {
+        "name": "persp",
+        "position": [95.0, 70.0, 95.0],
+        "rotation": [-20.0, 45.0, 0.0],
+        "target": [0.0, 8.0, 0.0],
+        "fov": 50.0,
+        "near": 1.5,
+        "far": 600.0,
+    }
+
+    def screenshot(params: dict[str, Any]) -> dict[str, Any]:
+        made = tmp_path / "from-maya.png"
+        made.write_bytes(PNG)
+        reply = {"path": str(made), "frames": [1], "unit": "m", "up": "y", "camera": camera}
+        return {**reply, "view": "ACES", "got": params, "state": params.get("state")}
+
+    one_maya(home, make_bridge, {"get_viewport_screenshot": screenshot})
+    first = tmp_path / "hall.png"
+    run(capsys, "shot", "-o", str(first), "--with", "roof_*.visibility=off")
+    block = pngtext.read(first)
+    assert block == {
+        "tool": f"bmaya {commands.__version__}",
+        "command": "shot",
+        "scene": "hero.ma",
+        "frames": [1],
+        "unit": "m",
+        "up": "y",
+        "camera": camera,
+        "view": "ACES",
+        "with": ["roof_*.visibility=off"],
+    }
+    code, out, _ = run(capsys, "inspect", str(first))
+    assert code == 0 and out == {"path": first.as_posix(), "picture": block}
+
+    _, again, _ = run(capsys, "shot", "-o", str(tmp_path / "again.png"), "--camera", str(first))
+    assert again["got"]["camera"] == {
+        "at": [95.0, 70.0, 95.0],
+        "to": [0.0, 8.0, 0.0],
+        "rotation": [-20.0, 45.0, 0.0],
+        "fov": 50.0,
+        "near": 1.5,
+        "far": 600.0,
+    }
+
+    plain = tmp_path / "plain.png"
+    plain.write_bytes(PNG)
+    code, _, err = run(capsys, "inspect", str(plain))
+    assert code == 1 and "no bmaya block" in err and "hint:" in err
+    code, _, err = run(capsys, "shot", "--camera", str(plain))
+    assert code == commands.EXIT_USAGE and "holds no camera" in err
+
+
+def test_a_picture_block_holds_no_folder(tmp_path: Path) -> None:
+    args = build_parser().parse_args(
+        ["shot", "-o", "C:/Users/someone/out.png", "--with", "tex.fileTextureName=C:/Users/x.png"]
+    )
+    session = sessions.Session(
+        id="1",
+        port=1,
+        token="",
+        maya_version="2027",
+        scene="C:\\Users\\someone\\hall.ma",
+        busy=False,
+    )
+    reply = {"path": "C:/Users/someone/AppData/Local/Temp/bmaya/viewport.png", "frames": [1]}
+    target = tmp_path / "picture.png"
+    target.write_bytes(PNG)
+    pngtext.stamp(target, commands.picture_block(args, session.scene_name, reply))
+    text = json.dumps(pngtext.read(target))
+    assert "hall.ma" in text and "/" not in text and "\\" not in text, text
+    assert not re.search(r"[A-Za-z]:", text), text
 
 
 def test_camera_by_place_is_parsed_before_maya() -> None:
@@ -352,7 +436,7 @@ def test_views_maps_its_flags_and_moves_the_png(
         "clip": "",
         "fit": "",
     }
-    assert target.read_bytes() == PNG
+    assert is_picture(target)
     assert run(capsys, "views")[1]["got"]["names"] == ""
     assert run(capsys, "views", "a", "--compare", "mark")[1]["got"]["compare"] == "mark"
     rows = run(capsys, "views", "a", "--row", "", "--row", "k.rz=90 h.rx=5", "--fit", "k")[1]["got"]
@@ -563,7 +647,7 @@ def test_diff_draws_the_moves_or_says_why_not(
     target = tmp_path / "moved.png"
     drawn = run(capsys, "diff", "crate", "-o", str(target), "--views", "front")[1]
     assert drawn["got"]["image"] is True and drawn["got"]["views"] == "front"
-    assert target.read_bytes() == PNG and drawn["path"] == target.resolve().as_posix()
+    assert is_picture(target) and drawn["path"] == target.resolve().as_posix()
     assert run(capsys, "diff", "remeshed", "-o", str(tmp_path / "no.png"))[1]["note"]
     assert not (tmp_path / "no.png").exists()
     assert main(["diff", "crate", "--views", "front"]) == commands.EXIT_USAGE
@@ -622,7 +706,7 @@ def test_topo_report_and_picture(
     target = tmp_path / "out" / "loops.png"
     drawn = run(capsys, "topo", "hand_r", "-o", str(target), "--views", "front")[1]
     assert drawn["got"]["image"] is True and drawn["got"]["views"] == "front"
-    assert target.read_bytes() == PNG and drawn["path"] == target.resolve().as_posix()
+    assert is_picture(target) and drawn["path"] == target.resolve().as_posix()
     assert main(["topo", "hand_r", "--views", "front"]) == commands.EXIT_USAGE
     capsys.readouterr()
 

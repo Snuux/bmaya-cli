@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from bmaya_cli import pngtext
 from bmaya_cli.contents import Contents, Joint, Mesh, ModelFileError, Take
 from bmaya_cli.fbxcontents import read_fbx, read_fbx_layouts
 from bmaya_cli.fbxfile import MAGIC as FBX_MAGIC
@@ -356,9 +357,27 @@ def read_back(path: str, expected: dict[str, Any] | None) -> ReadBack:
     return ReadBack(written_entry(contents), issues, stale)
 
 
+def picture(file: Path) -> dict[str, Any]:
+    """What a bmaya picture remembers of how it was taken."""
+    if not file.is_file():
+        raise ModelFileError(f"No such file: {file.as_posix()}", "Check the path.")
+    block = pngtext.read(file)
+    if block is None:
+        raise ModelFileError(
+            f"{file.name} holds no bmaya block.",
+            "Only pictures bmaya wrote carry one (shot, views, anim --plot, and -o of diff, "
+            "topo and uv).",
+        )
+    return {"path": file.as_posix(), "picture": block}
+
+
 def cmd_inspect(args: argparse.Namespace) -> int:
     from bmaya_cli.commands import EXIT_OK, emit
 
+    file = Path(args.path)
+    if file.suffix.lower() == ".png":
+        emit(picture(file))
+        return EXIT_OK
     limit = max(1, min(args.limit or DEFAULT_LIMIT, MAX_LIMIT))
-    emit(report(read(args.path), limit, args.axes))
+    emit(report(read(file), limit, args.axes))
     return EXIT_OK

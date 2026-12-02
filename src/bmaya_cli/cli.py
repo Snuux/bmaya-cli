@@ -312,7 +312,9 @@ def build_parser() -> argparse.ArgumentParser:
         "in the whole scene. No camera is left in the scene.\n\n"
         "`camera` in the reply is the camera that took the picture (the fitted copy with\n"
         "--fit, at the first frame of a sheet): position, XYZ rotation, target, fov (the\n"
-        "picture's horizontal angle) or width, near and far, in the scene unit (`unit`, `up`).\n\n"
+        "picture's horizontal angle) or width, near and far, in the scene unit (`unit`, `up`).\n"
+        "The PNG keeps it too, with the scene file name, light and --with items (no folders):\n"
+        "`bmaya inspect PICTURE.png` prints them and --camera PICTURE.png shoots from there.\n\n"
         "--only A,B hides every mesh, curve and surface not under these nodes for this shot;\n"
         "lights stay as they are. --with takes * and ? in node names, so\n"
         "--with mall_roof_*.visibility=off hides a set by name.",
@@ -321,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya shot --camera front --size 1200 -o front.png",
             'bmaya shot --camera "at=95,70,95 to=0,8,0 fov=50" -o hall.png',
             'bmaya shot --camera "at=0,100,0 to=0,0,0 width=40" -o plan.png',
+            "bmaya shot --camera hall.png -o hall_after.png   # the camera of an older shot",
             "bmaya shot --only hero,crate --fit hero -o hero.png",
             'bmaya shot --with "mall_roof_*.visibility=off" -o inside.png',
             "bmaya shot --camera front --aspect 1:1 --light unlit -o front.png",
@@ -336,8 +339,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--camera",
         default="",
         metavar="NAME|PLACE",
-        help='camera to look through, or a place "at=X,Y,Z to=X,Y,Z fov=DEG|width=SIZE" '
-        "(default: the view)",
+        help='camera to look through, a place "at=X,Y,Z to=X,Y,Z fov=DEG|width=SIZE", or a '
+        "bmaya shot PNG to shoot from its camera (default: the view)",
     )
     add_frames(shot, "frames for a contact sheet")
     shot.add_argument("--size", type=int, default=0, help="longest side in pixels (default 800)")
@@ -1261,16 +1264,21 @@ def build_parser() -> argparse.ArgumentParser:
         "`normals: false` a mesh without normals, `color_sets` its vertex colours.\n"
         "`issues` lists empty meshes, unweighted vertices, glTF vertices repeated instead of\n"
         "shared, joint names used twice and missing textures.\n"
-        "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit.",
+        "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit.\n\n"
+        "A .png that bmaya wrote prints what it remembers of how it was taken: the bmaya\n"
+        "version, the command, the scene file name, frames, unit, up axis, camera, light, view\n"
+        "transform and --with items. `bmaya shot --camera PICTURE.png` shoots again from that\n"
+        "camera.",
         examples(
             "bmaya inspect hero.fbx",
             "bmaya inspect game/assets/hands.glb --axes   # joint axes too",
             "bmaya inspect walk.fbx --limit 200",
+            "bmaya inspect hall.png                       # how a bmaya picture was taken",
         ),
         module="modelfile",
         for_maya=False,
     )
-    inspect.add_argument("path", metavar="FILE", help=".fbx, .glb or .gltf file")
+    inspect.add_argument("path", metavar="FILE", help=".fbx, .glb, .gltf, or a bmaya .png")
     inspect.add_argument(
         "--axes", action="store_true", help="add the x, y and z axis of every joint"
     )

@@ -440,8 +440,9 @@ def shoot_frames(
                 result = capture_panel(shooting, aspect, light, trail, shoot)
             cmds.currentTime(frames[0], update=True)
             source = camera_path or view_camera()
-            seen = camera_info(shooting or source, shape)
-            result["camera"] = {**seen, "name": source.rsplit("|", 1)[-1]}
+            result["camera"] = camera_info(shooting or source, shape)
+            if not place:
+                result["camera"]["name"] = source.rsplit("|", 1)[-1]
 
     if light:
         result["light"] = light

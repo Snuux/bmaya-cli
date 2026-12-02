@@ -8,12 +8,13 @@ import time
 from pathlib import Path
 from typing import Any
 
+from bmaya_cli import __version__, pngtext
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
 from bmaya_cli.contents import ModelFileError
 from bmaya_cli.identity import client_label, sanitize
 from bmaya_cli.journal import pid_alive
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
-from bmaya_cli.sessions import MayaStarting, SessionError, SessionManager, bmaya_home
+from bmaya_cli.sessions import MayaStarting, Session, SessionError, SessionManager, bmaya_home
 from bmaya_cli.state import StateStore
 
 EXIT_OK = 0
@@ -202,15 +203,21 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
         )
 
 
-def call(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
+def call_session(
+    args: argparse.Namespace, command: str, params: dict[str, Any]
+) -> tuple[Session, dict[str, Any]]:
     params = with_state(args, command, params)
     manager = manager_for(args)
     try:
-        result = manager.call(command, params)
+        session, result = manager.call_session(command, params)
     finally:
         note_autostart(manager)
     check_echoes(command, params, result)
-    return result
+    return session, result
+
+
+def call(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
+    return call_session(args, command, params)[1]
 
 
 def forward(args: argparse.Namespace, command: str, params: dict[str, Any]) -> int:
@@ -284,9 +291,24 @@ def shot_target(output: str) -> Path:
     return target
 
 
-def deliver_png(reply: dict[str, Any], output: str) -> None:
-    """Moves the PNG Maya wrote to its temp folder where the caller asked, then prints the reply."""
-    target = shot_target(output)
+PICTURE_KEYS = ("frames", "unit", "up", "camera", "light", "view")
+
+
+def picture_block(args: argparse.Namespace, scene: str, reply: dict[str, Any]) -> dict[str, Any]:
+    """What a picture remembers of how it was taken. Pictures get shared, so no folders."""
+    block = {"tool": f"bmaya {__version__}", "command": args.command, "scene": scene}
+    block.update((key, reply[key]) for key in PICTURE_KEYS if key in reply)
+    items = getattr(args, "with_values", None) or []
+    held = [item for item in items if "/" not in item and "\\" not in item]
+    if held:
+        block["with"] = held
+    return block
+
+
+def deliver_png(args: argparse.Namespace, session: Session, reply: dict[str, Any]) -> None:
+    """Moves the PNG Maya wrote to its temp folder where the caller asked, notes in it how it
+    was taken, then prints the reply."""
+    target = shot_target(args.output)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(reply["path"], target)
@@ -295,6 +317,7 @@ def deliver_png(reply: dict[str, Any], output: str) -> None:
             f"The image was made but could not be written to {target}: {exc}",
             hint=f"It is still in {reply['path']}.",
         ) from exc
+    pngtext.stamp(target, picture_block(args, session.scene_name, reply))
     reply["path"] = target.as_posix()
     emit(reply)
 
@@ -306,8 +329,30 @@ PLACE_HINT = (
 )
 
 
+def picture_camera(path: str) -> dict[str, Any]:
+    """The camera a bmaya picture was taken with, placed again by position and rotation."""
+    try:
+        block = pngtext.read(Path(path))
+    except OSError as exc:
+        raise CommandFailed(f"Cannot read {path}: {exc}", code=EXIT_USAGE) from exc
+    camera = (block or {}).get("camera")
+    if not camera:
+        raise usage(
+            f"{path} holds no camera: only a `bmaya shot` picture does.",
+            "Pass a camera name or a place instead: " + PLACE_HINT,
+        )
+    place = {"at": camera["position"], "to": camera["target"], "rotation": camera["rotation"]}
+    for key in ("fov", "width", "near", "far"):
+        if key in camera:
+            place[key] = camera[key]
+    return place
+
+
 def camera_param(raw: str) -> str | dict[str, Any]:
-    """A camera name, or with `=` a place: `at=95,70,95 to=0,8,0 fov=50` (or `width=40`)."""
+    """A camera name, a picture to take the camera of, or with `=` a place:
+    `at=95,70,95 to=0,8,0 fov=50` (or `width=40`)."""
+    if raw.lower().endswith(".png"):
+        return picture_camera(raw)
     if "=" not in raw:
         return raw
     place: dict[str, Any] = {}
@@ -345,7 +390,7 @@ def cmd_shot(args: argparse.Namespace) -> int:
         "fit": args.fit,
         "only": args.only,
     }
-    deliver_png(call(args, "get_viewport_screenshot", params), args.output)
+    deliver_png(args, *call_session(args, "get_viewport_screenshot", params))
     return EXIT_OK
 
 
@@ -365,7 +410,7 @@ def cmd_views(args: argparse.Namespace) -> int:
         "clip": args.clip,
         "fit": args.fit,
     }
-    deliver_png(call(args, "get_model_views", params), args.output)
+    deliver_png(args, *call_session(args, "get_model_views", params))
     return EXIT_OK
 
 
@@ -421,11 +466,11 @@ def forward_image(args: argparse.Namespace, command: str, params: dict[str, Any]
     """JSON on stdout, or with -o the PNG Maya drew moved there; a reply without one is JSON."""
     if not args.output:
         return forward(args, command, params)
-    result = call(args, command, params)
+    session, result = call_session(args, command, params)
     if "path" not in result:
         emit(result)
         return EXIT_OK
-    deliver_png(result, args.output)
+    deliver_png(args, session, result)
     return EXIT_OK
 
 
@@ -530,7 +575,7 @@ def cmd_anim(args: argparse.Namespace) -> int:
         "clip": args.clip,
         "max_size": args.size,
     }
-    deliver_png(call(args, "plot_animation", params), args.output)
+    deliver_png(args, *call_session(args, "plot_animation", params))
     return EXIT_OK
 
 
