@@ -68,6 +68,8 @@ Maya's FBX plugin keeps baking at the frame rate of an earlier export in the sam
 
 `bmaya export FILE.glb` or `FILE.gltf` writes glTF 2.0 through [maya-glb-io](https://github.com/Snuux/maya-glb-io), an optional pure-Python library. It is a fork of [annomodtutorials/maya-glb-io](https://github.com/annomodtutorials/maya-glb-io) (MIT) with fixes for skinned export, units and constraint-driven animation, names kept across import and export, skinned Draco meshes and key reduction.
 
+The file holds the scene as it is: materials assigned to faces, hard and soft edges, locked normals, the current colour set as `COLOR_0`, every shape of a transform, and instances as one shared mesh. Vertices are shared where position, normal, UVs and colour agree, and no tangents are written: engines compute their own. A material colour is written as it looks in Maya: it is converted from the scene's rendering space (ACEScg in a new scene) to the linear Rec.709 that glTF wants, and back on import. An FBX holds the stored value instead.
+
 The library is not installed with bmaya. Install it once:
 
 ```bash
