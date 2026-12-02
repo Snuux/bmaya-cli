@@ -233,14 +233,19 @@ class SessionManager:
         return self.deadline - time.monotonic()
 
     def _late_reply(self, client: BridgeClient) -> dict[str, Any]:
-        self._late_client = client
         while True:
             wait = max(0.0, min(LATE_STEP, self._seconds_left()))
             try:
-                return client.request("late_result", {"wait": wait})
+                reply = client.request("late_result", {"wait": wait})
             except BridgeCommandError as error:
-                if error.type != "Timeout" or self._seconds_left() <= 0:
+                if error.type != "Timeout":
+                    self._late_client = client
                     raise
+                if self._seconds_left() <= 0:
+                    raise
+            else:
+                self._late_client = client
+                return reply
 
     def confirm_late(self) -> None:
         """Called once the caller has printed a late reply: until then the bridge keeps it, so

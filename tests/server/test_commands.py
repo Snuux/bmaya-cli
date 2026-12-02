@@ -1,5 +1,6 @@
 import io
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -779,6 +780,26 @@ def test_a_command_that_outruns_the_bridge_is_waited_for_until_wait(
     code, out, err = run(capsys, "exec", "--wait", "0", "build()")
     assert (code, out) == (commands.EXIT_RETRY, None)
     assert "still running" in err and len(asked) == 3
+
+
+def test_a_command_still_running_when_the_wait_ends_is_not_forgotten(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    still = FakeError("Timeout", "'execute_maya_code' is still running", "wait")
+    asked: list[dict[str, Any]] = []
+
+    def build(params: dict[str, Any]) -> dict[str, Any]:
+        raise still
+
+    def late(params: dict[str, Any]) -> dict[str, Any]:
+        asked.append(params)
+        time.sleep(params.get("wait", 0))
+        raise still
+
+    one_maya(home, make_bridge, {"execute_maya_code": build, "late_result": late})
+    code, _, err = run(capsys, "exec", "--wait", "0.3", "build()")
+    assert code == commands.EXIT_RETRY and "still running" in err
+    assert asked and not any(params.get("forget") for params in asked)
 
 
 def test_sessions_never_starts_maya_and_names_the_caller(
