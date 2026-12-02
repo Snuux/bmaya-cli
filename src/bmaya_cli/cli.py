@@ -299,7 +299,11 @@ def build_parser() -> argparse.ArgumentParser:
         "the shape of the render resolution; frame the subject first with\n"
         "cmds.viewFit('persp', all=True). --light changes the lighting for this shot only:\n"
         "unlit shows texture and base colors as they are, soft adds an even studio light,\n"
-        "scene uses the scene's lights.\n\n"
+        "day replaces the scene's lights with a sun that casts shadows and a fill, scene uses\n"
+        "the scene's lights. The soft and day lights follow the camera, so shadows read in\n"
+        "every picture; for a sun fixed in the scene, make a light with depth-map shadows and\n"
+        "use --light scene. A depth map treats glass as opaque: inside a closed building day\n"
+        "puts everything in the roof's shadow.\n\n"
         "--trail draws the world path of up to 4 nodes over the frames (or the playback\n"
         "range for one frame): a dot per frame, so spacing shows, a bigger dot with its\n"
         "number on each key, and a ring where the node is on each tile.\n\n"
@@ -327,6 +331,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya shot --only hero,crate --fit hero -o hero.png",
             'bmaya shot --with "mall_roof_*.visibility=off" -o inside.png',
             "bmaya shot --camera front --aspect 1:1 --light unlit -o front.png",
+            "bmaya shot --camera cam_aerial --light day -o location.png",
             "bmaya shot --frames 1,6,12,18,24 -o walk.png",
             "bmaya shot --frames 0:32 -o walk.png        # 12 evenly spaced frames of 0..32",
             "bmaya shot --clip zombie_walk -o walk.png   # a clip from `bmaya anim`",
@@ -372,7 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     shot.add_argument(
         "--light",
         default="",
-        choices=("unlit", "soft", "scene"),
+        choices=("unlit", "soft", "day", "scene"),
         help="lighting for this shot (default: as the viewport has it)",
     )
 
@@ -457,7 +462,7 @@ def build_parser() -> argparse.ArgumentParser:
     views.add_argument(
         "--light",
         default="",
-        choices=("unlit", "soft", "scene"),
+        choices=("unlit", "soft", "day", "scene"),
         help="lighting for --style shaded",
     )
     views.add_argument(
@@ -517,7 +522,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     playblast.add_argument("--aspect", default="", metavar="W:H", help="frame shape like 16:9")
     playblast.add_argument(
-        "--light", default="", choices=("unlit", "soft", "scene"), help="lighting for the frames"
+        "--light",
+        default="",
+        choices=("unlit", "soft", "day", "scene"),
+        help="lighting for the frames",
     )
     playblast.add_argument("--trail", default="", metavar="A,B", help="draw these nodes' paths")
     playblast.add_argument(

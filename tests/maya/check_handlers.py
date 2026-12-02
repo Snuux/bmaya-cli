@@ -481,6 +481,76 @@ def check_placed_camera() -> str:
     return "plan view with -Z up, fov, a metres scene 30 km away, nothing left behind ok"
 
 
+def day_values(up: str, scene_light: bool) -> tuple[int, int, int]:
+    """Lit ground, cast shadow and the tower's face away from the sun under --light day.
+
+    The scene is built Y-up inside a group that a Z-up scene turns upright, so the values
+    must not depend on the up axis.
+    """
+    from bmaya_bridge.handlers import _sampling
+    from bmaya_bridge.projection import project
+
+    cmds.file(new=True, force=True)
+    cmds.upAxis(axis=up, rotateView=True)
+    world = cmds.group(empty=True, name="day_world")
+    ground = cmds.polyPlane(name="day_ground", width=30, height=30)[0]
+    tower = cmds.polyCube(name="day_tower", width=2, height=6, depth=2)[0]
+    cmds.move(0, 3, 0, tower)
+    cmds.rotate(0, 45, 0, tower)
+    material = cmds.shadingNode("lambert", asShader=True, name="day_grey")
+    engine = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="day_greySG")
+    cmds.connectAttr(material + ".outColor", engine + ".surfaceShader")
+    cmds.sets([ground, tower], edit=True, forceElement=engine)
+    camera = cmds.camera(name="day_cam")[0]
+    cmds.move(0, 20, 20, camera)
+    cmds.viewLookAt(camera, position=(0, 0, 0))
+    placed = [ground, tower, camera]
+    if scene_light:
+        sun = cmds.directionalLight(intensity=1.0)
+        placed.append(cmds.listRelatives(sun, parent=True)[0])
+        cmds.rotate(-90, 0, 0, placed[-1])
+    cmds.parent(placed, world)
+    if up == "z":
+        cmds.rotate(90, 0, 0, world)
+    camera = "day_world|" + camera
+    cmds.file(modified=False)
+    nodes = sorted(cmds.ls())
+
+    shot = assert_read_only(
+        "get_viewport_screenshot", camera=camera, light="day", max_size=600, aspect="1:1"
+    )
+    assert shot["light"] == "day", shot
+    assert sorted(cmds.ls()) == nodes, "the day light left nodes behind"
+    assert not cmds.file(query=True, modified=True), "the day light marked the scene modified"
+    if scene_light:
+        assert cmds.getAttr(sun + ".visibility"), "the scene's light stayed hidden"
+    size = shot["width"], shot["height"]
+    view = _sampling.camera_view(camera, *size)
+
+    def value_at(x: float, y: float, z: float) -> int:
+        point = (x, -z, y) if up == "z" else (x, y, z)
+        column, row = project(point, view, *size)
+        return pixel(shot["path"], int(column), int(row))[0]
+
+    # The sun comes from the camera's left and front; the tower's shadow falls right, back.
+    return value_at(-4.0, 0.0, 3.0), value_at(3.5, 0.0, -2.0), value_at(0.7, 3.0, 0.7)
+
+
+def check_day_light() -> str:
+    try:
+        lit, shadow, away = day_values("y", scene_light=False)
+        assert lit > shadow + 40, f"no cast shadow: lit ground {lit}, shadow {shadow}"
+        assert abs(away - shadow) > 15, f"face away from the sun {away} reads as shadow {shadow}"
+        for up, scene_light in (("y", True), ("z", False), ("z", True)):
+            values = day_values(up, scene_light)
+            spread = max(abs(a - b) for a, b in zip(values, (lit, shadow, away), strict=True))
+            assert spread <= 3, f"{up}-up, scene light {scene_light}: {values}"
+        return f"lit ground {lit}, cast shadow {shadow}, away face {away}; Y and Z up, scene light"
+    finally:
+        cmds.file(new=True, force=True)
+        cmds.upAxis(axis="y", rotateView=True)
+
+
 def check_bm_material() -> str:
     cmds.file(new=True, force=True)
     card = cmds.polyPlane(name="mat_card", width=10, height=10, axis=(0, 0, 1))[0]
@@ -3910,6 +3980,7 @@ EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("shared maya", check_shared_maya),
     ("screenshot looks", check_screenshot_looks),
     ("placed camera", check_placed_camera),
+    ("day light", check_day_light),
     ("bm material", check_bm_material),
     ("scene materials", check_scene_materials),
     ("fbx frame rate", check_fbx_frame_rate),

@@ -23,7 +23,7 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 | `materials` | A color per material (the surface shader's name), edges on top; a mesh with several materials is cut into one part per material. `parts` in the result lists materials with `meshes`, `shown` and `total` count materials. |
 | `weights` | One joint's skin weights (`--joint J`), blue for none to red for all. See [skin weights](skin.md). |
 | `influence` | A color per joint, blended where joints share a vertex. |
-| `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|scene` as in `bmaya shot`. |
+| `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|day\|scene` as in `bmaya shot`. |
 
 All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer, so it shows the whole scene, framed on the named nodes.
 

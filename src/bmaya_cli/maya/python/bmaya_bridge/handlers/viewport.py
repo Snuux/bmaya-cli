@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from PySide6.QtGui import QImage
 
+import maya.api.OpenMayaRender as omr
 from maya import cmds
 
 from bmaya_bridge import framespec
@@ -29,15 +30,16 @@ from bmaya_bridge.handlers._images import (
     new_image_path,
 )
 from bmaya_bridge.handlers._offscreen import (
+    LIGHT_RIGS,
     anti_aliasing,
     full_size_textures,
     lighting_mode,
     ogs_frame,
     openpbr_as_lambert,
     picture_view,
+    preset_lights,
     render_settings,
     renderer_output,
-    soft_lights,
     viewer_transform,
 )
 from bmaya_bridge.handlers._state import holding
@@ -58,8 +60,8 @@ MAX_SEQUENCE = 1500
 CHUNK_DEFAULT = 12
 CHUNK_MAX = 120
 
-LIGHTS = ("unlit", "soft", "scene")
-DISPLAY_LIGHTS = {"unlit": "flat", "soft": "all", "scene": "all"}
+LIGHTS = ("unlit", "soft", "day", "scene")
+DISPLAY_LIGHTS = {"unlit": "flat", "soft": "all", "day": "all", "scene": "all"}
 
 RenderFrame = Callable[[float, str, tuple[int, int]], None]
 Decorate = Callable[[float, "QImage", bool], None]
@@ -90,8 +92,8 @@ def parse_light(raw: str) -> str:
     if light and light not in LIGHTS:
         raise BridgeError(
             f"Unknown light '{raw}'.",
-            hint="Use --light unlit (texture colors, no shading), soft (even studio light) "
-            "or scene (the scene's lights).",
+            hint="Use --light unlit (texture colors, no shading), soft (even studio light), "
+            "day (a sun with shadows and a fill) or scene (the scene's lights).",
         )
     if light == "scene" and not cmds.ls(lights=True):
         raise BridgeError(
@@ -299,6 +301,7 @@ def capture_panel(
     display_lights = cmds.modelEditor(panel, query=True, displayLights=True)
     textures = cmds.modelEditor(panel, query=True, displayTextures=True)
     light_icons = cmds.modelEditor(panel, query=True, lights=True)
+    shadows = cmds.modelEditor(panel, query=True, shadows=True)
 
     def render(at: float, path: str, size: tuple[int, int]) -> None:
         playblast_frame(panel, at, path, size)
@@ -311,11 +314,15 @@ def capture_panel(
             cmds.modelEditor(
                 panel, edit=True, displayLights=DISPLAY_LIGHTS[light], displayTextures=True
             )
-        if light == "soft":
+        if light in LIGHT_RIGS:
             cmds.modelEditor(panel, edit=True, lights=False)
+        if light == "day":
+            cmds.modelEditor(panel, edit=True, shadows=True)
         camera = cmds.modelPanel(panel, query=True, camera=True)
         painter = TrailPainter(trail, camera, overscan=True) if trail else None
-        with soft_lights(light, camera), viewer_transform(light):
+        with preset_lights(light, camera), viewer_transform(light):
+            # A Maya with a window draws no shadow maps after a new scene until told to.
+            omr.MRenderer.setLightsAndShadowsDirty()
             # Without a redraw the first playblast after a camera switch can come out empty.
             cmds.refresh(force=True)
             result = shoot(render, aspect or view_size(panel), painter)
@@ -327,6 +334,7 @@ def capture_panel(
             displayLights=display_lights,
             displayTextures=textures,
             lights=light_icons,
+            shadows=shadows,
         )
         cmds.modelEditor(panel, edit=True, selectionHiliteDisplay=highlight)
         if camera_path:
@@ -363,7 +371,7 @@ def capture_offscreen(
         stack.enter_context(full_size_textures())
         stack.enter_context(renderer_output(light))
         stack.enter_context(lighting_mode(light))
-        stack.enter_context(soft_lights(light, camera_path))
+        stack.enter_context(preset_lights(light, camera_path))
         painter = TrailPainter(trail, camera_path, overscan=False) if trail else None
         result = shoot(render, aspect or render_resolution(), painter)
         return finish_trail(result, painter)

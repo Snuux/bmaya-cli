@@ -5,8 +5,9 @@ import glob
 import os
 import re
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 
+import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import statespec
@@ -16,6 +17,8 @@ from bmaya_bridge.handlers._common import (
     select_only,
 )
 from bmaya_bridge.handlers._qt import qt_gui
+from bmaya_bridge.handlers._state import holding
+from bmaya_bridge.handlers.framing import look_rotation
 
 TILE_TOKENS = re.compile(r"<udim>|<uvtile>|<u>|<v>|<f>|u<u>_v<v>", re.IGNORECASE)
 
@@ -35,10 +38,37 @@ LIGHTING_ALL = 1
 LIGHTING_FULL_AMBIENT = 4
 
 
-SOFT_AMBIENT = 0.6
+class Key(NamedTuple):
+    rotation: tuple[float, float, float]
+    intensity: float
+    shadows: bool = False
 
 
-SOFT_KEYS = (((-35.0, -30.0, 0.0), 0.5), ((-10.0, 40.0, 0.0), 0.25))
+class Rig(NamedTuple):
+    ambient: float
+    keys: tuple[Key, ...]
+    # Turns only about the scene's up axis, so the sun keeps its height under any camera.
+    upright: bool
+    replaces_scene_lights: bool
+
+
+LIGHT_RIGS = {
+    "soft": Rig(
+        ambient=0.6,
+        keys=(Key((-35.0, -30.0, 0.0), 0.5), Key((-10.0, 40.0, 0.0), 0.25)),
+        upright=False,
+        replaces_scene_lights=False,
+    ),
+    "day": Rig(
+        ambient=0.4,
+        keys=(Key((-40.0, -60.0, 0.0), 1.0, shadows=True), Key((-15.0, 60.0, 0.0), 0.3)),
+        upright=True,
+        replaces_scene_lights=True,
+    ),
+}
+
+
+SHADOW_MAP_SIZE = 4096
 
 
 UNTONEMAPPED_VIEW = "Un-tone-mapped"
@@ -90,29 +120,53 @@ def anti_aliasing(params: dict[str, Any]) -> Iterator[None]:
             cmds.setAttr(plug, was)
 
 
+def upright_rotation(camera: str) -> list[float]:
+    """The camera's rotation turned only about the scene's up axis."""
+    matrix = cmds.xform(camera, query=True, worldSpace=True, matrix=True)
+    up = om.MVector(0, 0, 1) if cmds.upAxis(query=True, axis=True) == "z" else om.MVector(0, 1, 0)
+    forward = -om.MVector(matrix[8:11])
+    level = forward - up * (forward * up)
+    if level.length() < 1e-6:
+        # Looking straight down: the top of the picture stands in for forward.
+        screen_up = om.MVector(matrix[4:7])
+        level = screen_up - up * (screen_up * up)
+    return look_rotation([0.0, 0.0, 0.0], list(level))
+
+
 @contextlib.contextmanager
-def soft_lights(light: str, camera: str) -> Iterator[None]:
-    if light != "soft":
+def preset_lights(light: str, camera: str) -> Iterator[None]:
+    if light not in LIGHT_RIGS:
         yield
         return
+    rig_spec = LIGHT_RIGS[light]
+    scene_lights = []
+    if rig_spec.replaces_scene_lights:
+        shapes = cmds.ls(lights=True, long=True) or []
+        scene_lights = [(shape + ".visibility", False) for shape in shapes]
     selection = cmds.ls(selection=True, long=True) or []
     created = []
     try:
-        ambient = cmds.ambientLight(intensity=SOFT_AMBIENT, ambientShade=0)
-        created.append(cmds.listRelatives(ambient, parent=True, fullPath=True)[0])
-        rig = cmds.group(empty=True, name="bmaya_soft_lights")
-        created.append(rig)
-        for rotation, intensity in SOFT_KEYS:
-            shape = cmds.directionalLight(intensity=intensity)
-            cmds.setAttr(shape + ".useRayTraceShadows", False)
-            cmds.setAttr(shape + ".useDepthMapShadows", False)
-            key = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
-            key = cmds.parent(key, rig)[0]
-            cmds.xform(key, rotation=rotation)
-        rotation = cmds.xform(camera, query=True, worldSpace=True, rotation=True)
-        cmds.xform(rig, worldSpace=True, rotation=rotation)
-        select_only(selection)
-        yield
+        with holding(scene_lights, None):
+            ambient = cmds.ambientLight(intensity=rig_spec.ambient, ambientShade=0)
+            created.append(cmds.listRelatives(ambient, parent=True, fullPath=True)[0])
+            rig = cmds.group(empty=True, name=f"bmaya_{light}_lights")
+            created.append(rig)
+            for key_spec in rig_spec.keys:
+                shape = cmds.directionalLight(intensity=key_spec.intensity)
+                cmds.setAttr(shape + ".useRayTraceShadows", False)
+                cmds.setAttr(shape + ".useDepthMapShadows", key_spec.shadows)
+                if key_spec.shadows:
+                    cmds.setAttr(shape + ".dmapResolution", SHADOW_MAP_SIZE)
+                key = cmds.listRelatives(shape, parent=True, fullPath=True)[0]
+                key = cmds.parent(key, rig)[0]
+                cmds.xform(key, rotation=key_spec.rotation)
+            if rig_spec.upright:
+                rotation = upright_rotation(camera)
+            else:
+                rotation = cmds.xform(camera, query=True, worldSpace=True, rotation=True)
+            cmds.xform(rig, worldSpace=True, rotation=rotation)
+            select_only(selection)
+            yield
     finally:
         existing = [node for node in created if cmds.objExists(node)]
         if existing:
