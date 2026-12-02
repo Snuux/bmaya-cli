@@ -695,7 +695,7 @@ def test_command_still_running_in_maya_exits_with_retry_code(
         raise FakeError("Timeout", "'execute_maya_code' is still running.", "Do not resend.")
 
     one_maya(home, make_bridge, {"execute_maya_code": slow})
-    code, _, err = run(capsys, "exec", "x")
+    code, _, err = run(capsys, "exec", "--wait", "0", "x")
     assert code == commands.EXIT_RETRY
     assert "hint: Do not resend." in err
 
@@ -732,9 +732,13 @@ def test_wait_prints_the_late_result_and_keeps_asking_while_it_runs(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:
     answers = [FakeError("Timeout", "'x' is still running", "wait"), {"done": 1}]
+    forgotten = []
 
     def late(params: dict[str, Any]) -> dict[str, Any]:
-        assert 0 <= params["wait"] <= commands.WAIT_STEP
+        if params.get("forget"):
+            forgotten.append(True)
+            return {}
+        assert 0 <= params["wait"] <= sessions.LATE_STEP
         answer = answers.pop(0)
         if isinstance(answer, FakeError):
             raise answer
@@ -742,10 +746,39 @@ def test_wait_prints_the_late_result_and_keeps_asking_while_it_runs(
 
     one_maya(home, make_bridge, {"late_result": late, "get_scene_info": lambda params: {}})
     run(capsys, "scene")
-    code, out, _ = run(capsys, "wait")
-    assert (code, out, answers) == (0, {"done": 1}, [])
+    code, out, _ = run(capsys, "wait", "--seconds", "5")
+    assert (code, out, answers, forgotten) == (0, {"done": 1}, [], [True])
     state = json.loads((home / "clients" / "tester.json").read_text(encoding="utf-8"))
     assert list(state["last_command"].values()) == ["get_scene_info"]
+
+
+def test_a_command_that_outruns_the_bridge_is_waited_for_until_wait(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    still = FakeError("Timeout", "'execute_maya_code' is still running", "wait")
+    answers: list[Any] = [still, {"stdout": "built"}]
+    asked: list[dict[str, Any]] = []
+
+    def build(params: dict[str, Any]) -> dict[str, Any]:
+        raise still
+
+    def late(params: dict[str, Any]) -> dict[str, Any]:
+        asked.append(params)
+        if params.get("forget"):
+            return {}
+        answer = answers.pop(0)
+        if isinstance(answer, FakeError):
+            raise answer
+        return answer
+
+    one_maya(home, make_bridge, {"execute_maya_code": build, "late_result": late})
+    code, out, _ = run(capsys, "exec", "--wait", "5", "build()")
+    assert (code, out) == (0, {"stdout": "built"})
+    assert asked[-1] == {"forget": True} and len(asked) == 3
+
+    code, out, err = run(capsys, "exec", "--wait", "0", "build()")
+    assert (code, out) == (commands.EXIT_RETRY, None)
+    assert "still running" in err and len(asked) == 3
 
 
 def test_sessions_never_starts_maya_and_names_the_caller(

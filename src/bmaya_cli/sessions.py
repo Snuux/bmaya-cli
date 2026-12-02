@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 PING_TIMEOUT = 3.0
 LAUNCH_WAIT = 40.0
 LAUNCH_POLL = 0.5
+LATE_STEP = 40.0
 
 
 class SessionError(Exception):
@@ -79,6 +80,7 @@ class SessionManager:
         launch_wait: float | None = None,
         store: StateStore | None = None,
         override: str = "",
+        deadline: float | None = None,
     ) -> None:
         self.home = home or bmaya_home()
         self.label = label
@@ -86,6 +88,8 @@ class SessionManager:
         self.launcher = launcher
         self.launch_wait = LAUNCH_WAIT if launch_wait is None else launch_wait
         self.override = override.strip()
+        self.deadline = deadline
+        self._late_client: BridgeClient | None = None
         self.autostarted: Session | None = None
         self._store = store
         # Each command is its own process, so what a long-lived server would keep in memory
@@ -203,6 +207,8 @@ class SessionManager:
         return self.call_session(command, params)[1]
 
     def call_session(self, command: str, params: dict[str, Any]) -> tuple[Session, dict[str, Any]]:
+        """With a deadline, a command that outruns the bridge's reply is waited for until then;
+        `late_result` itself only waits."""
         session = self.resolve()
         client = self._client_for(session)
         self._last_used = session.id
@@ -210,9 +216,43 @@ class SessionManager:
             self._last_command[session.id] = command
         self._remember()
         try:
-            return session, client.request(command, params)
+            if command == "late_result":
+                return session, self._late_reply(client)
+            try:
+                return session, client.request(command, params)
+            except BridgeCommandError as error:
+                if error.type != "Timeout" or self._seconds_left() <= 0:
+                    raise
+                return session, self._late_reply(client)
         except BridgeConnectionError as exc:
             raise self._explain_failure(session, exc) from exc
+
+    def _seconds_left(self) -> float:
+        if self.deadline is None:
+            return 0.0
+        return self.deadline - time.monotonic()
+
+    def _late_reply(self, client: BridgeClient) -> dict[str, Any]:
+        self._late_client = client
+        while True:
+            wait = max(0.0, min(LATE_STEP, self._seconds_left()))
+            try:
+                return client.request("late_result", {"wait": wait})
+            except BridgeCommandError as error:
+                if error.type != "Timeout" or self._seconds_left() <= 0:
+                    raise
+
+    def confirm_late(self) -> None:
+        """Called once the caller has printed a late reply: until then the bridge keeps it, so
+        a caller killed meanwhile can ask again. The bridge keeps a job that still runs, and an
+        older bridge has dropped it already and answers with an error, which is fine."""
+        client, self._late_client = self._late_client, None
+        if client is None:
+            return
+        try:
+            client.request("late_result", {"forget": True})
+        except (BridgeCommandError, BridgeConnectionError):
+            pass
 
     def _pick(self, session_id: str, sessions: list[Session]) -> Session:
         for session in sessions:
@@ -338,7 +378,8 @@ class SessionManager:
             return BridgeConnectionError(
                 f"Maya session {session.id} did not reply in time to {last}. The command was "
                 "sent and may still be running, so do not send it again: `bmaya wait` prints its "
-                "result when it ends.",
+                "result when it ends. It waits up to --wait seconds (default 100); repeat it "
+                "while it exits with code 3.",
                 timed_out=True,
             )
         return BridgeConnectionError(

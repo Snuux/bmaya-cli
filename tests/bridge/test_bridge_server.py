@@ -182,8 +182,12 @@ def test_timeout_reply_while_job_keeps_running(
     assert events(journal, "end") == []
     running = client.call("late_result", {"wait": 0})
     assert running["error"]["type"] == "Timeout" and "since" in running["error"]["message"]
+    assert client.call("late_result", {"forget": True})["ok"] is True
+    assert client.call("late_result", {"wait": 0})["error"]["type"] == "Timeout"
     release.set()
     assert client.call("late_result", {"wait": 5})["result"] == {"done": True}
+    assert client.call("late_result")["result"] == {"done": True}
+    assert client.call("late_result", {"forget": True})["ok"] is True
     assert client.call("late_result")["error"]["type"] == "BridgeError"
     wait_for(lambda: len(events(journal, "end")) == 1)
     assert events(journal, "end")[0]["ok"] is True

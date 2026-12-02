@@ -13,7 +13,7 @@ from typing import Any
 
 from bmaya_bridge import clients
 from bmaya_bridge.clients import ClientTable
-from bmaya_bridge.errors import TIMEOUT, BridgeError, error_payload
+from bmaya_bridge.errors import TIMEOUT, WAIT_HINT, BridgeError, error_payload
 from bmaya_bridge.journal import Journal
 
 DEFAULT_TIMEOUT = 50.0
@@ -113,24 +113,24 @@ class Dispatcher:
         state = "running" if job.started else "waiting behind another client's command"
         late.error = {
             "type": TIMEOUT,
-            "message": (
-                f"'{command}' is still {state} in Maya after {self.timeout:g} seconds. "
-                "Its result will not be returned."
-            ),
-            "hint": "It was not cancelled, so do not send it again. `bmaya wait` prints its "
-            "result when it ends.",
+            "message": f"'{command}' is still {state} in Maya after {self.timeout:g} seconds.",
+            "hint": WAIT_HINT,
         }
         return late
 
     def late_job(self, client: str, wait: float) -> Job | None:
-        """The caller's last command that outran its reply, once it has ended; the same job
-        while it still runs; None when there is none."""
+        """The caller's last command that outran its reply, ended or still running; None when
+        there is none. It is kept until `forget_late`, so a caller killed while waiting can ask
+        again."""
         job = self.late.get(client)
-        if job is None:
-            return None
-        if job.done.wait(max(0.0, wait)):
-            self.late.pop(client, None)
+        if job is not None:
+            job.done.wait(max(0.0, wait))
         return job
+
+    def forget_late(self, client: str) -> None:
+        job = self.late.get(client)
+        if job is not None and job.done.is_set():
+            self.late.pop(client, None)
 
     def _run_next(self) -> None:
         with self._run_lock:

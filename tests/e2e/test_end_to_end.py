@@ -5,7 +5,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,16 +169,15 @@ def test_errors_read_as_message_and_hint(home: Path, spawn: Spawn) -> None:
 
 def test_timeout_reply_then_session_recovers(home: Path, spawn: Spawn) -> None:
     spawn(timeout=0.5)
-    slow = bmaya(home, "exec", "import time\ntime.sleep(2.5)")
+    slow = bmaya(home, "exec", "--wait", "0", "import time\ntime.sleep(2.5)\nresult = 'slow'")
     assert slow.code == 3
     assert "still running in Maya after 0.5 seconds" in slow.err
     assert "do not send it again" in slow.err
     assert bmaya(home, "sessions").json["sessions"][0]["busy"] is True
-    deadline = time.monotonic() + 10
-    while bmaya(home, "sessions").json["sessions"][0]["busy"]:
-        assert time.monotonic() < deadline
-        time.sleep(0.1)
-    assert bmaya(home, "exec", "result = 'back'").json["result"] == "back"
+    assert bmaya(home, "wait").json["result"] == "slow"
+    assert bmaya(home, "wait").code == 1
+    blocked = bmaya(home, "exec", "import time\ntime.sleep(1.5)\nresult = 'back'")
+    assert (blocked.code, blocked.json["result"]) == (0, "back")
 
 
 def test_two_agents_share_one_bridge(home: Path, spawn: Spawn) -> None:

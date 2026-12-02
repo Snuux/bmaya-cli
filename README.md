@@ -78,7 +78,7 @@ An agent does not know the tool exists until told. Paste this into your project'
 Autodesk Maya is driven with the `bmaya` command in the shell.
 Run `bmaya guide` once before the first use: a short manual, with `bmaya guide TOPIC` for modeling, skinning, animation, export and the rest. `bmaya --help` lists the commands by group.
 Every command prints one line of JSON on stdout. Errors go to stderr as `error:` and `hint:` lines; follow the hint.
-Exit code 3 means Maya is still starting or still busy: wait and check `bmaya sessions`, do not send the command again.
+Exit code 3 means Maya is still starting, or still runs a command after `--wait` seconds (default 100): do not send the command again, `bmaya wait` prints its result.
 Pass multi-line code through stdin (`bmaya exec <<'PY' ... PY`) or `bmaya exec -f FILE`, not as an argument.
 Look at your work with `bmaya shot -o shot.png`, or `bmaya views NAME -o views.png` for a model, and open that file.
 If a `note:` line says a Maya was started for you, save with `bmaya file save PATH` and run `bmaya stop` when the work is done.

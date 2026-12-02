@@ -6,7 +6,7 @@
 - `bmaya start` starts one more Maya without a window (`--scene FILE` opens a file, `--gui` shows the window) and makes it your current session.
 - A Maya without a window has `headless: true`. It has no timer and runs until `bmaya stop`. When you are done with one you started: `bmaya file save PATH`, then `bmaya stop`. Leave a Maya you did not start alone. `bmaya stop` never closes a Maya that has a window.
 - If a session you used is gone, the next command says so once and names its journal. Tell the user; unsaved work in it is lost. `bmaya logs --crashes` shows what it died on, `bmaya doctor` checks the install.
-- Exit code 3 with "still running" means Maya is still working or blocked by a dialog. Do not resend; `bmaya wait` prints the result when it ends, `bmaya sessions` shows `busy`. If it stays busy in a Maya with a window, ask the user to look for an open dialog.
+- Exit code 3 with "still running" means Maya is still working or blocked by a dialog. Do not resend; `bmaya wait` prints the result when it ends (repeat it while it exits with 3), `bmaya sessions` shows `busy`. A long build in one call: `bmaya exec --wait 580 -f build.py`, with a tool timeout above that. If it stays busy in a Maya with a window, ask the user to look for an open dialog.
 
 ## Sharing one Maya
 

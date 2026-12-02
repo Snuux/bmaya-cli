@@ -1,12 +1,15 @@
 import argparse
 import importlib
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 from bmaya_cli import __version__
 
 LOG_TAIL = 20
+# Under the two minutes an agent's tool call gets by default.
+WAIT = 100.0
 
 DESCRIPTION = """\
 bmaya drives Autodesk Maya from the command line, for AI agents and scripts.
@@ -22,8 +25,9 @@ exit codes:
   0  done
   1  the command failed; stderr says why and what to do next
   2  bad arguments
-  3  not ready: Maya is still starting, or still busy with a command that was
-     sent. Do not resend that command; wait and check `bmaya sessions`.
+  3  not ready: Maya is still starting, or still runs a command that was sent and
+     outlasted --wait (default 100 s). Do not resend that command: `bmaya wait`
+     prints its result when it ends.
 
 a typical loop:
   bmaya scene                               # what is in the scene
@@ -132,6 +136,14 @@ def add_target(group: argparse._ArgumentGroup, top_level: bool) -> None:
         metavar="LABEL",
         help="name this caller; by default it is derived from the agent that runs the command "
         "(env BMAYA_CLIENT sets it too)",
+    )
+    group.add_argument(
+        "--wait",
+        type=float,
+        default=WAIT if top_level else argparse.SUPPRESS,
+        metavar="SECONDS",
+        help=f"how long this call may take before exit code 3 (default {WAIT:g}): a command "
+        "that runs longer than the bridge's 50 s reply is waited for until then",
     )
 
 
@@ -1267,15 +1279,19 @@ def build_parser() -> argparse.ArgumentParser:
         "wait",
         "cmd_wait",
         "print the result of your command that outran its reply",
-        "A command that runs longer than about 50 seconds answers with exit code 3: it keeps\n"
-        "running in Maya and must not be sent again. `bmaya wait` waits for it to end and\n"
-        "prints its result, or its error, as that command would have, with the same exit\n"
-        "codes; still running after --seconds gives exit code 3 again. Only your last such\n"
-        "command is kept, once. A picture it made stays at the `path` in its result, not at -o.",
-        examples("bmaya wait", "bmaya wait --seconds 900"),
+        "A command still running after --wait seconds (default 100) answers with exit code 3:\n"
+        "it keeps running in Maya and must not be sent again. `bmaya wait` waits for it to end\n"
+        "and prints its result, or its error, as that command would have, with the same exit\n"
+        "codes; still running after --wait seconds gives exit code 3 again, so repeat it.\n"
+        "Only your last such command is kept, until a `bmaya wait` has printed it. A picture\n"
+        "it made stays at the `path` in its result, not at -o.",
+        examples(
+            "bmaya wait",
+            "bmaya wait --wait 580    # when your tool call may run 10 minutes",
+        ),
     )
     wait.add_argument(
-        "--seconds", type=int, default=600, help="how long to wait at most (default 600)"
+        "--seconds", dest="wait", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS
     )
 
     add(
@@ -1434,12 +1450,14 @@ def use_utf8() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    started = time.monotonic()
     use_utf8()
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_help()
         return 0
+    args.started = started
     try:
         return args.run(args)
     except KeyboardInterrupt:

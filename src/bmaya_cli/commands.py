@@ -45,14 +45,26 @@ class CommandFailed(Exception):
         self.code = code
 
 
+MANAGERS: list[SessionManager] = []
+
+
+def confirm_late() -> None:
+    """A reply that outran the bridge is dropped there only once it has been printed."""
+    sys.stdout.flush()
+    while MANAGERS:
+        MANAGERS.pop().confirm_late()
+
+
 def emit(value: object) -> None:
     print(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+    confirm_late()
 
 
 def report(message: str, hint: str = "", code: int = EXIT_ERROR) -> int:
     print(f"error: {message}", file=sys.stderr)
     if hint:
         print(f"hint: {hint}", file=sys.stderr)
+    confirm_late()
     return code
 
 
@@ -106,13 +118,16 @@ def manager_for(args: argparse.Namespace, autostart: bool = True) -> SessionMana
     mode = autostart_mode() if autostart else OFF
     if mode != OFF:
         launcher = Launcher(home, mode)
-    return SessionManager(
+    manager = SessionManager(
         home,
         label,
         launcher=launcher,
         store=store,
         override=getattr(args, "session", "") or "",
+        deadline=getattr(args, "started", time.monotonic()) + getattr(args, "wait", 0),
     )
+    MANAGERS.append(manager)
+    return manager
 
 
 def note_autostart(manager: SessionManager) -> None:
@@ -673,20 +688,9 @@ def cmd_undo(args: argparse.Namespace) -> int:
     return forward(args, "undo", {"steps": args.steps, "force": args.force})
 
 
-WAIT_STEP = 40.0
-
-
 def cmd_wait(args: argparse.Namespace) -> int:
-    manager = manager_for(args, autostart=False)
-    deadline = time.monotonic() + max(1, args.seconds)
-    while True:
-        left = deadline - time.monotonic()
-        try:
-            emit(manager.call("late_result", {"wait": max(0.0, min(WAIT_STEP, left))}))
-            return EXIT_OK
-        except BridgeCommandError as error:
-            if not timed_out(error) or deadline - time.monotonic() <= 0:
-                raise
+    emit(manager_for(args, autostart=False).call("late_result", {}))
+    return EXIT_OK
 
 
 def cmd_sessions(args: argparse.Namespace) -> int:

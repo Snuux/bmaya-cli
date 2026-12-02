@@ -145,7 +145,7 @@ def test_a_timeout_keeps_the_frames_and_says_not_to_resend(
 ) -> None:
     one_maya(home, make_bridge, {"render_frames": Renderer(total=40, fail_on_call=2)})
     folder = tmp_path / "frames"
-    code, out, err = run(capsys, "playblast", str(folder))
+    code, out, err = run(capsys, "playblast", str(folder), "--wait", "0")
     assert code == commands.EXIT_RETRY and out is None
     assert "after the first 12" in err and "Do not resend" in err
     assert len(list(folder.glob("frame_*.png"))) == 12

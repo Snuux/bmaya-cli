@@ -15,6 +15,11 @@ BAD_REQUEST = "BadRequest"
 # set; a test checks that they match.
 BRIDGE_ERROR_TYPES = frozenset({BRIDGE_ERROR, TIMEOUT, UNAUTHORIZED, UNKNOWN_COMMAND, BAD_REQUEST})
 
+WAIT_HINT = (
+    "It was not cancelled, so do not send it again. `bmaya wait` prints its result when it "
+    "ends; it waits up to --wait seconds (default 100), so repeat it while it exits with code 3."
+)
+
 MAX_ERROR_STDOUT = 2000
 _STDOUT_ATTR = "bmaya_stdout"
 

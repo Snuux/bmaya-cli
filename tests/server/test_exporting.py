@@ -237,7 +237,7 @@ def test_game_exporter_stops_with_what_was_written(
 ) -> None:
     plan = game_plan(tmp_path / "out", tmp_path / "none.png")
     game_bridge(home, make_bridge, plan, fail_on="hero_walk.fbx")
-    code = main(["export", "--game-exporter", "gx_clips"])
+    code = main(["export", "--game-exporter", "gx_clips", "--wait", "0"])
     err = capsys.readouterr().err
     assert code == 3
     assert "still writing" in err and "written before it: crate.fbx" in err

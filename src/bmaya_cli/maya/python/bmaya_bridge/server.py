@@ -31,6 +31,7 @@ from bmaya_bridge.errors import (
     TIMEOUT,
     UNAUTHORIZED,
     UNKNOWN_COMMAND,
+    WAIT_HINT,
     error_payload,
 )
 from bmaya_bridge.journal import Journal
@@ -204,7 +205,11 @@ class BridgeServer:
     def late_result(
         self, request_id: object, client: str, params: dict[str, Any]
     ) -> dict[str, Any]:
-        """Answered on the socket thread: the reply a timed-out command would have had."""
+        """Answered on the socket thread: the reply a timed-out command would have had, or with
+        `forget` the confirmation that the caller has it."""
+        if params.get("forget"):
+            self.dispatcher.forget_late(client)
+            return {"id": request_id, "ok": True, "result": {}}
         try:
             wait = min(LATE_WAIT, float(params.get("wait") or 0))
         except (TypeError, ValueError):
@@ -225,7 +230,7 @@ class BridgeServer:
                 f"'{job.command}' is still running in Maya, since {job.started}."
                 if job.started
                 else f"'{job.command}' is still waiting in Maya behind another client's command.",
-                "Run `bmaya wait` again; do not send the command again.",
+                WAIT_HINT,
             )
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}

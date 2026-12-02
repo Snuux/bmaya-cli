@@ -37,7 +37,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya file new\|open\|save\|import [PATH] [--force]` | Scene files. |
 | `bmaya file status` | What changed since the scene was opened or saved: nodes added, deleted, renamed and changed, settings, and the bmaya commands that edited. |
 | `bmaya undo [STEPS] [--force]` | Undoes your own last steps, never another client's. |
-| `bmaya wait [--seconds N]` | Waits for your command that outran its reply (exit code 3 after about 50 seconds) and prints its result or error as that command would have. |
+| `bmaya wait [--wait N]` | Waits up to N seconds (default 100) for your command that outran its reply (exit code 3) and prints its result or error as that command would have; exit code 3 again while it still runs. `--wait N` on any command makes that call wait up to N seconds for a long command instead of answering with code 3 after 50. |
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID]` | Starts a Maya, stops one that runs without a window. |
 | `bmaya guide [TOPIC]` | Prints the manual for agents: the core without a topic; `look`, `code`, `model`, `uv`, `skin`, `bones`, `anim`, `export`, `sessions`, `blender` for one area; `all` for everything. |
