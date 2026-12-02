@@ -1272,11 +1272,12 @@ def build_parser() -> argparse.ArgumentParser:
         "`normals: false` a mesh without normals, `color_sets` its vertex colours.\n"
         "`issues` lists empty meshes, unweighted vertices, glTF vertices repeated instead of\n"
         "shared, joint names used twice and missing textures.\n"
-        "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit.\n\n"
-        "A .png that bmaya wrote prints what it remembers of how it was taken: the bmaya\n"
-        "version, the command, the scene file name, frames, unit, up axis, camera, light, view\n"
-        "transform and --with items. `bmaya shot --camera PICTURE.png` shoots again from that\n"
-        "camera.",
+        "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit;\n"
+        "`unit_scale` is that unit in centimetres (100 for a glTF, which is in metres).\n\n"
+        "A .png that bmaya wrote prints its width and height and what it remembers of how it\n"
+        "was taken: the bmaya version, the command, the scene file name, frames, unit, up axis,\n"
+        "camera, light, view transform and --with items. `bmaya shot --camera PICTURE.png`\n"
+        "shoots again from that camera; pass the same --aspect and --size for the same frame.",
         examples(
             "bmaya inspect hero.fbx",
             "bmaya inspect game/assets/hands.glb --axes   # joint axes too",

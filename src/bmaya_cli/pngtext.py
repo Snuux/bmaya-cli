@@ -24,6 +24,13 @@ def stamp(path: Path, data: dict[str, Any]) -> None:
     path.write_bytes(raw[:header_end] + chunk(b"iTXt", body) + raw[header_end:])
 
 
+def size(path: Path) -> tuple[int, int]:
+    """Width and height, from the header chunk."""
+    with path.open("rb") as file:
+        width, height = struct.unpack(">II", file.read(24)[16:])
+    return width, height
+
+
 def read(path: Path) -> dict[str, Any] | None:
     raw = path.read_bytes()
     if not raw.startswith(SIGNATURE):

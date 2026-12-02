@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import struct
 import time
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from test_launch import FakeLauncher
 from bmaya_cli import commands, pngtext, sessions
 from bmaya_cli.cli import TOPICS, build_parser, main
 
-HEADER = pngtext.SIGNATURE + pngtext.chunk(b"IHDR", bytes(13))
+HEADER = pngtext.SIGNATURE + pngtext.chunk(b"IHDR", struct.pack(">II", 640, 360) + bytes(5))
 PNG = HEADER + pngtext.chunk(b"IEND", b"")
 Output = pytest.CaptureFixture[str]
 
@@ -327,7 +328,8 @@ def test_a_picture_remembers_its_camera_and_gives_it_back(
         "with": ["roof_*.visibility=off"],
     }
     code, out, _ = run(capsys, "inspect", str(first))
-    assert code == 0 and out == {"path": first.as_posix(), "picture": block}
+    assert code == 0
+    assert out == {"path": first.as_posix(), "width": 640, "height": 360, "picture": block}
 
     _, again, _ = run(capsys, "shot", "-o", str(tmp_path / "again.png"), "--camera", str(first))
     assert again["got"]["camera"] == {

@@ -368,7 +368,8 @@ def picture(file: Path) -> dict[str, Any]:
             "Only pictures bmaya wrote carry one (shot, views, anim --plot, and -o of diff, "
             "topo and uv).",
         )
-    return {"path": file.as_posix(), "picture": block}
+    width, height = pngtext.size(file)
+    return {"path": file.as_posix(), "width": width, "height": height, "picture": block}
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
