@@ -77,9 +77,11 @@ UNTONEMAPPED_VIEW = "Un-tone-mapped"
 TEXTURE_CLAMP = "hardwareRenderingGlobals.enableTextureMaxRes"
 
 
-ANTI_ALIASING = (
+PICTURE_SETTINGS = (
     ("hardwareRenderingGlobals.multiSampleEnable", True),
     ("hardwareRenderingGlobals.multiSampleCount", 4),
+    # Depth Peeling; the enum has no 4. Object Sorting blends the faces of one mesh out of order.
+    ("hardwareRenderingGlobals.transparencyAlgorithm", 3),
 )
 
 
@@ -104,13 +106,15 @@ def render_settings(prefix: str) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def anti_aliasing(params: dict[str, Any]) -> Iterator[None]:
-    """Smooth edges for the picture; an attribute the caller holds with --with stays theirs."""
+def picture_settings(
+    params: dict[str, Any], row_sets: list[tuple[str, object]] | None = None
+) -> Iterator[None]:
+    """Smooth edges and depth-peeled transparency for the picture; a plug held with --with stays."""
     items = [str(item) for item in (params.get("state") or {}).get("set") or []]
-    held = {plug for plug, _ in statespec.parse_sets(items)}
+    held = {plug for plug, _ in statespec.parse_sets(items) + (row_sets or [])}
     saved = []
     try:
-        for plug, value in ANTI_ALIASING:
+        for plug, value in PICTURE_SETTINGS:
             if plug not in held:
                 saved.append((plug, cmds.getAttr(plug)))
                 cmds.setAttr(plug, value)

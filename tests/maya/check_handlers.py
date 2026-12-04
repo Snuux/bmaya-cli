@@ -367,14 +367,23 @@ def check_screenshot_looks() -> str:
 
         enable = "hardwareRenderingGlobals.multiSampleEnable"
         count = "hardwareRenderingGlobals.multiSampleCount"
+        sorting = "hardwareRenderingGlobals.transparencyAlgorithm"
+        names = cmds.attributeQuery(
+            "transparencyAlgorithm", node="hardwareRenderingGlobals", listEnum=True
+        )
+        assert names[0].split(":")[3] == "Depth Peeling", names
         cmds.setAttr(enable, False)
         cmds.setAttr(count, 2)
-        with _offscreen.anti_aliasing({}):
+        cmds.setAttr(sorting, 1)
+        with _offscreen.picture_settings({}):
             assert cmds.getAttr(enable) is True and cmds.getAttr(count) == 4
+            assert cmds.getAttr(sorting) == 3
         assert cmds.getAttr(enable) is False and cmds.getAttr(count) == 2
+        assert cmds.getAttr(sorting) == 1
         held = {"state": {"set": [f"{count}=2"]}}
-        with _offscreen.anti_aliasing(held):
+        with _offscreen.picture_settings(held, [(sorting, 1)]):
             assert cmds.getAttr(enable) is True and cmds.getAttr(count) == 2
+            assert cmds.getAttr(sorting) == 1
         assert cmds.getAttr(enable) is False
 
         unlit = assert_read_only("get_viewport_screenshot", camera="look_cam", light="unlit")
@@ -415,6 +424,55 @@ def check_screenshot_looks() -> str:
         cmds.setAttr("defaultResolution.width", 960)
         cmds.setAttr("defaultResolution.height", 540)
     return "render aspect, --aspect, unlit colors of an 8192 texture, soft and scene light ok"
+
+
+def half_cards(name: str, near_first: bool) -> str:
+    """Two crossing half-transparent cards in one mesh: red in front, blue behind."""
+
+    def card(part: str, x: float, z: float, u: float) -> str:
+        node = cmds.polyPlane(name=part, width=4, height=4, sx=1, sy=1, axis=(0, 0, 1))[0]
+        cmds.move(x, 0, z, node)
+        cmds.polyEditUV(node + ".map[*]", scaleU=0.45, pivotU=0, pivotV=0)
+        cmds.polyEditUV(node + ".map[*]", u=u + 0.02, v=0)
+        return node
+
+    near = card(name + "_near", 0, 1, 0.0)
+    far = card(name + "_far", 1.5, -1, 0.5)
+    parts = (near, far) if near_first else (far, near)
+    return cmds.polyUnite(*parts, constructionHistory=False, name=name)[0]
+
+
+def check_depth_peeling() -> str:
+    from PySide6 import QtGui
+
+    cmds.file(new=True, force=True)
+    image = QtGui.QImage(256, 256, QtGui.QImage.Format_ARGB32)
+    image.fill(QtGui.QColor(0, 0, 255, 128))
+    painter = QtGui.QPainter(image)
+    painter.fillRect(0, 0, 128, 256, QtGui.QColor(255, 0, 0, 128))
+    painter.end()
+    path = (WORK_DIR / "halves.png").as_posix()
+    assert image.save(path), path
+    texture = cmds.shadingNode("file", asTexture=True, name="peel_tex")
+    cmds.setAttr(texture + ".fileTextureName", path, type="string")
+    material = cmds.shadingNode("lambert", asShader=True, name="peel_mat")
+    cmds.connectAttr(texture + ".outColor", material + ".color")
+    cmds.connectAttr(texture + ".outTransparency", material + ".transparency")
+    engine = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="peel_matSG")
+    cmds.connectAttr(material + ".outColor", engine + ".surfaceShader")
+    cards = half_cards("peel_cards", near_first=True)
+    cmds.sets(cards, edit=True, forceElement=engine)
+    cmds.file(modified=False)
+    place = {"at": [0.75, 0, 12], "to": [0.75, 0, 0], "fov": 40}
+    sorting = "hardwareRenderingGlobals.transparencyAlgorithm=1"
+    peeled = center_color(assert_read_only("get_viewport_screenshot", camera=place)["path"])
+    sorted_ = center_color(
+        call("get_viewport_screenshot", camera=place, state={"set": [sorting]})["path"]
+    )
+    # Red in front of blue: the overlap stays red under depth peeling, turns blue when sorted.
+    assert peeled[0] > peeled[2], f"depth peeling drew the overlap {peeled}"
+    assert sorted_[2] > sorted_[0], f"object sorting drew the overlap {sorted_}; check is stale"
+    return f"overlap of one mesh: peeled {peeled}, object sorting {sorted_}"
 
 
 def red_cube(name: str, size: float, at: tuple[float, float, float]) -> str:
@@ -3983,6 +4041,7 @@ EXTRA_CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bridge dispatch", check_bridge_dispatch),
     ("shared maya", check_shared_maya),
     ("screenshot looks", check_screenshot_looks),
+    ("depth peeling", check_depth_peeling),
     ("placed camera", check_placed_camera),
     ("day light", check_day_light),
     ("bm material", check_bm_material),

@@ -14,6 +14,7 @@ from bmaya_bridge import framespec, skinweights, softrender, statespec, zonespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _images,
+    _offscreen,
     _sampling,
     _skin,
     _state,
@@ -823,7 +824,10 @@ def get_model_views(
                 else:
                     if entry.section and section:
                         clip_at(camera, section)
-                    with _state.holding(row.sets, row.frame):
+                    with (
+                        _state.holding(row.sets, row.frame),
+                        _offscreen.picture_settings(params, row.sets),
+                    ):
                         image = shaded_tile(camera, light, tile, offscreen)
                     view = _sampling.camera_view(camera, tile, tile, overscan=not offscreen)
                     ink = ON_DARK

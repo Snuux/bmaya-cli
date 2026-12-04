@@ -31,11 +31,11 @@ from bmaya_bridge.handlers._images import (
 )
 from bmaya_bridge.handlers._offscreen import (
     LIGHT_RIGS,
-    anti_aliasing,
     full_size_textures,
     lighting_mode,
     ogs_frame,
     openpbr_as_lambert,
+    picture_settings,
     picture_view,
     preset_lights,
     render_settings,
@@ -440,7 +440,7 @@ def shoot_frames(
         shape = aspect or (render_resolution() if offscreen else view_size(model_panel()))
         with (
             framed(camera_path, fit_paths, fit_samples, shape) as shooting,
-            anti_aliasing(params),
+            picture_settings(params),
         ):
             if offscreen:
                 result = capture_offscreen(shooting, aspect, light, trail, shoot)
