@@ -152,6 +152,7 @@ STATEFUL = frozenset(
         "get_model_views",
         "audit_mesh",
         "diff_mesh",
+        "check_lods",
         "get_motion",
         "get_topology",
         "get_uv",
@@ -414,6 +415,18 @@ def cmd_views(args: argparse.Namespace) -> int:
         "fit": args.fit,
     }
     deliver_png(args, *call_session(args, "get_model_views", params))
+    return EXIT_OK
+
+
+def cmd_lod(args: argparse.Namespace) -> int:
+    params = {
+        "name": args.name,
+        "levels": ",".join(args.levels),
+        "views": args.views,
+        "limit": args.limit,
+        "max_size": args.size,
+    }
+    deliver_png(args, *call_session(args, "check_lods", params))
     return EXIT_OK
 
 

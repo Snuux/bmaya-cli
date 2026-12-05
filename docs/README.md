@@ -2,7 +2,7 @@
 
 - [Commands](commands.md): every command with its options, output and exit codes.
 - [Sessions, sharing one Maya, start and stop](sessions.md): several Mayas, who owns which undo step, environment variables, screenshots without a window.
-- [Modeling](modeling.md): view sheets and their styles, sections, comparing shapes, audit numbers, diff, remesh, reduce, cleanup.
+- [Modeling](modeling.md): view sheets and their styles, sections, comparing shapes, audit numbers, diff, remesh, reduce, cleanup, checking LODs.
 - [Scene changes](scene.md): `file status`, what a snapshot compares, pictures of a change.
 - [UVs and textures](uv.md): the layout report, texture fit, the layout picture, comparing layouts, baking position and normal maps.
 - [Topology](topology.md): edge loops around tubes, runs of loops, joint places, the loops picture.

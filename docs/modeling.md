@@ -91,6 +91,30 @@ Each works on one mesh, is one undo step (`bmaya undo`), and answers with `befor
 
 Remeshing replaces the topology, so UVs, vertex colors and skin weights do not survive it. Remesh first, unwrap and skin after.
 
+## Checking LODs
+
+`bmaya lod SOURCE [LEVELS]` says from what size on screen each LOD can stand in for its source, and what it saves. Levels named after the source are found by themselves: `bmaya lod rock` or `bmaya lod rock_lod0` finds `rock_lod1`, `rock_LOD2`, `rock__lod3`. A group `rock` that holds `rock_LOD0` to `rock_LOD3`, as engines import LODs, stands for `rock_LOD0`. Other names go after the source, nearest first: `bmaya lod rock rock_low,rock_far`. Each is a mesh or a group of meshes.
+
+The source and each level are drawn as filled outlines from seven sides: front, right, top, and the four upper corners looking down at 35 degrees. Back, left and bottom are left out because an orthographic outline from the back is the front one mirrored. The source spans 1024 px. Per view, `shift` is how far the level's outline strays from the source's in those pixels: the farthest pixel that only one of them covers, measured to the other's outline. A lost thin part, a horn or a finger, counts in full even though it is few pixels. Shifts over 16 px are measured on blocks of 4 x 4 pixels.
+
+The worst view gives `switch_px`: a model drawn that many pixels across (its bounding sphere) on a 1080 screen shows the level's outline off by at most `--limit` pixels (1 by default), so the level can replace the source from that size down. `screen` is the same size as a share of the screen height, the number engines set LOD switches by. A level whose bounding box center lies more than a quarter of the source's radius from the source's is taken to stand apart, side by side in the scene: it is compared at the source's place, moved by the difference of the roots' translations or else of the box centers, and `note` says so.
+
+| Field | Means |
+|---|---|
+| `tris`, `share` | triangles, and their share of the source's |
+| `verts` | vertices as an engine counts them: one splits where normals or UVs split |
+| `materials` | shading groups, a draw call each |
+| `bones` | the most joints on one vertex, for a skinned mesh |
+| `shift`, `worst` | per view, pixels at 1024; the worst view |
+| `switch_px`, `screen` | the size on a 1080 screen from which the level can stand in |
+| `lost`, `added` | the share of the source's outline area that only the source covers, or only the level, averaged over the views |
+| `surface` | how far the surfaces lie apart in 3D, in scene units: `p95` and `max`, sampled from both sides |
+| `px_per_tri` | screen pixels per triangle facing the camera at the switch size: under 10, the level has more triangles than can be seen there |
+
+`issues` goes down the chain, each level against the one before it: no fewer triangles, over 70% of them kept, a switch at 24 px or less (the level only stands in for a speck), a switch over 80% of the one before (one of the two does little), an outline that lost thin parts (1% or more lost and over twice what was added), under 10 px per triangle, and a farthest level with several materials.
+
+The PNG has a row per level and a tile per view: grey where both cover, red what the level lost, blue what it added, each tile labelled with its shift and the worst view framed in red. `--views front,right,top` checks fewer sides, `--with` (`bmaya guide look`) a pose or a blend shape of a skinned chain.
+
 ## Ambient occlusion in vertex colors
 
 `bmaya ao [NAME ...]` casts `--rays` rays (16 by default, spread around the normal and weighted toward it) from every vertex and writes the share that gets `--reach` away (1 meter by default, in scene units with `--reach`) into the color set `ao` (`--set`), which becomes current. 1 is open, 0 closed in. A vertex on a hard edge gets one value per side, so a floor meeting a wall at a hard edge is half dark along it. Without names it bakes the selection, or every mesh. Every visible mesh blocks rays, or the meshes `--by` names.

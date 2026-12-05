@@ -1,0 +1,390 @@
+"""`bmaya lod`: how a chain of LODs compares with its source, drawn from all sides."""
+
+from __future__ import annotations
+
+import time
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import maya.api.OpenMaya as om
+import numpy as np
+from maya import cmds
+
+from bmaya_bridge import lodcheck, skinweights
+from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _images, _silhouette, _skin
+from bmaya_bridge.handlers._common import (
+    dag_path,
+    display_name,
+    float_param,
+    hex_color,
+    int_param,
+    resolve,
+    rnd,
+    short_name,
+    text_param,
+    unit_per_cm,
+)
+from bmaya_bridge.handlers._qt import qt_gui
+from bmaya_bridge.handlers._sampling import up_index
+from bmaya_bridge.handlers.mesh import meshes_under
+from bmaya_bridge.handlers.views import legend_strip
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QImage
+
+# Pixels across the source's bounding sphere in the pictures the outlines are measured in.
+REFERENCE = 1024
+MARGIN = 1.06
+# A shift is measured up to this many pixels; past it the level holds only below 8 px.
+CAP = REFERENCE // 8
+COLUMNS = 7
+SAMPLES = 2000
+CHECK_SECONDS = 60.0
+FRAME = 3
+# A level stands in place when its box center lies within this share of the source's
+# bounding radius from the source's.
+NEAR = 0.25
+
+
+class Geometry(NamedTuple):
+    node: str
+    meshes: list[str]
+    points: np.ndarray
+    triangles: np.ndarray
+    tris: int
+    verts: int
+    materials: int
+    bones: int
+
+
+def engine_vertices(mesh: om.MFnMesh) -> int:
+    """Vertices as a game engine stores them: a corner with its own normal or UV is another."""
+    _, vertex_ids = mesh.getVertices()
+    _, normal_ids = mesh.getNormalIds()
+    try:
+        _, uv_ids = mesh.getAssignedUVs()
+    except RuntimeError:
+        uv_ids = []
+    if len(uv_ids) != len(vertex_ids):
+        uv_ids = [0] * len(vertex_ids)
+    return len(set(zip(vertex_ids, normal_ids, uv_ids, strict=False)))
+
+
+def shading_engines(mesh: om.MFnMesh) -> set[str]:
+    engines, _ = mesh.getConnectedShaders(0)
+    return {om.MFnDependencyNode(engine).name() for engine in engines}
+
+
+def most_influences(shape: str) -> int:
+    clusters = _skin.clusters_of(shape)
+    if not clusters:
+        return 0
+    skin = _skin.read_skin(clusters[0], shape)
+    return skinweights.survey(skin.rows, skin.names, _skin.BUDGET).most
+
+
+def read_geometry(node: str) -> Geometry:
+    meshes = meshes_under(node)
+    if not meshes:
+        raise BridgeError(
+            f"{display_name(node)} holds no mesh.",
+            hint="Name a mesh or a group of meshes for the source and for each level.",
+        )
+    points = []
+    triangles = []
+    count = 0
+    verts = 0
+    engines: set[str] = set()
+    bones = 0
+    for shape in meshes:
+        mesh = om.MFnMesh(dag_path(shape))
+        world = np.array([(p.x, p.y, p.z) for p in mesh.getPoints(om.MSpace.kWorld)])
+        _, corners = mesh.getTriangles()
+        points.append(world.reshape(-1, 3))
+        triangles.append(np.array(corners, dtype=np.int64).reshape(-1, 3) + count)
+        count += len(world)
+        verts += engine_vertices(mesh)
+        engines |= shading_engines(mesh)
+        bones = max(bones, most_influences(shape))
+    joined = np.concatenate(triangles)
+    return Geometry(
+        node,
+        meshes,
+        np.concatenate(points),
+        joined,
+        len(joined),
+        verts,
+        len(engines),
+        bones,
+    )
+
+
+def place_of(node: str) -> np.ndarray:
+    matrix = om.MTransformationMatrix(dag_path(node).inclusiveMatrix())
+    moved = matrix.translation(om.MSpace.kWorld)
+    return np.array([moved.x, moved.y, moved.z])
+
+
+def box_center(points: np.ndarray) -> np.ndarray:
+    return (points.min(axis=0) + points.max(axis=0)) / 2.0
+
+
+def placement(source: Geometry, level: Geometry, radius: float) -> tuple[np.ndarray, str]:
+    """What to add to the level's points to stand it on the source, and how that was found:
+    in place, by the roots' places when the levels stand apart, else by their box centers."""
+    gap = box_center(source.points) - box_center(level.points)
+
+    def lands(offset: np.ndarray) -> bool:
+        return float(np.linalg.norm(gap - offset)) <= NEAR * radius
+
+    if lands(np.zeros(3)):
+        return np.zeros(3), ""
+    by_root = place_of(source.node) - place_of(level.node)
+    if lands(by_root):
+        return by_root, "its root's place"
+    return gap, "its box center"
+
+
+def surface_gap(source: Geometry, level: Geometry, offset: np.ndarray) -> np.ndarray:
+    """Distances between the two surfaces, in centimeters: from sampled level points to the
+    source and from sampled source points to the level."""
+
+    def nearest(points: np.ndarray, meshes: list[str]) -> list[float]:
+        surfaces = [om.MFnMesh(dag_path(shape)) for shape in meshes]
+        stride = max(1, len(points) // SAMPLES)
+        found = []
+        for x, y, z in points[::stride]:
+            point = om.MPoint(x, y, z)
+            found.append(
+                min(
+                    point.distanceTo(surface.getClosestPoint(point, om.MSpace.kWorld)[0])
+                    for surface in surfaces
+                )
+            )
+        return found
+
+    level_side = nearest(level.points + offset, source.meshes)
+    return np.array(level_side + nearest(source.points - offset, level.meshes))
+
+
+def find_levels(source: str) -> list[str]:
+    paths: dict[str, str] = {}
+    for path in cmds.ls(type="transform", long=True) or []:
+        paths.setdefault(short_name(path), path)
+    return [paths[name] for name in lodcheck.find_levels(short_name(source), list(paths))]
+
+
+def chain_source(node: str) -> str:
+    """A group that holds its own chain (`rock` over `rock_LOD0` to `rock_LOD3`, as engines
+    import LODs) stands for its first level."""
+    inside = cmds.listRelatives(node, allDescendents=True, type="transform", fullPath=True)
+    paths = {short_name(path): path for path in inside or []}
+    first = lodcheck.first_level(short_name(node), list(paths))
+    return paths[first] if first else node
+
+
+def level_nodes(source: str, names: str) -> list[str]:
+    if names:
+        nodes = [resolve(name.strip()) for name in names.split(",") if name.strip()]
+    else:
+        nodes = find_levels(source)
+    if not nodes:
+        name = display_name(source)
+        raise BridgeError(
+            f"No LODs of {name} found by name.",
+            hint=f"Name them: bmaya lod {name} {name}_lod1,{name}_lod2. Levels named "
+            f"{name}_LOD1, {name}__lod1 and the like are found by themselves.",
+        )
+    if source in nodes:
+        raise BridgeError(
+            f"{display_name(source)} is the source, not one of its levels.",
+            hint="Name the levels after the source: bmaya lod SOURCE LOD1,LOD2.",
+        )
+    for node in nodes:
+        if node.startswith(source + "|") or source.startswith(node + "|"):
+            raise BridgeError(
+                f"{display_name(node)} and {display_name(source)} lie one inside the other: "
+                "the outer one would count the inner one's triangles.",
+                hint="Name a source and levels that stand apart in the outliner: "
+                "bmaya lod ROCK_LOD0 ROCK_LOD1,ROCK_LOD2.",
+            )
+    return nodes
+
+
+def framed(tile: np.ndarray) -> np.ndarray:
+    red, green, blue = _silhouette.COLORS[_silhouette.LOST]
+    color = 0xFF000000 | (red << 16) | (green << 8) | blue
+    tile = tile.copy()
+    tile[:FRAME, :] = color
+    tile[-FRAME:, :] = color
+    tile[:, :FRAME] = color
+    tile[:, -FRAME:] = color
+    return tile
+
+
+def to_qimage(pixels: np.ndarray) -> QImage:
+    gui = qt_gui()
+    height, width = pixels.shape
+    data = np.ascontiguousarray(pixels, dtype=np.uint32).tobytes()
+    return gui.QImage(data, width, height, width * 4, gui.QImage.Format_RGB32).copy()
+
+
+def check_lods(params: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    named = resolve(text_param(params, "name"))
+    source_node = chain_source(named)
+    nodes = level_nodes(source_node, text_param(params, "levels"))
+    limit = float_param(params, "limit") or 1.0
+    if not 0.25 <= limit <= 20:
+        raise BridgeError(
+            f"--limit {rnd(limit)} is not between 0.25 and 20 pixels.",
+            hint="It is how far the outline may be off on screen: 1 is the usual.",
+        )
+    try:
+        views = lodcheck.parse_views(text_param(params, "views"))
+    except ValueError as exc:
+        raise BridgeError(str(exc), hint="Leave --views out for all seven.") from exc
+    longest = int_param(params, "max_size", 1600, 700, 2800)
+
+    source = read_geometry(source_node)
+    levels = [read_geometry(node) for node in nodes]
+    center = box_center(source.points)
+    radius = float(np.sqrt(((source.points - center) ** 2).sum(axis=1)).max())
+    if radius <= 0:
+        raise BridgeError("The source has no size.", hint="`bmaya audit NAME` shows why.")
+    notes = []
+    if source_node != named:
+        notes.append(
+            f"{display_name(named)} holds its levels: {display_name(source_node)} is the source"
+        )
+    offsets = []
+    for level in levels:
+        offset, how = placement(source, level, radius)
+        offsets.append(offset)
+        if how:
+            notes.append(f"{display_name(level.node)} stands apart: compared by {how}")
+    canvas = int(round(REFERENCE * MARGIN))
+    z_up = up_index() == 2
+    up = (0.0, 0.0, 1.0) if z_up else (0.0, 1.0, 0.0)
+    columns = min(COLUMNS, len(views))
+    tile = longest // columns
+
+    shifts: list[dict[str, int]] = [{} for _ in levels]
+    lost = [0.0] * len(levels)
+    added = [0.0] * len(levels)
+    area = 0.0
+    tiles: list[list[np.ndarray]] = [[] for _ in levels]
+    for view_name in views:
+        if time.perf_counter() - started > CHECK_SECONDS:
+            raise BridgeError(
+                f"The check stopped after {CHECK_SECONDS:g} seconds, before the {view_name} view.",
+                hint="Pass fewer --views, like --views front,right,top.",
+            )
+        direction = lodcheck.view_direction(view_name, z_up)
+        view = lodcheck.ortho_view(direction, up, tuple(center), radius * MARGIN)
+        spots = _silhouette.to_pixels(source.points, view, canvas)
+        whole = _silhouette.fill(spots, source.triangles, canvas)
+        covered = float(whole.sum()) or 1.0
+        area += covered
+        for index, level in enumerate(levels):
+            spots = _silhouette.to_pixels(level.points + offsets[index], view, canvas)
+            mask = _silhouette.fill(spots, level.triangles, canvas)
+            gone = whole & ~mask
+            extra = mask & ~whole
+            shifts[index][view_name] = max(
+                _silhouette.reach(gone, mask, CAP), _silhouette.reach(extra, whole, CAP)
+            )
+            lost[index] += gone.sum() / covered
+            added[index] += extra.sum() / covered
+            codes = _silhouette.shrunk(_silhouette.overlay(whole, mask), tile)
+            tiles[index].append(_silhouette.rgb(codes))
+
+    count = len(views)
+    per_cm = unit_per_cm()
+    diameter = 2.0 * radius
+    found: list[lodcheck.Level] = []
+    rows: list[dict[str, Any]] = []
+    for index, level in enumerate(levels):
+        name = display_name(level.node)
+        worst = max(views, key=lambda view_name: shifts[index][view_name])
+        switch = lodcheck.switch_size(shifts[index][worst], REFERENCE, limit)
+        summary = lodcheck.Level(
+            name,
+            level.tris,
+            switch,
+            lost[index] / count,
+            added[index] / count,
+            worst,
+            area / count,
+            level.materials,
+        )
+        found.append(summary)
+        gap = surface_gap(source, level, offsets[index]) * per_cm
+        row: dict[str, Any] = {
+            "name": name,
+            "tris": level.tris,
+            "share": rnd(level.tris / float(source.tris), 3),
+            "verts": level.verts,
+            "materials": level.materials,
+            "switch_px": switch,
+            "screen": rnd(switch / float(lodcheck.SCREEN), 3),
+            "worst": worst,
+            "shift": shifts[index],
+            "lost": rnd(summary.lost, 4),
+            "added": rnd(summary.added, 4),
+            "surface": {
+                "p95": rnd(float(np.percentile(gap, 95)), 4),
+                "max": rnd(float(gap.max()), 4),
+            },
+            "px_per_tri": rnd(lodcheck.facing_density(summary, REFERENCE), 1),
+        }
+        if level.bones:
+            row["bones"] = level.bones
+        rows.append(row)
+        tiles[index][views.index(worst)] = framed(tiles[index][views.index(worst)])
+
+    images = []
+    for index, level in enumerate(levels):
+        tag = lodcheck.level_tag(display_name(level.node))
+        for position, view_name in enumerate(views):
+            text = f"{tag} {view_name} {shifts[index][view_name]}px"
+            images.append((text, to_qimage(tiles[index][position])))
+    while len(images) % columns:
+        images.append(("", to_qimage(_silhouette.rgb(np.zeros((tile, tile), np.uint8)))))
+    source_name = display_name(source.node)
+    colors = _silhouette.COLORS
+    legend = [
+        {"name": "same", "color": hex_color(colors[_silhouette.BOTH])},
+        {"name": f"lost: only {source_name}", "color": hex_color(colors[_silhouette.LOST])},
+        {"name": "added: only the level", "color": hex_color(colors[_silhouette.ADDED])},
+        {"name": f"px: outline off at {REFERENCE} px; red frame: worst", "color": "#282828"},
+    ]
+    footer = legend_strip(legend, columns * tile, tile)
+    path = _images.new_image_path("lod")
+    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer)
+
+    source_row: dict[str, Any] = {
+        "name": source_name,
+        "tris": source.tris,
+        "verts": source.verts,
+        "materials": source.materials,
+        "size": rnd(diameter * per_cm, 4),
+    }
+    if source.bones:
+        source_row["bones"] = source.bones
+    result: dict[str, Any] = {
+        "path": path,
+        "width": width,
+        "height": height,
+        "source": source_row,
+        "levels": rows,
+        "unit": cmds.currentUnit(query=True, linear=True),
+        "reference": REFERENCE,
+        "limit": rnd(limit, 2),
+        "views": views,
+        "issues": lodcheck.chain_issues(source_name, source.tris, found, REFERENCE),
+        "seconds": rnd(time.perf_counter() - started, 1),
+    }
+    if notes:
+        result["note"] = "; ".join(notes)
+    return result

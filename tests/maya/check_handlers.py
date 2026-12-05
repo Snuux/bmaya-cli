@@ -3411,6 +3411,93 @@ def uv_material(mesh: str, color: str, normal: str) -> list[str]:
     return [shader, engine, paint, bumps, bump]
 
 
+def check_check_lods() -> str:
+    from bmaya_bridge import lodcheck
+
+    def sphere(name: str, radius: float, sides: int) -> str:
+        made = cmds.polySphere(
+            name=name, radius=radius, subdivisionsAxis=sides, subdivisionsHeight=sides
+        )
+        return made[0]
+
+    source = sphere("lod_src", 10.0, 40)
+    coarse = sphere("lod_src_lod1", 10.0, 20)
+    shrunk = sphere("lod_src_lod2", 9.0, 40)
+    apart = sphere("lod_src_lod3", 10.0, 20)
+    frozen = sphere("lod_src_lod4", 10.0, 20)
+    same = sphere("lod_same", 10.0, 40)
+    lone = cmds.polyCube(name="lod_lone")[0]
+    cmds.move(15, 0, 0, apart)
+    cmds.move(0, 0, 15, frozen)
+    cmds.makeIdentity(frozen, apply=True, translate=True)
+    body = sphere("spiky_body", 10.0, 40)
+    spike = cmds.polyCylinder(name="spiky_spike", radius=0.2, height=4, axis=(1, 0, 0))[0]
+    cmds.move(10, 0, 0, spike)
+    spiky = cmds.group(body, spike, name="spiky")
+    round_ = sphere("spiky_round", 10.0, 40)
+    chain = cmds.group(sphere("lod_grp_LOD0", 10.0, 40), sphere("lod_grp_LOD1", 10.0, 20))
+    chain = cmds.rename(chain, "lod_grp")
+    made = [source, coarse, shrunk, apart, frozen, same, lone, spiky, round_, chain]
+    try:
+        found = assert_read_only("check_lods", name=source)
+        names = [level["name"] for level in found["levels"]]
+        assert names == [f"lod_src_lod{number}" for number in (1, 2, 3, 4)], names
+        assert found["views"] == list(lodcheck.VIEWS) and found["reference"] == 1024, found
+        first, second, third, fourth = found["levels"]
+        # 1024 px span the source's 20 units: the 20-sided ring cuts 0.12 units in, 6 px.
+        assert 4 <= max(first["shift"].values()) <= 9, first
+        assert first["switch_px"] == 1024 // max(first["shift"].values()), first
+        assert first["share"] < 0.3 and first["lost"] < 0.02, first
+        # Shrunk by a unit all round: 51 px, measured on blocks of 4.
+        assert all(44 <= shift <= 60 for shift in second["shift"].values()), second
+        assert 0.15 < second["lost"] < 0.23 and second["added"] == 0, second
+        assert 0.9 < second["surface"]["p95"] <= 1.01, second
+        for moved in (third, fourth):
+            for view, shift in moved["shift"].items():
+                assert abs(shift - first["shift"][view]) <= 1, (view, moved, first)
+        note = found["note"]
+        assert "lod_src_lod3 stands apart: compared by its root's place" in note, note
+        assert "lod_src_lod4 stands apart: compared by its box center" in note, note
+        assert any(text.startswith("lod_src_lod2") for text in found["issues"]), found["issues"]
+        image = Path(found["path"])
+        assert image.is_file() and found["width"] > 0, found
+        red = color_count(str(image), (214, 39, 40))
+        image.unlink()
+        assert red > 1000, f"the lost ring of lod_src_lod2 is not drawn: {red} red pixels"
+
+        copy = call("check_lods", name=source, levels=same, views="front,top")
+        Path(copy["path"]).unlink()
+        level = copy["levels"][0]
+        assert level["name"] == "lod_same" and level["shift"] == {"front": 0, "top": 0}, copy
+        assert level["switch_px"] == 1024 and level["lost"] == level["added"] == 0, level
+
+        # The spike sticks out 2 units past the sphere; the source spans 22 units: 93 px.
+        spiked = call("check_lods", name=spiky, levels=round_)
+        Path(spiked["path"]).unlink()
+        level = spiked["levels"][0]
+        assert 80 <= max(level["shift"].values()) <= 104, level
+        assert level["shift"]["right"] <= 2 and level["lost"] < 0.01, level
+        assert level["added"] < 0.001 and "note" not in spiked, spiked
+
+        grouped = call("check_lods", name=chain, views="front")
+        Path(grouped["path"]).unlink()
+        assert grouped["source"]["name"] == "lod_grp_LOD0", grouped
+        assert [level["name"] for level in grouped["levels"]] == ["lod_grp_LOD1"], grouped
+        assert "lod_grp holds its levels" in grouped["note"], grouped
+
+        expect_error("check_lods", "No LODs of lod_lone", name=lone)
+        expect_error("check_lods", "not between", name=source, limit=50)
+        expect_error("check_lods", "same outlines", name=source, views="back")
+        expect_error("check_lods", "is the source", name=source, levels=f"{coarse},{source}")
+        expect_error("check_lods", "one inside the other", name=spiky, levels=spike)
+    finally:
+        cmds.delete(made)
+    return (
+        "levels by name, faceting 6 px, shrink 51 px, copy 0 px, spike 93 px, placed apart, "
+        "chain group, picture, errors"
+    )
+
+
 def check_get_uv() -> str:
     mesh = two_shell_mesh()
     fits = painted_texture("uv_fits.png", [(0.1, 0.1, 0.4, 0.4), (0.6, 0.1, 0.9, 0.4)])
@@ -4178,6 +4265,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("mirror_node", check_mirror_node),
     ("transfer_shapes", check_transfer_shapes),
     ("get_topology", check_get_topology),
+    ("check_lods", check_check_lods),
     ("get_uv", check_get_uv),
     ("bake_uv", check_bake_uv),
     ("undo", check_undo),

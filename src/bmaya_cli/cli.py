@@ -46,7 +46,11 @@ for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 GROUPS = (
     ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
     ("change it", "code", ("exec", "batch", "undo", "file")),
-    ("modeling", "model", ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "uv", "ao")),
+    (
+        "modeling",
+        "model",
+        ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "lod", "uv", "ao"),
+    ),
     ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
     ("export", "export", ("export",)),
@@ -732,6 +736,60 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="A,B",
         help="with -o: draw only these tubes and frame the views on them",
     )
+
+    lod = add(
+        "lod",
+        "cmd_lod",
+        "check LODs against their source: outline off in px, switch size, savings",
+        "Compares each LOD with its source and says from what size on screen it can stand\n"
+        "in. Both are drawn as outlines from seven sides (front, right, top and four corners\n"
+        "from above; back, left and bottom are the same outlines mirrored), the source\n"
+        "1024 px across. `shift` is how far, in those pixels, the level's outline strays\n"
+        "from the source's per view. The worst view sets `switch_px`: drawn that many pixels\n"
+        "across (its bounding sphere) on a 1080 screen or smaller, the model shows the level\n"
+        "off by at most --limit pixels (1 by default). `screen` is that size as a share of\n"
+        "the screen height, as engines set LOD switches. `lost` and `added` are the shares\n"
+        "of the outline only the source or only the level covers; `surface` how far the\n"
+        "surfaces lie apart in 3D (95th percentile and most).\n\n"
+        "Savings: triangles and their `share` of the source, `verts` as an engine counts\n"
+        "them, materials (a draw call each), the most `bones` on one vertex, and\n"
+        "`px_per_tri` on screen at the switch size: under 10 the level still has more\n"
+        "triangles than can be seen there. `issues` names levels that save little, switch\n"
+        "almost where the one before does, only stand in for a speck, lose thin parts, or\n"
+        "keep several materials far away.\n\n"
+        "Levels named after the source (rock_lod1, rock_LOD2, rock__lod3) are found by\n"
+        "themselves; else name them. A group `rock` that holds rock_LOD0 to rock_LOD3 stands\n"
+        "for rock_LOD0. A level placed apart from the source, side by side, is compared at\n"
+        "the source's place (`note` says so). The PNG has a row per level, a tile per view:\n"
+        "grey where both cover, red what the level lost, blue what it added, the worst\n"
+        "view framed in red.",
+        examples(
+            "bmaya lod rock_lod0                     # finds rock_lod1, rock_lod2 ...",
+            "bmaya lod rock rock_low,rock_far -o rock-lods.png",
+            "bmaya lod tree_lod0 --limit 2          # allow 2 px off on screen",
+            "bmaya lod head_lod0 --views front,right,top",
+            "bmaya lod body_lod0 --with body_blendShape.smile=1",
+        ),
+    )
+    lod.add_argument("name", help="the source: a mesh or a group of meshes")
+    lod.add_argument(
+        "levels",
+        nargs="*",
+        help="the levels, nearest first (default: found by name)",
+    )
+    lod.add_argument("-o", "--output", default="", metavar="FILE", help="where to write the PNG")
+    lod.add_argument(
+        "--limit",
+        type=float,
+        default=0,
+        metavar="PX",
+        help="pixels the outline may be off on a 1080 screen (default 1)",
+    )
+    lod.add_argument(
+        "--views", default="", metavar="A,B", help="views to compare (default all seven)"
+    )
+    lod.add_argument("--size", type=int, default=0, help="longest side of the sheet (default 1600)")
+    add_state(lod)
 
     uv = add(
         "uv",

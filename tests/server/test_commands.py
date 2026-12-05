@@ -742,6 +742,36 @@ def test_topo_report_and_picture(
     capsys.readouterr()
 
 
+def test_lod_check_sends_levels_and_moves_the_sheet(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def picture(params: dict[str, Any]) -> dict[str, Any]:
+        made = tmp_path / "maya_lod.png"
+        made.write_bytes(PNG)
+        return {"path": str(made), "got": params}
+
+    one_maya(home, make_bridge, {"check_lods": picture})
+    found = run(capsys, "lod", "rock_lod0")[1]
+    assert found["got"] == {
+        "name": "rock_lod0",
+        "levels": "",
+        "views": "",
+        "limit": 0,
+        "max_size": 0,
+    }
+    target = tmp_path / "out" / "lods.png"
+    argv = ["lod", "rock", "rock_low", "rock_far", "-o", str(target), "--limit", "2"]
+    named = run(capsys, *argv, "--views", "front,top", "--size", "900")[1]
+    assert named["got"] == {
+        "name": "rock",
+        "levels": "rock_low,rock_far",
+        "views": "front,top",
+        "limit": 2.0,
+        "max_size": 900,
+    }
+    assert is_picture(target) and named["path"] == target.resolve().as_posix()
+
+
 def test_uv_report_compare_and_bake(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:

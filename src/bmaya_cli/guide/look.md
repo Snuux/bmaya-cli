@@ -2,7 +2,7 @@
 
 ## Hold values for one command
 
-`object`, `shot`, `views`, `audit`, `diff`, `topo`, `uv` and `skin` take `--at FRAME` and `--with NODE.ATTR=VALUE` (repeat it; rotations in degrees, `bmaya rig` or `bmaya bones` shows which axis bends a joint). The command runs with those values and puts every one back afterwards, keyed channels included, with nothing on the undo queue. `state` in the result says what each value was and what it was held at. With `--frames` or `--clip` the values are held on every frame, keyed channels too; `playblast` and `motion` take `--with` the same way.
+`object`, `shot`, `views`, `audit`, `diff`, `lod`, `topo`, `uv` and `skin` take `--at FRAME` and `--with NODE.ATTR=VALUE` (repeat it; rotations in degrees, `bmaya rig` or `bmaya bones` shows which axis bends a joint). The command runs with those values and puts every one back afterwards, keyed channels included, with nothing on the undo queue. `state` in the result says what each value was and what it was held at. With `--frames` or `--clip` the values are held on every frame, keyed channels too; `playblast` and `motion` take `--with` the same way.
 
 ```bash
 bmaya views body --with thigh_l.rx=90 --with body_blendShape.leg_up_l=1 -o leg_up.png
