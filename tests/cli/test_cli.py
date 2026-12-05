@@ -46,6 +46,27 @@ def test_unknown_command_is_rejected() -> None:
         build_parser().parse_args(["reinstall"])
 
 
+@pytest.mark.parametrize(
+    ("words", "hint"),
+    [
+        (["py", "print(1)"], "hint: did you mean `bmaya exec`? `bmaya --help` lists the commands."),
+        (["shot", "--fitt"], "hint: did you mean `--fit`? `bmaya shot --help` lists its options"),
+        (["exec", "-c", "x"], "hint: `bmaya exec --help` lists its options, with examples."),
+        (["start", "--new"], "hint: `bmaya start --help` lists its options"),
+    ],
+)
+def test_usage_errors_name_the_nearest_command_or_option(
+    words: list[str], hint: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as stopped:
+        build_parser().parse_args(words)
+    assert stopped.value.code == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ")
+    assert hint in err
+    assert "usage:" not in err
+
+
 def test_install_and_uninstall_report_paths(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

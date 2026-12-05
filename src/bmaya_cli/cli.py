@@ -1,9 +1,12 @@
 import argparse
+import difflib
 import importlib
+import re
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
+from typing import NoReturn
 
 from bmaya_cli import __version__
 
@@ -74,6 +77,49 @@ def lazy(module: str, name: str) -> Runner:
         return getattr(importlib.import_module(f"bmaya_cli.{module}"), name)(args)
 
     return run
+
+
+# Names agents have guessed for a command, from their sessions.
+GUESSED_COMMANDS = {"py": "exec", "python": "exec"}
+
+
+def nearest(word: str, names: Iterable[str]) -> str:
+    found = difflib.get_close_matches(word, list(names), n=1, cutoff=0.75)
+    return found[0] if found else ""
+
+
+class Parser(argparse.ArgumentParser):
+    """Usage errors as `error:` and `hint:` lines that name the nearest command or option."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        super().__init__(*args, **kwargs)  # type: ignore[arg-type]
+        self.commands: dict[str, Parser] = {}
+
+    def parse_args(  # type: ignore[override]
+        self, args: Sequence[str] | None = None, namespace: argparse.Namespace | None = None
+    ) -> argparse.Namespace:
+        parsed, extra = self.parse_known_args(args, namespace)
+        if extra:
+            command = self.commands.get(getattr(parsed, "command", None) or "", self)
+            options = [name for action in command._actions for name in action.option_strings]
+            flags = [word for word in extra if word.startswith("-")]
+            near = nearest(flags[0], options) if flags else ""
+            command.fail(f"unrecognized arguments: {' '.join(extra)}", near and f"`{near}`")
+        return parsed
+
+    def error(self, message: str) -> NoReturn:
+        wrong = re.search(r"invalid choice: '([^']*)'", message)
+        near = ""
+        if wrong and self.commands:
+            near = GUESSED_COMMANDS.get(wrong[1]) or nearest(wrong[1], self.commands)
+        self.fail(message, near and f"`{self.prog} {near}`")
+
+    def fail(self, message: str, near: str) -> NoReturn:
+        listed = "the commands" if self.commands else "its options, with examples"
+        hint = f"`{self.prog} --help` lists {listed}."
+        if near:
+            hint = f"did you mean {near}? {hint}"
+        self.exit(2, f"error: {message}\nhint: {hint}\n")
 
 
 def examples(*lines: str) -> str:
@@ -163,7 +209,7 @@ def add_target(group: argparse._ArgumentGroup, top_level: bool) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="bmaya",
         description=DESCRIPTION,
         epilog=EPILOG,
@@ -173,12 +219,13 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(
         dest="command", metavar="COMMAND", title="commands", help="one of the commands below"
     )
+    parser.commands = commands.choices
     summaries: dict[str, str] = {}
 
     # Accepted before and after the command name. The copy on a command has no default, so
     # it does not wipe a value given before the name.
     add_target(parser.add_argument_group("which Maya, and who is asking"), top_level=True)
-    maya = argparse.ArgumentParser(add_help=False)
+    maya = Parser(add_help=False)
     add_target(maya.add_argument_group("which Maya, and who is asking"), top_level=False)
 
     def add(
