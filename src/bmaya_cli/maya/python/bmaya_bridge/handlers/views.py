@@ -525,6 +525,19 @@ def shaded_tile(camera: str, light: str, tile: int, offscreen: bool) -> QImage:
             os.remove(path)
 
 
+def others_hidden(meshes: list[str]) -> list[tuple[str, object]]:
+    """Visibility off for the other geometry, where it can be held for a moment: a locked
+    or driven visibility stays as it is rather than failing the sheet."""
+    sets: list[tuple[str, object]] = []
+    for path in viewport.hidden_for(cmds.ls(meshes, long=True)):
+        try:
+            _state.check(path + ".visibility")
+        except BridgeError:
+            continue
+        sets.append((path + ".visibility", False))
+    return sets
+
+
 def clip_at(camera: str, section: Section) -> None:
     """Moves the near clip plane of a camera on the plus side of the axis onto the cut."""
     position = cmds.xform(camera, query=True, worldSpace=True, translation=True)
@@ -784,9 +797,14 @@ def get_model_views(
         legend = [{"name": name, "color": hex_color(colors[name])} for name in names[:LEGEND_LIMIT]]
 
     offscreen = bool(cmds.about(batch=True))
+    hidden = others_hidden(meshes) if not drawn and source != "scene" else []
     images = []
     drawing = 0
-    with scene_kept(), view_cameras(tiles, scene_box) as cameras:
+    with (
+        scene_kept(),
+        view_cameras(tiles, scene_box) as cameras,
+        _state.holding(hidden, None),
+    ):
         for row_index, row in enumerate(rows):
             shown_parts = row_parts[row_index]
             row_box = box if frame or fit_box is not None else row_boxes[row_index] or box
@@ -882,6 +900,8 @@ def get_model_views(
         result["light"] = light
     if offscreen and not drawn:
         result["offscreen"] = True
+    if hidden:
+        result["hidden"] = len(hidden)
     if notes:
         result["note"] = "; ".join(notes)
     return result

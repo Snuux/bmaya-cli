@@ -25,7 +25,7 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 | `influence` | A color per joint, blended where joints share a vertex. |
 | `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|day\|scene` as in `bmaya shot`. |
 
-All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer, so it shows the whole scene, framed on the named nodes.
+All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer: it hides every other mesh, curve and surface while it draws (`hidden` in the result counts them; one whose visibility is locked or driven stays), framed on the named nodes. Lights stay as they are. With no names and no selection it draws the scene as it is.
 
 Edges are left out when they would merge into a blob: past about 10000 triangles for a 400 px tile, 40000 for an 800 px one. The result then has `wire: false` and a `note`. `--no-wire` leaves them out on purpose. Drawing is refused above 3 million triangles times views, and stops with an error after 30 seconds; `shaded` has no such limit.
 

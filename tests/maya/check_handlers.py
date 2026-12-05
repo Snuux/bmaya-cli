@@ -884,6 +884,7 @@ def check_get_model_views() -> str:
         assert shaded["offscreen"] is True and shaded["light"] == "soft", shaded
         assert (shaded["width"], shaded["height"]) == (1600, 800), shaded
         assert max(pixel(shaded["path"], 400, 400)) > 100, "the shaded tile is empty"
+        check_shaded_hides_the_rest(inner)
 
         tower = cmds.polyCube(name="views_tower")[0]
         cmds.scale(1, 1, 4, tower)
@@ -1009,6 +1010,35 @@ def check_compare_views(outer: str) -> None:
         expect_error("get_model_views", "one mesh", names=f"{outer},{wide}", compare="mark")
     finally:
         cmds.delete(wide)
+
+
+def check_shaded_hides_the_rest(inner: str) -> None:
+    """A plane behind `inner` fills the corners of its front tile only while it shows."""
+    back = cmds.polyPlane(name="views_back", width=20, height=20, axis=(0, 0, 1))[0]
+    cmds.move(0, 0, -5, back)
+    shape = cmds.listRelatives(back, shapes=True)[0]
+    cmds.select(clear=True)
+    cmds.file(modified=False)
+    try:
+        rows = assert_read_only(
+            "get_model_views",
+            names=inner,
+            style="shaded",
+            views="front",
+            light="soft",
+            max_size=800,
+            rows=["", f"{shape}.visibility=on"],
+        )
+        assert rows["hidden"] >= 3, rows
+        hidden = pixel(rows["path"], 385, 200)
+        shown = pixel(rows["path"], 385, 600)
+        assert max(abs(a - b) for a, b in zip(hidden, shown, strict=True)) > 30, (hidden, shown)
+        assert cmds.getAttr(shape + ".visibility"), "the plane stayed hidden"
+        assert cmds.getAttr("views_outerShape.visibility"), "the outer cube stayed hidden"
+        assert not cmds.file(query=True, modified=True), "shaded marked the scene modified"
+    finally:
+        cmds.delete(back)
+        cmds.file(modified=False)
 
 
 def check_views_without_geometry(outer: str) -> None:
