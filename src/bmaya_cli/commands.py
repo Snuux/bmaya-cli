@@ -797,6 +797,25 @@ def cmd_sessions(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    manager = manager_for(args, autostart=False)
+    listing = manager.list_sessions()
+    listing["client"] = manager.label
+    alive = {entry["id"]: entry for entry in listing["sessions"]}
+    only = next(iter(alive)) if len(alive) == 1 else ""
+    picked = manager.override or manager.current or only
+    if not alive and not picked:
+        listing["note"] = "no Maya runs; the next command that needs one starts it"
+    elif not picked:
+        listing["note"] = "several Mayas run: pick one with `bmaya use ID` or --session ID"
+    elif alive.get(picked, {}).get("busy"):
+        listing["note"] = f"session {picked} is running a command; `bmaya wait` prints its result"
+    else:
+        listing["scene"] = manager.call("scene_status", {})
+    emit(listing)
+    return EXIT_OK
+
+
 def cmd_use(args: argparse.Namespace) -> int:
     session = manager_for(args, autostart=False).use_session(args.id)
     emit(session.to_dict(current=True))

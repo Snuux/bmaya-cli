@@ -63,6 +63,7 @@ class FakeBridge:
         self.requests: list[dict[str, Any]] = []
         self.silent = False
         self.clients = 0
+        self.busy = False
         self._port = port
         self._listener: socket.socket | None = None
         self._connections: list[socket.socket] = []
@@ -150,7 +151,7 @@ class FakeBridge:
                 "pid": 0,
                 "maya_version": self.maya_version,
                 "scene": self.scene,
-                "busy": False,
+                "busy": self.busy,
                 "clients": self.clients,
                 "headless": False,
             }

@@ -95,7 +95,7 @@ If a `note:` line says a Maya was started for you, save with `bmaya file save PA
 | Skin and skeleton | `skin` `bones` `pose` `rig` `transfer` | [Skin weights](docs/skin.md), [Skeletons and mirroring](docs/skeleton.md) |
 | Animate | `anim` `clip` `motion` | [Animation](docs/animation.md) |
 | Export | `export` `inspect` | [Export](docs/export.md): FBX presets for Unity, Unreal and Godot, glTF, the Game Exporter |
-| Run Maya | `sessions` `use` `start` `stop` `doctor` `logs` | [Sessions](docs/sessions.md), [Troubleshooting](docs/troubleshooting.md) |
+| Run Maya | `status` `sessions` `use` `start` `stop` `doctor` `logs` | [Sessions](docs/sessions.md), [Troubleshooting](docs/troubleshooting.md) |
 
 Pictures are PNG files an agent opens and reads: viewport shots and contact sheets, a model from several sides, skin weights, UV layouts, edge loops, animation curves. Checks answer with numbers and a list of `issues`. Exports are read back from disk and compared with the scene.
 

@@ -22,6 +22,8 @@ bmaya sessions
 bmaya use 7788
 ```
 
+`bmaya status` prints the same list and adds, under `scene`, what `bmaya file status` says for the Maya your commands talk to: what changed since the last save. It never starts a Maya.
+
 Each command is a new process, so the choice is kept on disk, in `~/.bmaya/clients/<label>.json`, one file per client. Another agent has another label and can pick another Maya. `--session ID` overrides the choice for a single command.
 
 If the Maya you were using is gone, the next command fails once and says so: either the session "was stopped or closed", or it "exited or crashed", with the path of its journal. It is not silently replaced. The command after that uses another running Maya or starts a new empty one.

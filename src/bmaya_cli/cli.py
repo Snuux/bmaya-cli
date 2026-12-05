@@ -47,7 +47,7 @@ GROUPS = (
     ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
     ("export", "export", ("export",)),
-    ("sessions", "sessions", ("wait", "sessions", "use", "start", "stop")),
+    ("sessions", "sessions", ("status", "wait", "sessions", "use", "start", "stop")),
     ("tool", "", ("guide", "install", "uninstall", "doctor", "logs", "demo")),
 )
 
@@ -1417,6 +1417,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     wait.add_argument(
         "--seconds", dest="wait", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS
+    )
+
+    add(
+        "status",
+        "cmd_status",
+        "the running Mayas, and what changed in the scene of yours",
+        "Prints what `bmaya sessions` prints and, under `scene`, what `bmaya file status`\n"
+        "prints for the Maya your commands talk to. It never starts a Maya. `scene` is left\n"
+        "out and `note` says why when none or several run and none is picked, or when that\n"
+        "Maya is busy with a command.",
+        examples("bmaya status", "bmaya status --session 12345"),
     )
 
     add(

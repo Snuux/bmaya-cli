@@ -2,6 +2,7 @@
 
 ## Several Mayas
 
+- `bmaya status` is `bmaya sessions` plus `file status` of the Maya you work in, and never starts one.
 - `bmaya sessions` lists the running Mayas. With one, every command uses it. With several, pick one with `bmaya use ID`; the choice is remembered for your client name. `--session ID` picks one for a single command.
 - `bmaya start` starts one more Maya without a window (`--scene FILE` opens a file, `--gui` shows the window) and makes it your current session.
 - A Maya without a window has `headless: true`. It has no timer and runs until `bmaya stop`. When you are done with one you started: `bmaya file save PATH`, then `bmaya stop`. Leave a Maya you did not start alone. `bmaya stop` never closes a Maya that has a window.

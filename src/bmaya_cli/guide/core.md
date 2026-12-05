@@ -65,6 +65,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 | what changed since the scene was saved | `file status` | |
 | new, open, save, import | `file new\|open\|save\|import [PATH]` | |
 | what drives a node, a mesh's deformers | `object NAME` | |
+| which Mayas run, what changed in yours | `status` | sessions |
 | several Mayas or several agents | `sessions`, `use`, `start`, `stop` | sessions |
 
 ## Rules

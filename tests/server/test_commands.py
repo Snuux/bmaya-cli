@@ -940,6 +940,21 @@ def test_sessions_never_starts_maya_and_names_the_caller(
     assert run(capsys, "sessions")[1] == {"sessions": [], "current": None, "client": "tester"}
 
 
+def test_status_is_sessions_and_the_scene_of_the_picked_maya(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    assert "no Maya runs" in run(capsys, "status")[1]["note"]
+    first = one_maya(home, make_bridge, {"scene_status": lambda params: {"same": True}})
+    out = run(capsys, "status")[1]
+    assert out["scene"] == {"same": True} and out["sessions"][0]["id"] == "111"
+    make_bridge({"scene_status": lambda params: {"same": False}}).write_registry(home, 222)
+    assert "several Mayas" in run(capsys, "status")[1]["note"]
+    assert run(capsys, "status", "--session", "222")[1]["scene"] == {"same": False}
+    first.busy = True
+    busy = run(capsys, "status", "--session", "111")[1]
+    assert "scene" not in busy and "bmaya wait" in busy["note"]
+
+
 def test_use_is_remembered_by_later_commands(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:
@@ -1045,7 +1060,7 @@ def test_guide_and_help_cover_every_command(capsys: Output) -> None:
         assert f"bmaya {name}" in guide
     for usage in ("bmaya file status", "--compare mark", "bmaya diff crate -o"):
         assert usage in guide
-    for name in ("sessions", "use", "start", "stop"):
+    for name in ("status", "sessions", "use", "start", "stop"):
         assert f"bmaya {name}" in guide
 
 
