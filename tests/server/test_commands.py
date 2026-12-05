@@ -185,12 +185,23 @@ def test_relative_paths_are_resolved_where_the_command_runs(
     monkeypatch.chdir(tmp_path)
     here = tmp_path.resolve().as_posix()
     saved = run(capsys, "file", "save", "scenes/a.ma")[1]["got"]
-    assert saved == {"action": "save", "path": f"{here}/scenes/a.ma", "force": False}
+    assert saved == {
+        "action": "save",
+        "path": f"{here}/scenes/a.ma",
+        "force": False,
+        "namespace": "",
+    }
     assert run(capsys, "file", "new", "--force")[1]["got"] == {
         "action": "new",
         "path": "",
         "force": True,
+        "namespace": "",
     }
+    imported = run(capsys, "file", "import", "in/hero.fbx", "--namespace", "src")[1]["got"]
+    assert (imported["path"], imported["namespace"]) == (f"{here}/in/hero.fbx", "src")
+    for argv in (["save", "--namespace", "src"], ["import", "a.glb", "--namespace", "src"]):
+        code, _, err = run(capsys, "file", *argv)
+        assert code == commands.EXIT_USAGE and "namespace" in err
     exported = run(capsys, "export", "out/hero.fbx", "--preset", "unreal", "--selection")[1]["got"]
     assert exported == {
         "path": f"{here}/out/hero.fbx",

@@ -1334,10 +1334,13 @@ def build_parser() -> argparse.ArgumentParser:
         "and when another client used this Maya in the last 10 minutes. --force overrides\n"
         "both; use it only when the user asked for it.\n"
         "save without a path saves the current file; with a path it saves as .ma or .mb.\n"
-        "import adds a .ma, .mb, .fbx or .obj file to the scene, and .glb or .gltf through\n"
-        "maya-glb-io (`bmaya install --gltf`), with the file's transforms kept as they are and\n"
-        "each animation as a clip (a bookmark), laid out one after another when they overlap;\n"
-        "`bmaya undo` takes a glTF import back.\n\n"
+        "import adds a .ma, .mb, .fbx or .obj file to the scene and lists its top nodes in\n"
+        "`imported`. --namespace NS puts every node it brings under NS: (NS1 when the scene\n"
+        "has NS already; `namespace` in the result is the one used), so names cannot clash\n"
+        "and an FBX is added beside nodes of the same name instead of merged into them.\n"
+        ".glb and .gltf go through maya-glb-io (`bmaya install --gltf`), with the file's\n"
+        "transforms kept as they are and each animation as a clip (a bookmark), laid out one\n"
+        "after another when they overlap; `bmaya undo` takes a glTF import back.\n\n"
         "status says what changed since the scene was last opened, created or saved, in this\n"
         "Maya or by the user in its window: nodes `added`, `deleted` and `renamed`, and\n"
         "`changed` nodes with what changed (points, uvs, materials, translate, keys, path,\n"
@@ -1351,6 +1354,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya file save scenes/barrel.ma",
             "bmaya file open scenes/barrel.ma",
             "bmaya file import props/crate.fbx",
+            "bmaya file import downloads/hero.fbx --namespace src",
             "bmaya file import downloads/robot.glb",
             "bmaya file new",
         ),
@@ -1358,6 +1362,9 @@ def build_parser() -> argparse.ArgumentParser:
     file.add_argument("action", choices=["new", "open", "save", "import", "status"])
     file.add_argument("path", nargs="?", default="", help="scene or model file")
     file.add_argument("--force", action="store_true", help="discard unsaved changes")
+    file.add_argument(
+        "--namespace", default="", metavar="NS", help="import: put the new nodes under NS:"
+    )
 
     undo = add(
         "undo",

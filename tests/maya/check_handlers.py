@@ -2230,10 +2230,21 @@ def check_scene_file() -> str:
     assert imported["imported"]["total"] >= 1, imported
     imported_ma = call("scene_file", action="import", path=saved["scene"])
     assert imported_ma["imported"]["total"] == 8, imported_ma
+    fbx = str(WORK_DIR / "crate.fbx")
+    for wanted in ("src", "src1"):
+        spaced = call("scene_file", action="import", path=fbx, namespace="src")
+        assert spaced["namespace"] == wanted, spaced
+        roots = spaced["imported"]["items"]
+        assert roots and all(root.startswith(wanted + ":") for root in roots), spaced
+    assert cmds.namespaceInfo(currentNamespace=True, absoluteName=True) == ":"
+    assert mel.eval("FBXImportMode -q") == "merge"
+    ma_spaced = call("scene_file", action="import", path=saved["scene"], namespace="kit")
+    assert ma_spaced["namespace"] == "kit" and ma_spaced["imported"]["total"] == 8
+    expect_error("scene_file", "namespace", action="import", path=fbx, namespace="9 x")
 
     expect_error("scene_file", "not found", action="open", path=str(WORK_DIR / "missing.ma"))
     expect_error("scene_file", "new, open", action="rename")
-    return "save as, unsaved guard, force open, new, fbx and ma import ok"
+    return "save as, unsaved guard, force open, new, fbx and ma import, namespaces ok"
 
 
 def check_undo() -> str:

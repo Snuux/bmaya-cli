@@ -770,12 +770,20 @@ def cmd_file(args: argparse.Namespace) -> int:
         if args.path or args.force:
             raise usage("status takes no path and no --force.", "bmaya file status")
         return forward(args, "scene_status", {})
+    if args.namespace and args.action != "import":
+        raise usage("--namespace goes with import.", "bmaya file import FILE.fbx --namespace src")
     params = {
         "action": args.action,
         "path": absolute(args.path) if args.path else "",
         "force": args.force,
+        "namespace": args.namespace,
     }
     if args.action == "import" and Path(args.path).suffix.lower() in (".glb", ".gltf"):
+        if args.namespace:
+            raise usage(
+                "A glTF import keeps the names of the file, without a namespace.",
+                "--namespace works for .ma, .mb, .fbx and .obj.",
+            )
         return forward(args, "import_gltf", {"path": params["path"]})
     return forward(args, "scene_file", params)
 

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
-from maya import cmds
+from maya import cmds, mel
 
 from bmaya_bridge import clients, colorspace, lifecycle
 from bmaya_bridge.errors import BridgeError
@@ -47,6 +48,8 @@ PLUGINS = {
     ".fbx": "fbxmaya",
     ".obj": "objExport",
 }
+
+NAMESPACE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def scene_path() -> str:
@@ -344,6 +347,44 @@ def file_type(path: str, allowed: tuple[str, ...]) -> str:
     return FILE_TYPES[extension]
 
 
+def free_namespace(name: str) -> str:
+    """`name`, or `name1`, `name2`... when the scene has it already, as Maya numbers them."""
+    if not name:
+        return ""
+    if not NAMESPACE.fullmatch(name):
+        raise BridgeError(
+            f"'{name}' cannot be a namespace.",
+            hint="Use letters, digits and _, not starting with a digit: --namespace src.",
+        )
+    taken = name
+    number = 0
+    while cmds.namespace(exists=":" + taken):
+        number += 1
+        taken = f"{name}{number}"
+    return taken
+
+
+def import_file(path: str, kind: str, namespace: str) -> None:
+    if not namespace:
+        cmds.file(path, i=True, type=kind, ignoreVersion=True)
+        return
+    if kind != "FBX":
+        cmds.file(path, i=True, type=kind, ignoreVersion=True, namespace=namespace)
+        return
+    # The FBX importer ignores -namespace and makes its nodes in the current namespace; in
+    # its default merge mode it would also take over nodes of the same name.
+    previous = cmds.namespaceInfo(currentNamespace=True, absoluteName=True)
+    mode = mel.eval("FBXImportMode -q")
+    cmds.namespace(add=namespace, parent=":")
+    cmds.namespace(set=":" + namespace)
+    mel.eval("FBXImportMode -v add")
+    try:
+        cmds.file(path, i=True, type=kind, ignoreVersion=True)
+    finally:
+        mel.eval(f"FBXImportMode -v {mode}")
+        cmds.namespace(set=previous)
+
+
 def refuse_shared(action: str, force: bool) -> None:
     others = clients.other_recent_clients()
     if force or not others:
@@ -396,12 +437,15 @@ def scene_file(params: dict[str, Any]) -> dict[str, Any]:
     if action == "import":
         path = require_existing(path, action)
         kind = file_type(path, (".ma", ".mb", ".fbx", ".obj"))
+        namespace = free_namespace(text_param(params, "namespace"))
         before = set(cmds.ls(assemblies=True, long=True) or [])
-        cmds.file(path, i=True, type=kind, ignoreVersion=True)
+        import_file(path, kind, namespace)
         after = cmds.ls(assemblies=True, long=True) or []
         added = [display_name(node) for node in after if node not in before]
         result = scene_state()
         result["imported"] = listing(added, 50)
+        if namespace:
+            result["namespace"] = namespace
         return result
 
     raise BridgeError(
