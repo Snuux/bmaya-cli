@@ -298,8 +298,9 @@ def build_parser() -> argparse.ArgumentParser:
         "is the cheap way to review an animation. A range takes both ends (0:30 is 31\n"
         "frames) and is thinned evenly to the 12 tiles of a sheet.\n\n"
         "A Maya without a window renders offscreen from `persp` or the camera you name, in\n"
-        "the shape of the render resolution; frame the subject first with\n"
-        "cmds.viewFit('persp', all=True). --light changes the lighting for this shot only:\n"
+        "the shape of the render resolution; frame the subject with --fit NAME or shoot\n"
+        'from a place with --camera "at=.. to=..".\n\n'
+        "--light changes the lighting for this shot only:\n"
         "unlit shows texture and base colors as they are, soft adds an even studio light,\n"
         "day replaces the scene's lights with a sun that casts shadows and a fill, scene uses\n"
         "the scene's lights. The soft and day lights follow the camera, so shadows read in\n"

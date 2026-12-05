@@ -399,9 +399,8 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
                     f"The skeleton of '{copy_from}' is not at its bind pose "
                     f"({len(moved)} joints moved: {', '.join(moved[:5])}), so '{name}' would "
                     "be bound in a different pose.",
-                    hint="Put the skeleton back at the bind pose first, for example "
-                    f"bmaya exec \"cmds.dagPose(cmds.listConnections('{source_cluster}"
-                    ".bindPose'), restore=True)\", or go to a frame where it stands in it.",
+                    hint=f"Put the skeleton back at its bind pose first: bmaya pose {copy_from} "
+                    "--bind, or go to a frame where it stands in it.",
                 )
             # Copies: the points of a dropped MPointArray dangle.
             current = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)

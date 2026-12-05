@@ -2778,7 +2778,7 @@ def check_edit_copy(made: list[str]) -> str:
     assert again["changed"] == 0, again
     unbound = arm_mesh("arm_posed", 6)
     made.append(unbound)
-    expect_error("edit_skin", "bind pose", name=unbound, copy_from="arm_r")
+    expect_error("edit_skin", "bmaya pose arm_r --bind", name=unbound, copy_from="arm_r")
     cmds.setAttr("lo_r.rotateZ", 0)
     return f"copy onto a remesh matches copySkinWeights within {gap:.1e}, posed source ok"
 
