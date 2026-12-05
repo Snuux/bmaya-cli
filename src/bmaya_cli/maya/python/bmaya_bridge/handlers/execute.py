@@ -57,7 +57,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         raise BridgeError(
             "No code given.",
             hint="Pass Python source as an argument, with -f FILE or on stdin. "
-            "cmds, mel, om, bm and np are preloaded; "
+            "cmds, mel, om, np, math and bm are preloaded; "
             "assign to a variable named result to return a value.",
         )
 
@@ -78,6 +78,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
         "om": om,
         "bm": helpers(),
         "np": np,
+        "math": math,
     }
     out = io.StringIO()
     err = io.StringIO()

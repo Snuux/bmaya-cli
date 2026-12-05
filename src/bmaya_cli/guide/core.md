@@ -16,7 +16,9 @@ You control Autodesk Maya by running `bmaya` commands in a shell. This is Maya, 
 
 ## Sending code
 
-`bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel`, `om` (OpenMaya 2), `np` (numpy) and `bm` (helpers, `bmaya guide code`) are preloaded. Assign data to `result`; printed text comes back as `stdout`, cut at about 8000 characters.
+`bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel`, `om` (OpenMaya 2), `np` (numpy), `math` and `bm` (helpers, `bmaya guide code`) are preloaded. Assign data to `result`; printed text comes back as `stdout`, cut at about 8000 characters.
+
+Every `exec` starts with a fresh namespace: a variable from the previous call is gone, so each call imports and computes what it uses. Modules stay loaded in Maya between calls. To use your project's own modules, put their folder on the path in the code, `import sys; sys.path.insert(0, "C:/proj/scripts")`, then `import tools`; after editing `tools.py`, `importlib.reload(tools)`, or Maya keeps running the old one.
 
 ```bash
 bmaya exec "result = cmds.ls(selection=True)"
