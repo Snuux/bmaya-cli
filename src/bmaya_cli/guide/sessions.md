@@ -3,9 +3,9 @@
 ## Several Mayas
 
 - `bmaya status` is `bmaya sessions` plus `file status` of the Maya you work in, and never starts one.
-- `bmaya sessions` lists the running Mayas. With one, every command uses it. With several, pick one with `bmaya use ID`; the choice is remembered for your client name. `--session ID` picks one for a single command.
+- `bmaya sessions` lists the running Mayas. With one, every command uses it. With several, pick one with `bmaya use ID`; the choice is remembered for your client name. `--session ID` picks one for a single command. Prefer `--session ID` on every command when subagents work beside you: they share your client name, so a `use` of theirs moves yours too.
 - `bmaya start` starts one more Maya without a window (`--scene FILE` opens a file, `--gui` shows the window) and makes it your current session.
-- A Maya without a window has `headless: true`. It has no timer and runs until `bmaya stop`. When you are done with one you started: `bmaya file save PATH`, then `bmaya stop`. Leave a Maya you did not start alone. `bmaya stop` never closes a Maya that has a window.
+- A Maya without a window has `headless: true`. It has no timer and runs until `bmaya stop`. It has no UI: `hotkeySet`, `runTimeCommand`, windows and panels fail there. Plug-ins that Maya with a window loads at start are not loaded, and a node from one is made as an unknown node with only a warning: `cmds.loadPlugin('quatNodes')` before `eulerToQuat`. Where Maya says to look in the Script Editor, run `bmaya logs --tail 2`: it prints the last command with its traceback. When you are done with one you started: `bmaya file save PATH`, then `bmaya stop`. Leave a Maya you did not start alone. `bmaya stop` never closes a Maya that has a window.
 - If a session you used is gone, the next command says so once and names its journal. Tell the user; unsaved work in it is lost. `bmaya logs --crashes` shows what it died on, `bmaya doctor` checks the install.
 - Exit code 3 with "still running" means Maya is still working or blocked by a dialog. Do not resend; `bmaya wait` prints the result when it ends (repeat it while it exits with 3), `bmaya sessions` shows `busy`. A long build in one call: `bmaya exec --wait 580 -f build.py`, with a tool timeout above that. If it stays busy in a Maya with a window, ask the user to look for an open dialog.
 

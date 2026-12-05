@@ -4,7 +4,7 @@ You control Autodesk Maya by running `bmaya` commands in a shell. This is Maya, 
 
 - Every command prints one line of JSON on stdout (`bmaya batch` one per line it ran). An error goes to stderr as `error: ...` and `hint: ...`: follow the hint.
 - Exit codes: `0` done, `1` failed, `2` bad arguments, `3` not ready. Code 3 means Maya is still starting, or still runs a command you sent. Never send that command again: `bmaya wait` prints its result when it ends. A call takes at most `--wait` seconds (default 100, under a two-minute tool limit); repeat `bmaya wait` while it exits with 3, or pass `--wait 580` when your tool call may run 10 minutes.
-- With no Maya running, the first command starts one without a window and says so in a `note:` line. That Maya is yours: when the work is done, `bmaya file save PATH`, then `bmaya stop`. A Maya with a window is the user's.
+- With no Maya running, the first command starts one without a window and says so in a `note:` line. It has no UI and fewer plug-ins (`bmaya guide sessions`). That Maya is yours: when the work is done, `bmaya file save PATH`, then `bmaya stop`. A Maya with a window is the user's.
 - `bmaya COMMAND --help` gives the flags with examples. `bmaya guide TOPIC` explains one area (list at the end): read it before you work in that area.
 
 ## Working loop
@@ -63,8 +63,8 @@ Use these instead of writing the same thing in `bmaya exec`.
 | write FBX or glTF for an engine | `export FILE.fbx --preset unity`, `export FILE.glb --clips` | export |
 | read a model file without Maya | `inspect FILE.fbx` | export |
 | what changed since the scene was saved | `file status` | |
-| new, open, save, import | `file new\|open\|save\|import [PATH]` | |
-| what drives a node, a mesh's deformers | `object NAME` | |
+| new, open, save, import a scene (not `cmds.file`) | `file new\|open\|save\|import [PATH]` | |
+| size, bounding box, counts, keys of one node; what drives it | `object NAME` | |
 | which Mayas run, what changed in yours | `status` | sessions |
 | several Mayas or several agents | `sessions`, `use`, `start`, `stop` | sessions |
 
