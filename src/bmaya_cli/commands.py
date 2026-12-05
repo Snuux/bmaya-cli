@@ -183,6 +183,7 @@ ECHOES = (
     ("rows", "rows", "--row"),
     ("zone", "zone", "--zone"),
     ("only", "only", "--only"),
+    ("namespace", "namespace", "--namespace"),
 )
 
 

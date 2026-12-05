@@ -40,7 +40,13 @@ def caller(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def echoed(params: dict[str, Any]) -> dict[str, Any]:
     """What a current bridge adds for the parameters it took."""
     result: dict[str, Any] = {"got": params}
-    for key, answer in (("state", "state"), ("rows", "rows"), ("zone", "zone"), ("fit", "fitted")):
+    for key, answer in (
+        ("state", "state"),
+        ("rows", "rows"),
+        ("zone", "zone"),
+        ("fit", "fitted"),
+        ("namespace", "namespace"),
+    ):
         if params.get(key):
             result[answer] = params[key]
     if params.get("frames") or params.get("clip"):
@@ -216,6 +222,9 @@ def test_relative_paths_are_resolved_where_the_command_runs(
     }
     exported = run(capsys, "export", "walk.fbx", "--animation", "--start", "0", "--end", "30")[1]
     assert (exported["got"]["start"], exported["got"]["end"]) == ("0", "30")
+    one_maya(home, make_bridge, {"scene_file": lambda params: {"imported": {}}})
+    code, _, err = run(capsys, "file", "import", "in/hero.fbx", "--namespace", "src")
+    assert code == commands.EXIT_ERROR and "older bmaya bridge" in err
 
 
 def test_exec_takes_code_from_argument_file_or_stdin(
