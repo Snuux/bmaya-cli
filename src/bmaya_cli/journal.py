@@ -210,6 +210,9 @@ def format_record(record: dict[str, Any]) -> str:
         error = record.get("error") or {}
         if error:
             line += f": {error.get('type')}: {shorten(str(error.get('message', '')))}"
+        details = str(record.get("traceback") or "").rstrip()
+        if details:
+            line += "".join(f"\n    {text}" for text in details.splitlines())
         return line
     extras = {key: value for key, value in record.items() if key not in ("t", "event")}
     details = " ".join(f"{key}={value}" for key, value in extras.items())

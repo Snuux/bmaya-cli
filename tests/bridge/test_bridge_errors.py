@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
 from bmaya_bridge.errors import (
     FALLBACK_HINT,
     MAX_ERROR_STDOUT,
@@ -35,6 +38,21 @@ def test_line_of_innermost_agent_frame() -> None:
     payload = error_payload(exc)
     assert payload["type"] == "ZeroDivisionError"
     assert payload["hint"] == "The error is on line 2 of the submitted code."
+
+
+def test_error_in_an_imported_module_names_its_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "tree_roots.py").write_text("def grow():\n    return [][1]\n")
+    (tmp_path / "broken_roots.py").write_text("def grow(:\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    exc = raise_from_agent_code("import tree_roots\ntree_roots.grow()\n")
+    hint = error_payload(exc)["hint"]
+    assert hint.startswith("The error is on line 2 of the submitted code; it was raised in ")
+    assert hint.endswith("tree_roots.py line 2."), hint
+    broken = error_payload(raise_from_agent_code("import broken_roots\n"))
+    assert broken["type"] == "SyntaxError"
+    assert broken["hint"].endswith("broken_roots.py line 1."), broken
 
 
 def test_exception_outside_agent_code_gets_fallback_hint() -> None:

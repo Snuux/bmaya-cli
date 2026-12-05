@@ -60,6 +60,11 @@ def test_records_read_as_compact_lines() -> None:
     assert format_record(start) == '10:00:00.000 start #3 undo by claude-7 {"steps": 2}'
     failed = record("end", id=3, ms=1.5, ok=False, error={"type": "BridgeError", "message": "x"})
     assert format_record(failed) == "10:00:00.000 end #3 failed in 1.5 ms: BridgeError: x"
+    crashed = {**failed, "traceback": "Traceback (most recent call last):\nKeyError: 'k'\n"}
+    assert format_record(crashed).splitlines()[1:] == [
+        "    Traceback (most recent call last):",
+        "    KeyError: 'k'",
+    ]
     assert format_record(record("client_connect", peer=5)) == "10:00:00.000 client_connect peer=5"
 
 

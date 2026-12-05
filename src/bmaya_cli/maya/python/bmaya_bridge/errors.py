@@ -3,7 +3,10 @@ from __future__ import annotations
 import traceback
 from typing import Any
 
-FALLBACK_HINT = "The full traceback is in the Maya Script Editor and the bmaya journal."
+FALLBACK_HINT = (
+    "`bmaya logs --tail 2` prints the full traceback; a Maya with a window also has it in "
+    "the Script Editor."
+)
 
 BRIDGE_ERROR = "BridgeError"
 TIMEOUT = "Timeout"
@@ -46,6 +49,18 @@ def user_code_line(exc: BaseException) -> int | None:
     return line
 
 
+def raised_in(exc: BaseException) -> str:
+    """File and line outside the submitted code where the error came from, such as a module
+    the code imported; empty when it came from the submitted code itself."""
+    if isinstance(exc, SyntaxError) and exc.filename and not _is_pseudo_file(exc.filename):
+        return f"{exc.filename} line {exc.lineno}"
+    frames = traceback.extract_tb(exc.__traceback__)
+    frames = [frame for frame in frames if not frame.filename.startswith("<frozen")]
+    if not frames or _is_pseudo_file(frames[-1].filename):
+        return ""
+    return f"{frames[-1].filename} line {frames[-1].lineno}"
+
+
 def error_payload(exc: BaseException) -> dict[str, Any]:
     if isinstance(exc, BridgeError):
         payload = {"type": BRIDGE_ERROR, "message": exc.message, "hint": exc.hint}
@@ -54,7 +69,9 @@ def error_payload(exc: BaseException) -> dict[str, Any]:
         if line is None:
             hint = FALLBACK_HINT
         else:
-            hint = f"The error is on line {line} of the submitted code."
+            where = f"The error is on line {line} of the submitted code"
+            outside = raised_in(exc)
+            hint = f"{where}; it was raised in {outside}." if outside else f"{where}."
         payload = {"type": type(exc).__name__, "message": str(exc), "hint": hint}
     stdout = getattr(exc, _STDOUT_ATTR, "")
     if stdout:
