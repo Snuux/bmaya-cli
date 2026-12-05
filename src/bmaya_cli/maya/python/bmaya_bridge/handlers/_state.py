@@ -132,7 +132,8 @@ def shown(value: object) -> object:
 
 
 def matching(item: str) -> list[str]:
-    """The plugs a `--with` plug names: itself, or every plug its * or ? pattern matches."""
+    """The plugs a `--with` plug names: itself, or every plug its * or ? pattern matches.
+    `wall_*` matches `wall_1Shape` too; a shape whose transform matched is left out."""
     if "*" not in item and "?" not in item:
         return [item]
     found = cmds.ls(item, long=True) or []
@@ -142,7 +143,16 @@ def matching(item: str) -> list[str]:
             f"No node matching '{node}' has the attribute '{attr}'.",
             hint=f"`bmaya scene --query {node}` lists the names the pattern matches.",
         )
-    return found
+    plugs = set(found)
+    return [plug for plug in found if not parent_matched(plug, plugs)]
+
+
+def parent_matched(plug: str, plugs: set[str]) -> bool:
+    node, _, attr = plug.partition(".")
+    parent = node.rpartition("|")[0]
+    if not parent or f"{parent}.{attr}" not in plugs:
+        return False
+    return bool(cmds.ls(node, shapes=True))
 
 
 @contextlib.contextmanager

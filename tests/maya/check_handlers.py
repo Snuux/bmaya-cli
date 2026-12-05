@@ -3809,6 +3809,10 @@ def check_held_state() -> str:
         assert rows == {"pat_?.visibility": {"matched": 2, "now": False}}, rows
         assert all(cmds.getAttr(cube + ".visibility") for cube in pair), "pattern not put back"
         expect_error("get_object_info", "pat_x*", name="lo_r", state={"set": ["pat_x*.v=0"]})
+        star = call("get_object_info", name="lo_r", state={"set": ["pat_*.visibility=off"]})
+        assert star["state"]["set"]["pat_*.visibility"]["matched"] == 2, star["state"]
+        shapes = call("get_object_info", name="lo_r", state={"set": ["pat_*Shape.v=off"]})
+        assert shapes["state"]["set"]["pat_*Shape.v"]["matched"] == 2, shapes["state"]
         cmds.delete(pair)
 
         lamp = cmds.directionalLight()
