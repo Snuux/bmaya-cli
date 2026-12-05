@@ -418,12 +418,16 @@ def changes_since(base: Baseline) -> tuple[scenediff.Changes, dict[str, Node]]:
 
 
 def unchanged() -> bool:
-    """True when the scene has a baseline and nothing `scene_status` compares differs."""
+    """True when the scene has a baseline and nothing `scene_status` compares differs.
+    A mesh compared on a sample of its points and without UVs, or a node that could not be
+    read, leaves an edit possible, so that is not unchanged."""
     scene = cmds.file(query=True, sceneName=True) or ""
     base = BASELINE[0] if BASELINE else None
     if base is None or base.scene != scene:
         return False
-    return not any(changes_since(base)[0])
+    found, nodes = changes_since(base)
+    inexact = any(node.sig.get("sampled") or "unreadable" in node.sig for node in nodes.values())
+    return not any(found) and not inexact
 
 
 def scene_status(params: dict[str, Any]) -> dict[str, Any]:

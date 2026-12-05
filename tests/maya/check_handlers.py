@@ -2298,6 +2298,16 @@ def check_flag_only(scene: str) -> None:
     cmds.file(modified=True)
     expect_error("scene_file", "force", action="new")
     call("scene_file", action="new", force=True)
+    cmds.polyCube(name="dense_stand_in")
+    usual = status.SAMPLED_OVER
+    status.SAMPLED_OVER = 4
+    try:
+        status.take_baseline("check")
+        cmds.file(modified=True)
+        expect_error("scene_file", "force", action="new")
+    finally:
+        status.SAMPLED_OVER = usual
+    call("scene_file", action="new", force=True)
 
 
 def check_undo() -> str:
