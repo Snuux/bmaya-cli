@@ -127,11 +127,13 @@ The PNG has a row per level and a tile per view: grey where both cover, red what
 
 `--screens` tries copies with 90% of the triangles, then 80% of that and on, until the farthest level's size is passed, and gives each level the leanest copy that still holds there. A share whose outline would have to stay within 2 px at 1024 px is refused: finer than the check measures; `--limit 2` allows twice the screen.
 
-Each level is reduced twice: once keeping borders, UV seams and hard edges, once keeping only material borders. Kept seams and hard edges spend the triangles a far level needs for its outline (the Zombie shirt at 12.5%: switch at 14 px against 36), but dropping them can fold UVs along a seam. The copy whose outline lies closer wins unless the audit finds something in it that the source does not have; then the other one. `kept` in each row says which way won; `audit` lists what the audit found new in the level.
+Each level is reduced twice: once keeping borders, UV seams and hard edges, once keeping only material borders. Kept seams and hard edges spend the triangles a far level needs for its outline (a skinned shirt at 12.5%: switch at 14 px against 36), but dropping them can fold UVs along a seam. The copy whose outline lies closer wins unless the audit finds something in it that the source does not have; then the other one. `kept` in each row says which way won; `audit` lists what the audit found new in the level.
 
 The levels are named `NAME_LOD1` and on (`rock_lod0` gives `rock_lod1`), stand in place beside the source under the same parent, and keep its materials. A skinned mesh must stand at its bind pose; each level is bound to the same joints with weights copied from the source and capped at `--bones` joints per vertex (one value per level, the last goes on; by default as many as the source uses). Blend shapes are not carried: `note` says so and `bmaya transfer SOURCE LEVEL` does it. A non-manifold vertex is split in the levels, since Maya does not reduce a mesh with one.
 
-Names already taken are refused; `--replace` makes those levels anew and leaves the others. `skipped` lists levels that were not made and why (a budget over the source's triangles, a screen no copy holds), and the whole command is one undo step. A group with several meshes is refused: make the levels of each mesh, or combine them first.
+Names already taken beside the source are refused; `--replace` makes those levels anew and leaves the others. The same name in another hierarchy is left alone; one on a material or another node outside the outliner is refused. `skipped` lists levels that were not made and why (a budget over the source's triangles, a screen no copy holds), and the whole command is one undo step. A group with several meshes is refused: make the levels of each mesh, or combine them first.
+
+Time grows with the source: three levels of a 2500-triangle head take about 6 s, of a 39000-triangle sphere about 40 s, and `--screens` there about 90 s, since it measures a copy at every step of the ladder. Past `--wait` the command answers with exit code 3; `bmaya wait` gives the result.
 
 ## Ambient occlusion in vertex colors
 

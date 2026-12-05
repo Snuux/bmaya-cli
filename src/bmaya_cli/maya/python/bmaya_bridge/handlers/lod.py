@@ -463,6 +463,30 @@ def new_issues(node: str, inherited: set[str]) -> list[str]:
     return [issue for issue in found if issue_kind(issue) not in inherited]
 
 
+def level_places(source: str, names: list[str]) -> list[str]:
+    """The nodes beside the source that hold the new levels' names: --replace deletes these.
+    A name the source's own path or a node outside the DAG holds is refused, since the level
+    could not take it; the same name in another hierarchy is left alone."""
+    holders = set(source.split("|"))
+    parent = source.rsplit("|", 1)[0]
+    taken = []
+    for name in names:
+        if name in holders:
+            raise BridgeError(
+                f"{name} holds the source, so it cannot be made anew.",
+                hint="Rename it, or name the source after it: bmaya lod LEVEL --make.",
+            )
+        for path in cmds.ls(name, long=True) or []:
+            if not path.startswith("|"):
+                raise BridgeError(
+                    f"{name} is the name of a {cmds.nodeType(path)} node; a level cannot take it.",
+                    hint="Rename that node, or the source: the levels are named after it.",
+                )
+        if cmds.objExists(f"{parent}|{name}"):
+            taken.append(f"{parent}|{name}")
+    return taken
+
+
 def one_mesh(node: str) -> str:
     """The one mesh shape of a source levels are made of."""
     meshes = meshes_under(node)
@@ -664,13 +688,7 @@ def make_lods(params: dict[str, Any]) -> dict[str, Any]:
                 "it stands in it.",
             )
     names = lodcheck.level_names(short_name(source_node), len(budget.values))
-    taken = [path for name in names for path in cmds.ls(name, long=True) or []]
-    for path in taken:
-        if source_node == path or source_node.startswith(path + "|"):
-            raise BridgeError(
-                f"{display_name(path)} holds the source, so it cannot be made anew.",
-                hint="Rename it, or name the source after it: bmaya lod LEVEL --make.",
-            )
+    taken = level_places(source_node, names)
     if taken and not bool_param(params, "replace"):
         listed = ", ".join(display_name(path) for path in taken)
         raise BridgeError(
@@ -730,7 +748,15 @@ def make_lods(params: dict[str, Any]) -> dict[str, Any]:
 
     geometry = [read_geometry(path) for path in levels]
     zero = [np.zeros(3) for _ in levels]
-    result = compare_chain(outlines, geometry, zero, limit, longest, started)
+    try:
+        result = compare_chain(outlines, geometry, zero, limit, longest, time.perf_counter())
+    except BridgeError as exc:
+        raise BridgeError(
+            f"The levels are made, but {exc.message[0].lower()}{exc.message[1:]}",
+            hint=f"bmaya lod {source_name} --views front,right,top checks them on fewer sides; "
+            "bmaya undo takes them back.",
+        ) from exc
+    result["seconds"] = rnd(time.perf_counter() - started, 1)
     for row, path, (index, _, held) in zip(result["levels"], levels, kept, strict=False):
         row["asked"] = budget.label(index)
         row["kept"] = held

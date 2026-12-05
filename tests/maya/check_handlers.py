@@ -3547,6 +3547,7 @@ def check_make_lods() -> str:
     try:
         lines = [check_make_by_share(ball, keeps)]
         lines.append(check_make_by_screen(ball))
+        lines.append(check_make_names(ball))
 
         bowtie = call("make_lods", name="lodmk_bow", percent="50")
         Path(bowtie["path"]).unlink()
@@ -3612,6 +3613,26 @@ def check_make_by_screen(ball: str) -> str:
     assert rows[0]["tris"] < 0.9 * 3120 and rows[1]["tris"] < rows[0]["tris"], rows
     cmds.delete(cmds.ls("lodmk_ball_LOD*", type="transform"))
     return f"screens 0.2, 0.05: {[row['tris'] for row in rows]} triangles"
+
+
+def check_make_names(ball: str) -> str:
+    far = cmds.group(cmds.polyCube(name="lodmk_ball_LOD1")[0], name="lodmk_far")
+    try:
+        apart = call("make_lods", name=ball, percent="50")
+        Path(apart["path"]).unlink()
+        assert "replaced" not in apart, apart
+        assert cmds.objExists("|lodmk_far|lodmk_ball_LOD1"), "a node elsewhere was taken"
+        assert cmds.objExists("|lodmk_ball_LOD1"), "the level did not get its name"
+        cmds.delete("|lodmk_ball_LOD1")
+    finally:
+        cmds.delete(far)
+    material = cmds.shadingNode("lambert", asShader=True, name="lodmk_ball_LOD2")
+    try:
+        expect_error("make_lods", "a level cannot take it", name=ball, replace=True)
+        assert cmds.objExists(material), "--replace deleted a material"
+    finally:
+        cmds.delete(material)
+    return "a name in another hierarchy left alone, one on a material refused"
 
 
 def check_make_skinned() -> str:
