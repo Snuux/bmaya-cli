@@ -292,6 +292,14 @@ def test_shot_moves_the_png_to_the_asked_place(
     assert default.parent == home / "shots"
     assert is_picture(default)
 
+    wide = run(capsys, "shot", "--size", "720x1280")[1]["got"]
+    assert (wide["max_size"], wide["aspect"]) == (1280, "720:1280")
+    square = run(capsys, "shot", "--size", "1280x720", "--aspect", "1:1")[1]["got"]
+    assert (square["max_size"], square["aspect"]) == (1280, "1:1")
+    with pytest.raises(SystemExit):
+        main(["shot", "--size", "1280x"])
+    assert "1280x720" in capsys.readouterr().err
+
 
 def test_a_picture_remembers_its_camera_and_gives_it_back(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
@@ -444,6 +452,7 @@ def test_views_maps_its_flags_and_moves_the_png(
     rows = run(capsys, "views", "a", "--row", "", "--row", "k.rz=90 h.rx=5", "--fit", "k")[1]["got"]
     assert rows["rows"] == ["", "k.rz=90 h.rx=5"] and rows["fit"] == "k"
     assert run(capsys, "views", "a", "--clip", "walk")[1]["got"]["clip"] == "walk"
+    assert run(capsys, "views", "a", "--size", "1280x720")[1]["got"]["max_size"] == 1280
 
 
 def test_mesh_edits_map_their_arguments(

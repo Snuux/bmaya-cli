@@ -380,12 +380,13 @@ def camera_param(raw: str) -> str | dict[str, Any]:
 
 
 def cmd_shot(args: argparse.Namespace) -> int:
+    longest, shape = args.size
     params = {
-        "max_size": args.size,
+        "max_size": longest,
         "camera": camera_param(args.camera),
         "frames": args.frames,
         "clip": args.clip,
-        "aspect": args.aspect,
+        "aspect": args.aspect or shape,
         "light": args.light,
         "trail": args.trail,
         "fit": args.fit,
@@ -404,7 +405,7 @@ def cmd_views(args: argparse.Namespace) -> int:
         "no_wire": args.no_wire,
         "section": args.section,
         "light": args.light,
-        "max_size": args.size,
+        "max_size": args.size[0],
         "compare": args.compare,
         "rows": args.row,
         "frames": args.frames,

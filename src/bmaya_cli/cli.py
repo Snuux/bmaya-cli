@@ -80,6 +80,20 @@ def examples(*lines: str) -> str:
     return "examples:\n" + "\n".join(f"  {line}" for line in lines)
 
 
+def frame_size(text: str) -> tuple[int, str]:
+    """--size 1280, or 1280x720: the longest side, and the frame shape as an aspect."""
+    width, cross, height = text.lower().partition("x")
+    try:
+        sides = [int(width), int(height)] if cross else [int(width)]
+    except ValueError:
+        sides = [0]
+    if min(sides) <= 0:
+        raise argparse.ArgumentTypeError(
+            f"'{text}' is no size: give the longest side, like 1280, or 1280x720"
+        )
+    return max(sides), f"{width}:{height}" if cross else ""
+
+
 def add_frames(command: argparse.ArgumentParser, what: str) -> None:
     group = command.add_mutually_exclusive_group()
     group.add_argument(
@@ -351,7 +365,14 @@ def build_parser() -> argparse.ArgumentParser:
         "bmaya shot PNG to shoot from its camera (default: the view)",
     )
     add_frames(shot, "frames for a contact sheet")
-    shot.add_argument("--size", type=int, default=0, help="longest side in pixels (default 800)")
+    shot.add_argument(
+        "--size",
+        type=frame_size,
+        default=(0, ""),
+        metavar="N|WxH",
+        help="longest side in pixels (default 800); 1280x720 also sets --aspect, which wins when "
+        "given too",
+    )
     shot.add_argument(
         "--aspect",
         default="",
@@ -470,9 +491,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     views.add_argument(
         "--size",
-        type=int,
-        default=0,
-        help="longest side of the views in pixels (default 1600); the legend adds a strip below",
+        type=frame_size,
+        default=(0, ""),
+        metavar="N|WxH",
+        help="longest side of the views in pixels (default 1600; 1280x720 takes 1280); "
+        "the legend adds a strip below",
     )
     views.add_argument(
         "--compare",
@@ -521,7 +544,12 @@ def build_parser() -> argparse.ArgumentParser:
         help='camera to look through, or a place "at=X,Y,Z to=X,Y,Z fov=DEG"',
     )
     playblast.add_argument(
-        "--size", type=int, default=0, help="longest side in pixels (default 640)"
+        "--size",
+        type=frame_size,
+        default=(0, ""),
+        metavar="N|WxH",
+        help="longest side in pixels (default 640); 1280x720 also sets --aspect, which wins when "
+        "given too",
     )
     playblast.add_argument("--aspect", default="", metavar="W:H", help="frame shape like 16:9")
     playblast.add_argument(

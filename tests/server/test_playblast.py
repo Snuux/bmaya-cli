@@ -124,12 +124,14 @@ def test_without_ffmpeg_the_frames_stay_beside_the_output(
 def test_a_folder_gets_png_frames_and_old_ones_are_cleared(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:
-    one_maya(home, make_bridge, {"render_frames": Renderer(total=3)})
+    render = Renderer(total=3)
+    one_maya(home, make_bridge, {"render_frames": render})
     folder = tmp_path / "frames"
     folder.mkdir()
     (folder / "frame_00007.png").write_bytes(PNG)
-    code, out, _ = run(capsys, "playblast", str(folder))
+    code, out, _ = run(capsys, "playblast", str(folder), "--size", "960x540")
     assert code == 0 and out["format"] == "png"
+    assert (render.calls[0]["max_size"], render.calls[0]["aspect"]) == (960, "960:540")
     assert sorted(path.name for path in folder.glob("frame_*.png")) == [
         "frame_00000.png",
         "frame_00001.png",
