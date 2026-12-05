@@ -574,13 +574,13 @@ def undo(params: dict[str, Any]) -> dict[str, Any]:
             break
         entry = cmds.undoInfo(query=True, undoName=True) or ""
         blocker = clients.undo_blocker(entry, caller)
-        selection = clients.is_selection(entry, caller)
-        if selection or (force and blocker == clients.MAYA_UI):
+        incidental = clients.is_incidental(entry, caller)
+        if incidental or (force and blocker == clients.MAYA_UI):
             blocker = ""
             if not undo_one():
                 break
             ui_entries += 1
-            forced += 0 if selection else 1
+            forced += 0 if incidental else 1
             continue
         if blocker or not undo_one():
             break

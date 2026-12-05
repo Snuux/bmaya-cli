@@ -2408,10 +2408,14 @@ def check_shared_maya() -> str:
 
         mel.eval("select -r mine_a")
         mel.eval("select -cl")
+        cmds.undoInfo(openChunk=True, chunkName="checkPostImportCallback;")
+        cmds.polyCube(name="by_callback")
+        cmds.undoInfo(closeChunk=True)
         own = send("claude-1", "undo", steps=5)
         assert own["ok"] and own["result"]["undone"] == 2, own
         assert own["result"].get("queue_empty") is True, own
-        assert not cmds.objExists("mine_a"), own
+        assert "ui_entries_undone" not in own["result"], own
+        assert not cmds.objExists("mine_a") and not cmds.objExists("by_callback"), own
 
         cmds.file(modified=False)
         refused = send("claude-1", "scene_file", action="new")

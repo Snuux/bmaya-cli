@@ -10,6 +10,8 @@ CHUNK_PREFIX = "bmaya "
 OWNER_SEPARATOR = ": "
 MAYA_UI = "maya-ui"
 SELECTION_PREFIX = "select"
+# hikDefinitionPostSceneReadCallback lands on top of the import that set it off.
+CALLBACK_SUFFIX = "Callback"
 
 
 def chunk_name(client: str, command: str) -> str:
@@ -35,11 +37,12 @@ def undo_blocker(top_name: str, caller: str) -> str:
     return owner or MAYA_UI
 
 
-def is_selection(top_name: str, caller: str) -> bool:
-    """A selection change made in the Maya UI; undo steps over it instead of stopping."""
+def is_incidental(top_name: str, caller: str) -> bool:
+    """A selection change, or a callback Maya ran by itself; undo steps over it instead of
+    stopping."""
     if not caller or top_name.startswith(CHUNK_PREFIX):
         return False
-    return top_name.startswith(SELECTION_PREFIX)
+    return top_name.startswith(SELECTION_PREFIX) or top_name.rstrip("; ").endswith(CALLBACK_SUFFIX)
 
 
 class ClientTable:
