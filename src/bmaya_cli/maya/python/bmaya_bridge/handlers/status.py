@@ -410,6 +410,22 @@ def journal_commands(since: str) -> list[dict[str, str]]:
     return out
 
 
+def changes_since(base: Baseline) -> tuple[scenediff.Changes, dict[str, Node]]:
+    with scene_kept():
+        cmds.currentTime(base.frame, update=True)
+        nodes = snapshot()
+    return scenediff.compare(base.nodes, nodes, base.settings, settings()), nodes
+
+
+def unchanged() -> bool:
+    """True when the scene has a baseline and nothing `scene_status` compares differs."""
+    scene = cmds.file(query=True, sceneName=True) or ""
+    base = BASELINE[0] if BASELINE else None
+    if base is None or base.scene != scene:
+        return False
+    return not any(changes_since(base)[0])
+
+
 def scene_status(params: dict[str, Any]) -> dict[str, Any]:
     scene = cmds.file(query=True, sceneName=True) or ""
     modified = bool(cmds.file(query=True, modified=True))
@@ -432,10 +448,7 @@ def scene_status(params: dict[str, Any]) -> dict[str, Any]:
     if base.file_time is not None and now is not None and abs(now - base.file_time) > 1e-3:
         result["file"]["changed_on_disk"] = True
     started = time.perf_counter()
-    with scene_kept():
-        cmds.currentTime(base.frame, update=True)
-        nodes = snapshot()
-    found = scenediff.compare(base.nodes, nodes, base.settings, settings())
+    found, nodes = changes_since(base)
     result["added"] = listing(found.added, CHANGES_SHOWN)
     result["deleted"] = listing(found.deleted, CHANGES_SHOWN)
     result["renamed"] = listing(found.renamed, CHANGES_SHOWN)
@@ -444,7 +457,7 @@ def scene_status(params: dict[str, Any]) -> dict[str, Any]:
         result["settings"] = found.settings
     commands = journal_commands(base.exact)
     result["commands"] = listing(commands, COMMANDS_SHOWN)
-    same = not (found.added or found.deleted or found.renamed or found.changed or found.settings)
+    same = not any(found)
     result["same"] = same
     if any(node.sig.get("sampled") for node in nodes.values()):
         result["sampled"] = (

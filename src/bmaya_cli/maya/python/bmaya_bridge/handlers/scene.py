@@ -8,7 +8,7 @@ from maya import cmds, mel
 
 from bmaya_bridge import clients, colorspace, lifecycle
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _drivers, _gltf, _material, _offscreen
+from bmaya_bridge.handlers import _drivers, _gltf, _material, _offscreen, status
 from bmaya_bridge.handlers._common import (
     anim_curves,
     bool_param,
@@ -325,13 +325,28 @@ def require_existing(path: str, action: str) -> str:
     return path
 
 
-def refuse_unsaved(action: str, force: bool) -> None:
+def refuse_unsaved(action: str, force: bool) -> str:
+    """Refuses to drop unsaved changes. In a Maya without a window, where nobody edits in the
+    UI, a scene only flagged modified goes, with a note; in the user's Maya it is refused,
+    since `file status` does not compare every kind of edit."""
     if force or not cmds.file(query=True, modified=True):
-        return
+        return ""
+    if cmds.about(batch=True) and status.unchanged():
+        return (
+            "the scene was flagged modified, but nothing `bmaya file status` compares had "
+            "changed, so it was not refused"
+        )
     raise BridgeError(
         f"The current scene has unsaved changes, so '{action}' was refused.",
-        hint="Save first with `bmaya file save`, or repeat with --force to discard the changes.",
+        hint="`bmaya file status` lists them. Save first with `bmaya file save`, or repeat "
+        "with --force to discard them.",
     )
+
+
+def noted(result: dict[str, Any], note: str) -> dict[str, Any]:
+    if note:
+        result["note"] = note
+    return result
 
 
 def file_type(path: str, allowed: tuple[str, ...]) -> str:
@@ -404,17 +419,17 @@ def scene_file(params: dict[str, Any]) -> dict[str, Any]:
 
     if action == "new":
         refuse_shared(action, force)
-        refuse_unsaved(action, force)
+        note = refuse_unsaved(action, force)
         cmds.file(new=True, force=True)
-        return scene_state()
+        return noted(scene_state(), note)
 
     if action == "open":
         path = require_existing(path, action)
         file_type(path, (".ma", ".mb"))
         refuse_shared(action, force)
-        refuse_unsaved(action, force)
+        note = refuse_unsaved(action, force)
         cmds.file(path, open=True, force=True, ignoreVersion=True)
-        return scene_state()
+        return noted(scene_state(), note)
 
     if action == "save":
         if path:
@@ -518,10 +533,10 @@ def stop(params: dict[str, Any]) -> dict[str, Any]:
             hint="Ask the user to close it. `bmaya stop` only ends a Maya without a window.",
         )
     refuse_shared("stop", force)
-    refuse_unsaved("stop", force)
+    note = refuse_unsaved("stop", force)
     state = scene_state()
     lifecycle.request_exit()
-    return {"stopped": True, **state}
+    return noted({"stopped": True, **state}, note)
 
 
 def undo_owner(blocker: str, entry: str) -> str:

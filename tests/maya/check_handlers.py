@@ -2272,9 +2272,32 @@ def check_scene_file() -> str:
     assert ma_spaced["namespace"] == "kit" and ma_spaced["imported"]["total"] == 8
     expect_error("scene_file", "namespace", action="import", path=fbx, namespace="9 x")
 
+    check_flag_only(saved["scene"])
     expect_error("scene_file", "not found", action="open", path=str(WORK_DIR / "missing.ma"))
     expect_error("scene_file", "new, open", action="rename")
     return "save as, unsaved guard, force open, new, fbx and ma import, namespaces ok"
+
+
+def check_flag_only(scene: str) -> None:
+    """A scene only flagged modified is replaced with a note; one with an edit is not."""
+    from bmaya_bridge.handlers import status
+
+    call("scene_file", action="new", force=True)
+    status.take_baseline("check")
+    cmds.file(modified=True)
+    opened = call("scene_file", action="open", path=scene)
+    assert "nothing `bmaya file status` compares" in opened["note"], opened
+    status.take_baseline("check")
+    cmds.file(modified=True)
+    assert "note" in call("scene_file", action="new"), "new refused a flagged scene"
+    status.take_baseline("check")
+    cmds.polyCube(name="real_change")
+    refused = expect_error("scene_file", "file status", action="new")
+    assert "unsaved changes" in refused.message, refused
+    status.BASELINE.clear()
+    cmds.file(modified=True)
+    expect_error("scene_file", "force", action="new")
+    call("scene_file", action="new", force=True)
 
 
 def check_undo() -> str:

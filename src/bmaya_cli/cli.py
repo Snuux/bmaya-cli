@@ -1332,7 +1332,9 @@ def build_parser() -> argparse.ArgumentParser:
         "new, open, save or import a scene file; status says what changed since the save",
         "new and open replace the scene. They are refused when the scene has unsaved changes,\n"
         "and when another client used this Maya in the last 10 minutes. --force overrides\n"
-        "both; use it only when the user asked for it.\n"
+        "both; use it only when the user asked for it. In a Maya without a window, a scene\n"
+        "only flagged modified (nothing `file status` compares changed) is not refused,\n"
+        "and `note` in the result says so.\n"
         "save without a path saves the current file; with a path it saves as .ma or .mb.\n"
         "import adds a .ma, .mb, .fbx or .obj file to the scene and lists its top nodes in\n"
         "`imported`. --namespace NS puts every node it brings under NS: (NS1 when the scene\n"
@@ -1474,7 +1476,9 @@ def build_parser() -> argparse.ArgumentParser:
         "stop a Maya that runs without a window",
         "Ends a Maya that runs without a window. It is refused when the scene has unsaved\n"
         "changes or another client used that Maya in the last 10 minutes; save first, or pass\n"
-        "--force. A Maya with a window is the user's and is never stopped from here.",
+        "--force. A scene only flagged modified (nothing `bmaya file status` compares\n"
+        "changed) is not refused, and `note` in the result says so. A Maya with a window\n"
+        "is the user's and is never stopped from here.",
         examples("bmaya file save scenes/barrel.ma", "bmaya stop", "bmaya stop 12345 --force"),
     )
     stop.add_argument("id", nargs="?", default="", help="session id (default: your current Maya)")
