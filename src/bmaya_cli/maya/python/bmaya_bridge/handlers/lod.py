@@ -229,11 +229,48 @@ def to_qimage(pixels: np.ndarray) -> QImage:
     return gui.QImage(data, width, height, width * 4, gui.QImage.Format_RGB32).copy()
 
 
-def check_lods(params: dict[str, Any]) -> dict[str, Any]:
-    started = time.perf_counter()
-    named = resolve(text_param(params, "name"))
-    source_node = chain_source(named)
-    nodes = level_nodes(source_node, text_param(params, "levels"))
+class Outlines:
+    """The source's outline from each view, the source REFERENCE pixels across, for levels to
+    be laid over."""
+
+    def __init__(self, source: Geometry, views: list[str]) -> None:
+        self.source = source
+        self.views = views
+        self.center = box_center(source.points)
+        self.radius = float(np.sqrt(((source.points - self.center) ** 2).sum(axis=1)).max())
+        if self.radius <= 0:
+            raise BridgeError("The source has no size.", hint="`bmaya audit NAME` shows why.")
+        self.canvas = int(round(REFERENCE * MARGIN))
+        z_up = up_index() == 2
+        up = (0.0, 0.0, 1.0) if z_up else (0.0, 1.0, 0.0)
+        half = self.radius * MARGIN
+        self.cameras = [
+            lodcheck.ortho_view(lodcheck.view_direction(name, z_up), up, tuple(self.center), half)
+            for name in views
+        ]
+        self.masks = [self.mask(source, np.zeros(3), index) for index in range(len(views))]
+        self.areas = [float(mask.sum()) or 1.0 for mask in self.masks]
+
+    def mask(self, geometry: Geometry, offset: np.ndarray, index: int) -> np.ndarray:
+        spots = _silhouette.to_pixels(geometry.points + offset, self.cameras[index], self.canvas)
+        return _silhouette.fill(spots, geometry.triangles, self.canvas)
+
+    def shift(self, mask: np.ndarray, index: int, cap: int = CAP) -> int:
+        whole = self.masks[index]
+        gone = _silhouette.reach(whole & ~mask, mask, cap)
+        return max(gone, _silhouette.reach(mask & ~whole, whole, cap))
+
+    def worst_shift(self, level: Geometry, cap: int = CAP) -> int:
+        """The largest shift over the views, counted up to `cap`: a level placed on the source."""
+        worst = 0
+        for index in range(len(self.views)):
+            worst = max(worst, self.shift(self.mask(level, np.zeros(3), index), index, cap))
+            if worst >= cap:
+                break
+        return worst
+
+
+def check_settings(params: dict[str, Any]) -> tuple[float, list[str], int]:
     limit = float_param(params, "limit") or 1.0
     if not 0.25 <= limit <= 20:
         raise BridgeError(
@@ -244,14 +281,17 @@ def check_lods(params: dict[str, Any]) -> dict[str, Any]:
         views = lodcheck.parse_views(text_param(params, "views"))
     except ValueError as exc:
         raise BridgeError(str(exc), hint="Leave --views out for all seven.") from exc
-    longest = int_param(params, "max_size", 1600, 700, 2800)
+    return limit, views, int_param(params, "max_size", 1600, 700, 2800)
 
-    source = read_geometry(source_node)
+
+def check_lods(params: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    named = resolve(text_param(params, "name"))
+    source_node = chain_source(named)
+    nodes = level_nodes(source_node, text_param(params, "levels"))
+    limit, views, longest = check_settings(params)
+    outlines = Outlines(read_geometry(source_node), views)
     levels = [read_geometry(node) for node in nodes]
-    center = box_center(source.points)
-    radius = float(np.sqrt(((source.points - center) ** 2).sum(axis=1)).max())
-    if radius <= 0:
-        raise BridgeError("The source has no size.", hint="`bmaya audit NAME` shows why.")
     notes = []
     if source_node != named:
         notes.append(
@@ -259,49 +299,52 @@ def check_lods(params: dict[str, Any]) -> dict[str, Any]:
         )
     offsets = []
     for level in levels:
-        offset, how = placement(source, level, radius)
+        offset, how = placement(outlines.source, level, outlines.radius)
         offsets.append(offset)
         if how:
             notes.append(f"{display_name(level.node)} stands apart: compared by {how}")
-    canvas = int(round(REFERENCE * MARGIN))
-    z_up = up_index() == 2
-    up = (0.0, 0.0, 1.0) if z_up else (0.0, 1.0, 0.0)
+    result = compare_chain(outlines, levels, offsets, limit, longest, started)
+    if notes:
+        result["note"] = "; ".join(notes)
+    return result
+
+
+def compare_chain(
+    outlines: Outlines,
+    levels: list[Geometry],
+    offsets: list[np.ndarray],
+    limit: float,
+    longest: int,
+    started: float,
+) -> dict[str, Any]:
+    """The report of `bmaya lod` on levels already read: a row per level, issues, the sheet."""
+    source = outlines.source
+    views = outlines.views
     columns = min(COLUMNS, len(views))
     tile = longest // columns
-
     shifts: list[dict[str, int]] = [{} for _ in levels]
     lost = [0.0] * len(levels)
     added = [0.0] * len(levels)
-    area = 0.0
     tiles: list[list[np.ndarray]] = [[] for _ in levels]
-    for view_name in views:
-        if time.perf_counter() - started > CHECK_SECONDS:
-            raise BridgeError(
-                f"The check stopped after {CHECK_SECONDS:g} seconds, before the {view_name} view.",
-                hint="Pass fewer --views, like --views front,right,top.",
-            )
-        direction = lodcheck.view_direction(view_name, z_up)
-        view = lodcheck.ortho_view(direction, up, tuple(center), radius * MARGIN)
-        spots = _silhouette.to_pixels(source.points, view, canvas)
-        whole = _silhouette.fill(spots, source.triangles, canvas)
-        covered = float(whole.sum()) or 1.0
-        area += covered
-        for index, level in enumerate(levels):
-            spots = _silhouette.to_pixels(level.points + offsets[index], view, canvas)
-            mask = _silhouette.fill(spots, level.triangles, canvas)
-            gone = whole & ~mask
-            extra = mask & ~whole
-            shifts[index][view_name] = max(
-                _silhouette.reach(gone, mask, CAP), _silhouette.reach(extra, whole, CAP)
-            )
-            lost[index] += gone.sum() / covered
-            added[index] += extra.sum() / covered
+    for index, level in enumerate(levels):
+        for position, view_name in enumerate(views):
+            if time.perf_counter() - started > CHECK_SECONDS:
+                raise BridgeError(
+                    f"The check stopped after {CHECK_SECONDS:g} seconds, at "
+                    f"{display_name(level.node)} from {view_name}.",
+                    hint="Pass fewer --views, like --views front,right,top.",
+                )
+            whole = outlines.masks[position]
+            mask = outlines.mask(level, offsets[index], position)
+            shifts[index][view_name] = outlines.shift(mask, position)
+            lost[index] += (whole & ~mask).sum() / outlines.areas[position]
+            added[index] += (mask & ~whole).sum() / outlines.areas[position]
             codes = _silhouette.shrunk(_silhouette.overlay(whole, mask), tile)
             tiles[index].append(_silhouette.rgb(codes))
 
     count = len(views)
+    area = sum(outlines.areas) / count
     per_cm = unit_per_cm()
-    diameter = 2.0 * radius
     found: list[lodcheck.Level] = []
     rows: list[dict[str, Any]] = []
     for index, level in enumerate(levels):
@@ -315,7 +358,7 @@ def check_lods(params: dict[str, Any]) -> dict[str, Any]:
             lost[index] / count,
             added[index] / count,
             worst,
-            area / count,
+            area,
             level.materials,
         )
         found.append(summary)
@@ -368,11 +411,11 @@ def check_lods(params: dict[str, Any]) -> dict[str, Any]:
         "tris": source.tris,
         "verts": source.verts,
         "materials": source.materials,
-        "size": rnd(diameter * per_cm, 4),
+        "size": rnd(2.0 * outlines.radius * per_cm, 4),
     }
     if source.bones:
         source_row["bones"] = source.bones
-    result: dict[str, Any] = {
+    return {
         "path": path,
         "width": width,
         "height": height,
@@ -385,6 +428,3 @@ def check_lods(params: dict[str, Any]) -> dict[str, Any]:
         "issues": lodcheck.chain_issues(source_name, source.tris, found, REFERENCE),
         "seconds": rnd(time.perf_counter() - started, 1),
     }
-    if notes:
-        result["note"] = "; ".join(notes)
-    return result
