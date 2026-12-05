@@ -8,6 +8,7 @@ from typing import Any
 from maya import cmds, mel
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import clips
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -231,17 +232,37 @@ def jobs_of(node: str, only_clip: str) -> tuple[list[dict[str, Any]], str]:
     return jobs, ""
 
 
+def bookmark_only(only_clip: str) -> list[str]:
+    """Clips that are time slider bookmarks with no Game Exporter row: the exporter leaves
+    them out."""
+    return [
+        clip.name for clip in clips.read_clips() if not clip.rows and only_clip in ("", clip.name)
+    ]
+
+
 def plan_game_export(params: dict[str, Any]) -> dict[str, Any]:
     name = text_param(params, "node")
     only_clip = text_param(params, "clip")
     nodes = exporter_nodes(name)
+    bookmarks = [] if name else bookmark_only(only_clip)
     if not nodes:
-        raise BridgeError(
-            "This scene has no Game Exporter nodes.",
-            hint="Set one up in File > Game Exporter, or export with `bmaya export FILE.fbx`.",
-        )
+        hint = "Set one up in File > Game Exporter, or export with `bmaya export FILE.fbx`."
+        if bookmarks:
+            shown = ", ".join(bookmarks[:5]) + (", ..." if len(bookmarks) > 5 else "")
+            hint = (
+                f"Its clips are time slider bookmarks only ({shown}): export one with "
+                "`bmaya export FILE.fbx --clip NAME`, or set up a node in File > Game Exporter."
+            )
+        raise BridgeError("This scene has no Game Exporter nodes.", hint=hint)
     jobs: list[dict[str, Any]] = []
-    skipped = []
+    skipped = [
+        {
+            "clip": clip,
+            "reason": f"a bookmark with no Game Exporter row: `bmaya clip {clip} --add START:END` "
+            f"gives it one, `bmaya export FILE.fbx --clip {clip}` exports it alone",
+        }
+        for clip in bookmarks
+    ]
     issues: list[str] = []
     for node in nodes:
         found, reason = jobs_of(node, only_clip)
@@ -258,7 +279,9 @@ def plan_game_export(params: dict[str, Any]) -> dict[str, Any]:
             )
         jobs += found
     if not jobs:
-        reasons = "; ".join(f"{item['node']}: {item['reason']}" for item in skipped)
+        reasons = "; ".join(
+            f"{item.get('node') or item['clip']}: {item['reason']}" for item in skipped
+        )
         raise BridgeError(
             f"Nothing to export: {reasons}.",
             hint="`bmaya anim` lists the clips; File > Game Exporter shows each node's settings.",

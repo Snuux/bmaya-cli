@@ -57,7 +57,7 @@ Maya's FBX plugin keeps baking at the frame rate of an earlier export in the sam
 - Model nodes write one file. Clip nodes write a file per clip, `<file name><clip>.fbx`, each with one take covering exactly that clip; with "one file" and a file name, all clips go into that file as takes. A clip node set to one file but without a file name writes a file per clip, as a script exporter would, and says so in `issues`.
 - `--clip NAME` exports only that clip. `--ignore-checks` works as above.
 - `--copy-textures` copies the textures of a model's materials next to its FBX, only when the copy is missing or older, and points the file at the copies; the scene keeps its own paths and color spaces. Tiled (`<UDIM>`), missing, referenced and same-named textures are listed in `issues` and not copied.
-- Skipped, with the reason in `skipped`: referenced nodes, Time Editor clips, Move To Origin, a file per root, an empty export path or set.
+- Skipped, with the reason in `skipped`: referenced nodes, Time Editor clips, Move To Origin, a file per root, an empty export path or set. Clips that are only time slider bookmarks, with no Game Exporter row, are listed there too (`clip`), unless a node is named.
 - Each file is its own call to Maya, so a long list of clips never hits the 50-second limit. If Maya is still busy, the command exits with code 3 and names the files written before.
 
 ## Importing a file

@@ -1740,15 +1740,25 @@ def check_plan_game_export() -> str:
         apart = call("plan_game_export", node="game_clips")
         assert [job["clip"] for job in apart["jobs"]] == ["spin", "nod"], apart
         assert "each clip went to its own file" in apart["issues"][0], apart["issues"]
+        mark = cmds.createNode("timeSliderBookmark", name="mark_jump")
+        cmds.setAttr(mark + ".name", "jump", type="string")
+        cmds.setAttr(mark + ".timeRangeStart", 30)
+        cmds.setAttr(mark + ".timeRangeStop", 40)
+        marked = call("plan_game_export")
+        (jump,) = [item for item in marked["skipped"] if item.get("clip") == "jump"]
+        assert "bmaya clip jump --add START:END" in jump["reason"], jump
+        assert not any("clip" in item for item in apart["skipped"]), apart["skipped"]
+        filtered = call("plan_game_export", node="game_clips")
+        assert not any("clip" in item for item in filtered["skipped"]), filtered["skipped"]
     finally:
         cmds.delete(
             [
                 node
-                for node in (*made[:2], "game_model_set", "game_clip_set")
+                for node in (*made[:2], "game_model_set", "game_clip_set", "mark_jump")
                 if cmds.objExists(node)
             ]
         )
-    return "model and clip jobs, skipped nodes, clip filter, errors ok"
+    return "model and clip jobs, skipped nodes and bookmarks, clip filter, errors ok"
 
 
 def check_export_game_file() -> str:
@@ -1876,6 +1886,7 @@ def build_walker() -> None:
 
 def check_get_motion() -> str:
     build_walker()
+    expect_error("plan_game_export", "bookmarks only (walk)")
     cmds.file(modified=False)
     report = assert_read_only(
         "get_motion", names="hand,foot_*", clip="walk", loop=True, contacts="foot_l,foot_r"
