@@ -43,7 +43,40 @@ THIN = 0.01
 # Below this switch size in pixels a level only ever shows as a speck.
 SPECK = 24
 
-LOD_NAME = re.compile(r"^(?P<base>.+?)[_.\-]{1,2}lod(?P<number>\d+)$", re.IGNORECASE)
+LOD_NAME = re.compile(
+    r"^(?P<base>.+?)(?P<sep>[_.\-]{1,2})(?P<word>lod)(?P<number>\d+)$", re.IGNORECASE
+)
+
+# Levels made when no budget is given: each keeps half the triangles of the one before.
+HALVES = (50.0, 25.0, 12.5)
+MOST_LEVELS = 8
+# A shift under this many pixels at the reference size is within the measuring noise.
+FINEST_SHIFT = 2.0
+# The shares of the source's triangles tried when levels are made for sizes on screen.
+LADDER_START = 0.9
+LADDER_STEP = 0.8
+LADDER_FEWEST = 12
+BUDGET_HINT = (
+    "Give one list, each level smaller than the one before: --percent 50,25,12 (the default), "
+    "--tris 2000,800,300, or --screens 0.2,0.1,0.05 for the share of a 1080 screen each "
+    "level must hold from."
+)
+
+
+class Budget(NamedTuple):
+    """What the levels to make are asked to be: `percent` or `tris` of the source each, or
+    `screen`, the size on screen each must hold from."""
+
+    kind: str
+    values: list[float]
+
+    def label(self, index: int) -> str:
+        value = self.values[index]
+        if self.kind == "percent":
+            return f"{value:g}%"
+        if self.kind == "tris":
+            return f"{value:g} tris"
+        return f"screen {value:g}"
 
 
 class Level(NamedTuple):
@@ -138,6 +171,95 @@ def find_levels(source: str, names: Sequence[str]) -> list[str]:
     base = found["base"] if found else source
     after = int(found["number"]) if found else 0
     return [name for number, name in numbered(base, names) if number > after]
+
+
+def level_names(source: str, count: int) -> list[str]:
+    """Names for `count` new levels of `source`: `rock_lod0` gives `rock_lod1`, `rock_lod2`;
+    a name without a level number gets `_LOD1` and on."""
+    found = LOD_NAME.match(source)
+    if found:
+        stem = found["base"] + found["sep"] + found["word"]
+        first = int(found["number"]) + 1
+    else:
+        stem, first = source + "_LOD", 1
+    return [f"{stem}{number}" for number in range(first, first + count)]
+
+
+def parse_budget(percent: str, tris: str, screens: str) -> Budget:
+    """The one budget given, as falling values; the default halves the triangles per level."""
+    given = [
+        (kind, raw)
+        for kind, raw in (("percent", percent), ("tris", tris), ("screen", screens))
+        if raw.strip()
+    ]
+    if len(given) > 1:
+        raise ValueError("--percent, --tris and --screens do not go together.")
+    if not given:
+        return Budget("percent", list(HALVES))
+    kind, raw = given[0]
+    flag = "--screens" if kind == "screen" else f"--{kind}"
+    try:
+        values = [float(part) for part in raw.split(",") if part.strip()]
+    except ValueError:
+        raise ValueError(f"{flag} {raw} is not a list of numbers.") from None
+    if not values or len(values) > MOST_LEVELS:
+        raise ValueError(f"{flag} lists from 1 to {MOST_LEVELS} levels.")
+    if any(later >= earlier for earlier, later in zip(values, values[1:], strict=False)):
+        raise ValueError(f"{flag} {raw}: each level must be smaller than the one before.")
+    low, high = {"percent": (0.0, 100.0), "tris": (3.0, math.inf), "screen": (0.0, 1.0)}[kind]
+    if not all(low < value < high or (kind == "screen" and value == 1.0) for value in values):
+        bounds = {
+            "percent": "between 0 and 100",
+            "tris": "at least 4",
+            "screen": "above 0 and up to 1",
+        }
+        raise ValueError(f"{flag} {raw}: each value is {bounds[kind]}.")
+    return Budget(kind, values)
+
+
+def parse_bones(raw: str, count: int) -> list[int]:
+    """Most joints per vertex for each of `count` levels; the last value goes on for the rest."""
+    if not raw.strip():
+        return []
+    try:
+        values = [int(part) for part in raw.split(",") if part.strip()]
+    except ValueError:
+        raise ValueError(f"--bones {raw} is not a list of whole numbers.") from None
+    if not values or len(values) > count or not all(1 <= value <= 8 for value in values):
+        raise ValueError(f"--bones {raw}: one to {count} values, each from 1 to 8.")
+    return values + [values[-1]] * (count - len(values))
+
+
+def allowed_shift(screen: float, reference: int, limit: float) -> float:
+    """The largest shift at `reference` pixels that holds a level from `screen` down."""
+    return reference * limit / (screen * SCREEN)
+
+
+def ladder_shares(tris: int) -> list[float]:
+    """Shares of the source's triangles to try, falling, down to a few triangles."""
+    shares = []
+    share = LADDER_START
+    while share * tris >= LADDER_FEWEST:
+        shares.append(share)
+        share *= LADDER_STEP
+    return shares
+
+
+def pick_from_ladder(shifts: Sequence[int], bounds: Sequence[float]) -> list[int | None]:
+    """For each bound, the last rung of the ladder (shares falling) whose shift, and every
+    shift before it, stays within the bound; None when the first rung already strays. The
+    running maximum smooths out a rung that happens to measure better than a richer one."""
+    picks: list[int | None] = []
+    for bound in bounds:
+        best = None
+        worst = 0
+        for index, shift in enumerate(shifts):
+            worst = max(worst, shift)
+            if worst > bound:
+                break
+            best = index
+        picks.append(best)
+    return picks
 
 
 def first_level(group: str, names: Sequence[str]) -> str:

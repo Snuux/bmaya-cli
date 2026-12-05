@@ -740,7 +740,7 @@ def build_parser() -> argparse.ArgumentParser:
     lod = add(
         "lod",
         "cmd_lod",
-        "check LODs against their source: outline off in px, switch size, savings",
+        "check LODs against their source, or make them: outline off, switch size, savings",
         "Compares each LOD with its source and says from what size on screen it can stand\n"
         "in. Both are drawn as outlines from seven sides (front, right, top and four corners\n"
         "from above; back, left and bottom are the same outlines mirrored), the source\n"
@@ -762,13 +762,27 @@ def build_parser() -> argparse.ArgumentParser:
         "for rock_LOD0. A level placed apart from the source, side by side, is compared at\n"
         "the source's place (`note` says so). The PNG has a row per level, a tile per view:\n"
         "grey where both cover, red what the level lost, blue what it added, the worst\n"
-        "view framed in red.",
+        "view framed in red.\n\n"
+        "--make builds the levels of one mesh and checks them in the same call. By default\n"
+        "each keeps half the triangles of the one before (--percent 50,25,12.5); --tris\n"
+        "gives counts, --screens the share of a 1080 screen each level must hold from: the\n"
+        "fewest triangles whose outline stays within --limit there. Each level is reduced\n"
+        "twice, keeping borders, UV seams and hard edges, and keeping only material\n"
+        "borders; the closer outline wins unless the audit finds something new in it, like\n"
+        "folded UVs (`kept` says which). A skinned mesh, at its bind pose, gives each\n"
+        "level its weights, at most --bones joints per vertex. The levels are named\n"
+        "rock_LOD1 and on (rock_lod0 gives rock_lod1) and stand in place beside the\n"
+        "source. Names already taken are refused unless --replace, which makes only those\n"
+        "anew. One `bmaya undo` takes the levels back.",
         examples(
             "bmaya lod rock_lod0                     # finds rock_lod1, rock_lod2 ...",
             "bmaya lod rock rock_low,rock_far -o rock-lods.png",
             "bmaya lod tree_lod0 --limit 2          # allow 2 px off on screen",
             "bmaya lod head_lod0 --views front,right,top",
             "bmaya lod body_lod0 --with body_blendShape.smile=1",
+            "bmaya lod rock --make                  # rock_LOD1-3: 50, 25, 12.5% of the tris",
+            "bmaya lod head_lod0 --make --screens 0.2,0.1,0.05",
+            "bmaya lod body --make --tris 4000,1500,600 --bones 4,2,1 --replace",
         ),
     )
     lod.add_argument("name", help="the source: a mesh or a group of meshes")
@@ -789,6 +803,30 @@ def build_parser() -> argparse.ArgumentParser:
         "--views", default="", metavar="A,B", help="views to compare (default all seven)"
     )
     lod.add_argument("--size", type=int, default=0, help="longest side of the sheet (default 1600)")
+    making = lod.add_argument_group("making levels")
+    making.add_argument("--make", action="store_true", help="make the levels, then check them")
+    making.add_argument(
+        "--percent",
+        default="",
+        metavar="A,B",
+        help="share of the source's triangles per level (default 50,25,12.5)",
+    )
+    making.add_argument("--tris", default="", metavar="A,B", help="triangles per level")
+    making.add_argument(
+        "--screens",
+        default="",
+        metavar="A,B",
+        help="share of a 1080 screen each level holds from, like 0.2,0.1,0.05",
+    )
+    making.add_argument(
+        "--bones",
+        default="",
+        metavar="A,B",
+        help="most joints per vertex per level (default as the source)",
+    )
+    making.add_argument(
+        "--replace", action="store_true", help="make levels anew whose names are taken"
+    )
     add_state(lod)
 
     uv = add(

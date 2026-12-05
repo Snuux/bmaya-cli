@@ -52,7 +52,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 | see what an edit moved | `diff NAME --mark`, edit, `diff NAME` | model |
 | rebuild, reduce or clean a whole mesh (remesh loses UVs and skin) | `remesh`, `reduce`, `cleanup` | model |
 | find edge loops, tubes, joint places | `topo NAME` | model |
-| check LODs against the source | `lod NAME` | model |
+| make or check LODs | `lod NAME [--make]` | model |
 | check UVs and texture fit, bake maps | `uv NAME` | uv |
 | make a material from a screen colour, list materials | `bm.material`, `scene --materials` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |

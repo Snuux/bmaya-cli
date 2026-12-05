@@ -115,6 +115,24 @@ The worst view gives `switch_px`: a model drawn that many pixels across (its bou
 
 The PNG has a row per level and a tile per view: grey where both cover, red what the level lost, blue what it added, each tile labelled with its shift and the worst view framed in red. `--views front,right,top` checks fewer sides, `--with` (`bmaya guide look`) a pose or a blend shape of a skinned chain.
 
+## Making LODs
+
+`bmaya lod NAME --make` builds the levels of one mesh and checks them in the same call: the reply and the sheet are the ones above. Say how far each level goes with one list:
+
+| Option | Each level gets |
+|---|---|
+| `--percent 50,25,12.5` (the default) | that share of the source's triangles |
+| `--tris 4000,1500,600` | about that many triangles |
+| `--screens 0.2,0.1,0.05` | the fewest triangles whose outline stays within `--limit` px from that share of a 1080 screen down |
+
+`--screens` tries copies with 90% of the triangles, then 80% of that and on, until the farthest level's size is passed, and gives each level the leanest copy that still holds there. A share whose outline would have to stay within 2 px at 1024 px is refused: finer than the check measures; `--limit 2` allows twice the screen.
+
+Each level is reduced twice: once keeping borders, UV seams and hard edges, once keeping only material borders. Kept seams and hard edges spend the triangles a far level needs for its outline (the Zombie shirt at 12.5%: switch at 14 px against 36), but dropping them can fold UVs along a seam. The copy whose outline lies closer wins unless the audit finds something in it that the source does not have; then the other one. `kept` in each row says which way won; `audit` lists what the audit found new in the level.
+
+The levels are named `NAME_LOD1` and on (`rock_lod0` gives `rock_lod1`), stand in place beside the source under the same parent, and keep its materials. A skinned mesh must stand at its bind pose; each level is bound to the same joints with weights copied from the source and capped at `--bones` joints per vertex (one value per level, the last goes on; by default as many as the source uses). Blend shapes are not carried: `note` says so and `bmaya transfer SOURCE LEVEL` does it. A non-manifold vertex is split in the levels, since Maya does not reduce a mesh with one.
+
+Names already taken are refused; `--replace` makes those levels anew and leaves the others. `skipped` lists levels that were not made and why (a budget over the source's triangles, a screen no copy holds), and the whole command is one undo step. A group with several meshes is refused: make the levels of each mesh, or combine them first.
+
 ## Ambient occlusion in vertex colors
 
 `bmaya ao [NAME ...]` casts `--rays` rays (16 by default, spread around the normal and weighted toward it) from every vertex and writes the share that gets `--reach` away (1 meter by default, in scene units with `--reach`) into the color set `ao` (`--set`), which becomes current. 1 is open, 0 closed in. A vertex on a hard edge gets one value per side, so a floor meeting a wall at a hard edge is half dark along it. Without names it bakes the selection, or every mesh. Every visible mesh blocks rays, or the meshes `--by` names.

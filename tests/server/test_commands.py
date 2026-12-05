@@ -772,6 +772,36 @@ def test_lod_check_sends_levels_and_moves_the_sheet(
     assert is_picture(target) and named["path"] == target.resolve().as_posix()
 
 
+def test_lod_make_sends_the_budget(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def picture(params: dict[str, Any]) -> dict[str, Any]:
+        made = tmp_path / "maya_lod.png"
+        made.write_bytes(PNG)
+        return {"path": str(made), "got": params}
+
+    bridge = one_maya(home, make_bridge, {"make_lods": picture})
+    argv = ["lod", "rock", "--make", "--screens", "0.2,0.1", "--bones", "4,2", "--replace"]
+    made = run(capsys, *argv)[1]["got"]
+    assert made == {
+        "name": "rock",
+        "views": "",
+        "limit": 0,
+        "max_size": 0,
+        "percent": "",
+        "tris": "",
+        "screens": "0.2,0.1",
+        "bones": "4,2",
+        "replace": True,
+    }
+    requests = len(bridge.requests)
+    for wrong in (["lod", "rock", "rock_low", "--make"], ["lod", "rock", "--tris", "500"]):
+        assert main(wrong) == commands.EXIT_USAGE, wrong
+    assert main(["lod", "rock", "--make", "--with", "rock.tx=1"]) == commands.EXIT_USAGE
+    assert len(bridge.requests) == requests
+    capsys.readouterr()
+
+
 def test_uv_report_compare_and_bake(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:

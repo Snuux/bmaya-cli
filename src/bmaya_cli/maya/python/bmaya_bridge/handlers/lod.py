@@ -1,7 +1,9 @@
-"""`bmaya lod`: how a chain of LODs compares with its source, drawn from all sides."""
+"""`bmaya lod`: how a chain of LODs compares with its source, drawn from all sides, and
+levels made of the source."""
 
 from __future__ import annotations
 
+import re
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -11,8 +13,9 @@ from maya import cmds
 
 from bmaya_bridge import lodcheck, skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _images, _silhouette, _skin
+from bmaya_bridge.handlers import _images, _silhouette, _skin, skin
 from bmaya_bridge.handlers._common import (
+    bool_param,
     dag_path,
     display_name,
     float_param,
@@ -20,13 +23,15 @@ from bmaya_bridge.handlers._common import (
     int_param,
     resolve,
     rnd,
+    select_only,
     short_name,
     text_param,
     unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers._sampling import up_index
-from bmaya_bridge.handlers.mesh import meshes_under
+from bmaya_bridge.handlers.mesh import audit_one, meshes_under, transform_of
+from bmaya_bridge.handlers.modeling import REDUCE_BY_PERCENT
 from bmaya_bridge.handlers.views import legend_strip
 
 if TYPE_CHECKING:
@@ -44,6 +49,23 @@ FRAME = 3
 # A level stands in place when its box center lies within this share of the source's
 # bounding radius from the source's.
 NEAR = 0.25
+# What Reduce keeps besides material borders, tried in turn for every level made (see
+# best_reduced). Kept seams and hard edges cost a far level its outline.
+KEEPS: tuple[tuple[str, dict[str, bool]], ...] = (
+    (
+        "borders, seams, hard edges",
+        {"keepBorder": True, "keepMapBorder": True, "keepHardEdge": True, "keepColorBorder": True},
+    ),
+    (
+        "material borders",
+        {
+            "keepBorder": False,
+            "keepMapBorder": False,
+            "keepHardEdge": False,
+            "keepColorBorder": False,
+        },
+    ),
+)
 
 
 class Geometry(NamedTuple):
@@ -428,3 +450,315 @@ def compare_chain(
         "issues": lodcheck.chain_issues(source_name, source.tris, found, REFERENCE),
         "seconds": rnd(time.perf_counter() - started, 1),
     }
+
+
+def issue_kind(issue: str) -> str:
+    """An audit issue without its counts, to tell the source's own issues in a level."""
+    return re.sub(r"\d+", "#", issue)
+
+
+def new_issues(node: str, inherited: set[str]) -> list[str]:
+    """What the audit finds in a level that it does not find in the source."""
+    found = audit_one(meshes_under(node)[0])["issues"]
+    return [issue for issue in found if issue_kind(issue) not in inherited]
+
+
+def one_mesh(node: str) -> str:
+    """The one mesh shape of a source levels are made of."""
+    meshes = meshes_under(node)
+    if len(meshes) != 1 or transform_of(meshes[0]) != node:
+        name = display_name(node)
+        raise BridgeError(
+            f"{name} holds {len(meshes)} meshes under it; levels are made of one mesh.",
+            hint=f"Make the levels of each mesh, or combine them first: bmaya exec "
+            f"\"cmds.polyUnite('{name}', name='{name}_merged', constructionHistory=False)\".",
+        )
+    return meshes[0]
+
+
+def uuid_of(node: str) -> str:
+    return cmds.ls(node, uuid=True)[0]
+
+
+def path_of(uuid: str) -> str:
+    found = cmds.ls(uuid, long=True)
+    return found[0] if found else ""
+
+
+def working_copy(source: str, shape: str, cluster: str, nodes: list[str]) -> tuple[str, int]:
+    """A plain copy of the mesh beside it: no history, deformers or other children, at the
+    shape it was bound in when skinned, with non-manifold vertices split (Maya does not
+    reduce a mesh that has them). Returns the copy and how many vertices were split."""
+    stem = short_name(source).rsplit(":", 1)[-1]
+    copy = cmds.ls(cmds.duplicate(source, name=f"{stem}_lodwork")[0], long=True)[0]
+    nodes.append(uuid_of(copy))
+    for child in cmds.listRelatives(copy, children=True, fullPath=True) or []:
+        if cmds.objectType(child) != "mesh" or cmds.getAttr(child + ".intermediateObject"):
+            cmds.delete(child)
+    copy_shape = meshes_under(copy)[0]
+    if cluster:
+        fn = _skin.skin_fn(cluster)
+        bound = fn.inputShapeAtIndex(fn.indexForOutputShape(dag_path(shape).node()))
+        om.MFnMesh(dag_path(copy_shape)).setPoints(om.MFnMesh(bound).getPoints())
+    bowties = cmds.polyInfo(copy_shape, nonManifoldVertices=True) or []
+    numbers = sorted({int(item.rsplit("[", 1)[1].rstrip("]")) for item in bowties})
+    if numbers:
+        cmds.polySplitVertex(
+            [f"{copy_shape}.vtx[{number}]" for number in numbers], constructionHistory=False
+        )
+    return copy, len(numbers)
+
+
+class Rung(NamedTuple):
+    """A reduced copy, how far its outline strays, and what Reduce kept making it."""
+
+    node: str
+    shift: int
+    kept: str
+
+
+def drop(node: str, nodes: list[str]) -> None:
+    nodes.remove(uuid_of(node))
+    cmds.delete(node)
+
+
+def reduced(work: str, share: float, keep: dict[str, bool], nodes: list[str]) -> str:
+    """A copy of the working mesh with `share` of its triangles; material borders stay."""
+    copy = cmds.ls(cmds.duplicate(work)[0], long=True)[0]
+    nodes.append(uuid_of(copy))
+    try:
+        cmds.polyReduce(
+            meshes_under(copy)[0],
+            version=1,
+            termination=REDUCE_BY_PERCENT,
+            percentage=100.0 * (1.0 - share),
+            keepFaceGroupBorder=True,
+            replaceOriginal=True,
+            constructionHistory=False,
+            **keep,
+        )
+    except RuntimeError as exc:
+        reason = str(exc).strip().splitlines()[0]
+        raise BridgeError(
+            f"Maya could not reduce the mesh: {reason}",
+            hint="`bmaya audit NAME` lists what is wrong with it and `bmaya cleanup NAME` fixes "
+            "most of that; then make the levels again.",
+        ) from exc
+    return copy
+
+
+def best_reduced(
+    work: str,
+    share: float,
+    outlines: Outlines,
+    inherited: set[str],
+    nodes: list[str],
+    cap: int = CAP,
+) -> Rung:
+    """Of the copies with `share` of the triangles, one per way of keeping in KEEPS, the one
+    whose outline lies closest to the source's among those the audit finds nothing new in
+    (dropping UV seams can fold UVs); the closest when none is clean, the first on a tie."""
+    tried = []
+    for kept, keep in KEEPS:
+        node = reduced(work, share, keep, nodes)
+        tried.append(Rung(node, outlines.worst_shift(read_geometry(node), cap), kept))
+    tried.sort(key=lambda rung: rung.shift)
+    best = next((rung for rung in tried if not new_issues(rung.node, inherited)), tried[0])
+    for rung in tried:
+        if rung is not best:
+            drop(rung.node, nodes)
+    return best
+
+
+def by_share(
+    work: str,
+    budget: lodcheck.Budget,
+    outlines: Outlines,
+    inherited: set[str],
+    nodes: list[str],
+) -> tuple[list[tuple[int, Rung]], list[dict[str, Any]]]:
+    tris = outlines.source.tris
+    made = []
+    skipped = []
+    for index, value in enumerate(budget.values):
+        share = value / 100.0 if budget.kind == "percent" else value / float(tris)
+        if share >= 1.0:
+            reason = f"the source has only {tris} triangles"
+            skipped.append({"asked": budget.label(index), "reason": reason})
+            continue
+        made.append((index, best_reduced(work, share, outlines, inherited, nodes)))
+    return made, skipped
+
+
+def by_screen(
+    work: str,
+    outlines: Outlines,
+    budget: lodcheck.Budget,
+    bounds: list[float],
+    inherited: set[str],
+    nodes: list[str],
+) -> tuple[list[tuple[int, Rung]], list[dict[str, Any]]]:
+    """Copies with fewer and fewer triangles, measured until even the farthest level's bound
+    is passed; each level takes the fewest triangles that still hold its size."""
+    loosest = max(bounds)
+    cap = int(loosest) + 1
+    rungs: list[Rung] = []
+    for share in lodcheck.ladder_shares(outlines.source.tris):
+        rungs.append(best_reduced(work, share, outlines, inherited, nodes, cap))
+        if max(rung.shift for rung in rungs) > loosest:
+            break
+    made: list[tuple[int, Rung]] = []
+    skipped = []
+    picks = lodcheck.pick_from_ladder([rung.shift for rung in rungs], bounds)
+    for index, pick in enumerate(picks):
+        asked = budget.label(index)
+        if pick is None:
+            reason = (
+                f"no copy under {lodcheck.LADDER_START:.0%} of the triangles holds from that "
+                "size: raise --limit or ask for a smaller screen"
+            )
+            skipped.append({"asked": asked, "reason": reason})
+        elif made and made[-1][1] == rungs[pick]:
+            skipped.append({"asked": asked, "reason": "it would be the level before it again"})
+        else:
+            made.append((index, rungs[pick]))
+    kept = {rung.node for _, rung in made}
+    for rung in rungs:
+        if rung.node not in kept:
+            drop(rung.node, nodes)
+    return made, skipped
+
+
+def make_lods(params: dict[str, Any]) -> dict[str, Any]:
+    started = time.perf_counter()
+    named = resolve(text_param(params, "name"))
+    source_node = chain_source(named)
+    limit, views, longest = check_settings(params)
+    try:
+        budget = lodcheck.parse_budget(
+            text_param(params, "percent"), text_param(params, "tris"), text_param(params, "screens")
+        )
+        bones = lodcheck.parse_bones(text_param(params, "bones"), len(budget.values))
+    except ValueError as exc:
+        raise BridgeError(str(exc), hint=lodcheck.BUDGET_HINT) from exc
+    bounds = [lodcheck.allowed_shift(screen, REFERENCE, limit) for screen in budget.values]
+    if budget.kind == "screen" and bounds[0] < lodcheck.FINEST_SHIFT:
+        largest = REFERENCE * limit / (lodcheck.FINEST_SHIFT * lodcheck.SCREEN)
+        raise BridgeError(
+            f"--screens {budget.values[0]:g} asks for the outline within {bounds[0]:.1f} px at "
+            f"{REFERENCE} px, finer than the check measures.",
+            hint=f"With --limit {limit:g} the largest screen is {largest:.2f}; --limit 2 allows "
+            "twice that.",
+        )
+    shape = one_mesh(source_node)
+    source_name = display_name(source_node)
+    clusters = _skin.clusters_of(shape)
+    cluster = clusters[0] if clusters else ""
+    if cluster:
+        moved = _skin.bind_pose(cluster)
+        if moved:
+            raise BridgeError(
+                f"The skeleton of {source_name} is not at its bind pose ({len(moved)} joints "
+                f"moved: {', '.join(moved[:5])}), so the levels would be bound in another pose.",
+                hint=f"Put it back first: bmaya pose {source_name} --bind, or go to a frame where "
+                "it stands in it.",
+            )
+    names = lodcheck.level_names(short_name(source_node), len(budget.values))
+    taken = [path for name in names for path in cmds.ls(name, long=True) or []]
+    for path in taken:
+        if source_node == path or source_node.startswith(path + "|"):
+            raise BridgeError(
+                f"{display_name(path)} holds the source, so it cannot be made anew.",
+                hint="Rename it, or name the source after it: bmaya lod LEVEL --make.",
+            )
+    if taken and not bool_param(params, "replace"):
+        listed = ", ".join(display_name(path) for path in taken)
+        raise BridgeError(
+            f"{listed} already exist.",
+            hint=f"--replace makes them anew and leaves the other levels; bmaya lod {source_name} "
+            "checks them as they are.",
+        )
+
+    outlines = Outlines(read_geometry(source_node), views)
+    inherited = {issue_kind(issue) for issue in audit_one(shape)["issues"]}
+    most = bones or [most_influences(shape) or _skin.BUDGET] * len(budget.values)
+    selection = cmds.ls(selection=True, long=True) or []
+    nodes: list[str] = []
+    work = ""
+    try:
+        work, split = working_copy(source_node, shape, cluster, nodes)
+        if budget.kind == "screen":
+            made, skipped = by_screen(work, outlines, budget, bounds, inherited, nodes)
+        else:
+            made, skipped = by_share(work, budget, outlines, inherited, nodes)
+        kept: list[tuple[int, str, str]] = []
+        before = outlines.source.tris
+        for index, rung in made:
+            tris = int(cmds.polyEvaluate(rung.node, triangle=True))
+            if tris >= before:
+                reason = f"Maya kept {tris} triangles, no fewer than the level before"
+                skipped.append({"asked": budget.label(index), "reason": reason})
+                drop(rung.node, nodes)
+                continue
+            kept.append((index, uuid_of(rung.node), rung.kept))
+            before = tris
+        if not kept:
+            reasons = "; ".join(f"{entry['asked']}: {entry['reason']}" for entry in skipped)
+            raise BridgeError(
+                f"No level of {source_name} was made ({reasons}).",
+                hint="Ask for fewer triangles: --percent 50,25 or --tris below the source's "
+                f"{outlines.source.tris}.",
+            )
+        replaced = [display_name(path) for path in taken if cmds.objExists(path)]
+        if taken:
+            cmds.delete([path for path in taken if cmds.objExists(path)])
+        levels = []
+        for number, (index, uuid, _) in enumerate(kept):
+            path = path_of(cmds.rename(path_of(uuid), names[number]))
+            if cluster:
+                skin.edit_skin({"name": path, "copy_from": source_node, "max": most[index]})
+            levels.append(path)
+    except Exception:
+        leftover = [path for path in map(path_of, nodes) if path]
+        if leftover:
+            cmds.delete(leftover)
+        raise
+    finally:
+        if work and cmds.objExists(work):
+            cmds.delete(work)
+        select_only([node for node in selection if cmds.objExists(node)])
+
+    geometry = [read_geometry(path) for path in levels]
+    zero = [np.zeros(3) for _ in levels]
+    result = compare_chain(outlines, geometry, zero, limit, longest, started)
+    for row, path, (index, _, held) in zip(result["levels"], levels, kept, strict=False):
+        row["asked"] = budget.label(index)
+        row["kept"] = held
+        new = new_issues(path, inherited)
+        if new:
+            row["audit"] = new
+    if skipped:
+        result["skipped"] = skipped
+    if replaced:
+        result["replaced"] = replaced
+    notes = []
+    if source_node != named:
+        notes.append(f"{display_name(named)} holds its levels: {source_name} is the source")
+    if split:
+        notes.append(
+            f"{split} non-manifold vertices of {source_name} are split in the levels: Maya does "
+            "not reduce a mesh with them"
+        )
+    if cmds.ls(cmds.listHistory(shape) or [], type="blendShape"):
+        notes.append(
+            f"the blend shapes of {source_name} are not on the levels: bmaya transfer "
+            f"{source_name} LEVEL carries them"
+        )
+    if notes:
+        result["note"] = "; ".join(notes)
+    result["next"] = (
+        f"The levels stand in place over {source_name}. Switch each in the engine at its "
+        f"`screen` share; `bmaya lod {source_name}` checks them again after a change, "
+        "`bmaya undo` takes them all back."
+    )
+    return result

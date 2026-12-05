@@ -418,14 +418,24 @@ def cmd_views(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+MAKE_ONLY = ("percent", "tris", "screens", "bones", "replace")
+
+
 def cmd_lod(args: argparse.Namespace) -> int:
-    params = {
-        "name": args.name,
-        "levels": ",".join(args.levels),
-        "views": args.views,
-        "limit": args.limit,
-        "max_size": args.size,
-    }
+    params = {"name": args.name, "views": args.views, "limit": args.limit, "max_size": args.size}
+    if args.make:
+        if args.levels:
+            raise usage(
+                "--make names the levels itself.",
+                f"bmaya lod {args.name} --make; leave --make out to check levels by name.",
+            )
+        params.update((name, getattr(args, name)) for name in MAKE_ONLY)
+        deliver_png(args, *call_session(args, "make_lods", params))
+        return EXIT_OK
+    given = [f"--{name}" for name in MAKE_ONLY if getattr(args, name)]
+    if given:
+        raise usage(f"{', '.join(given)} go with --make.", f"bmaya lod {args.name} --make ...")
+    params["levels"] = ",".join(args.levels)
     deliver_png(args, *call_session(args, "check_lods", params))
     return EXIT_OK
 

@@ -3498,6 +3498,156 @@ def check_check_lods() -> str:
     )
 
 
+def two_material_ball(name: str) -> list[str]:
+    """A sphere of 3120 triangles, its lower half red."""
+    ball = cmds.polySphere(
+        name=name,
+        radius=10,
+        subdivisionsAxis=40,
+        subdivisionsHeight=40,
+        constructionHistory=False,
+    )[0]
+    shader = cmds.shadingNode("lambert", asShader=True, name=f"{name}_red")
+    group = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name=f"{name}_redSG")
+    cmds.connectAttr(shader + ".outColor", group + ".surfaceShader")
+    cmds.sets(f"{ball}.f[0:759]", forceElement=group)
+    return [ball, shader, group]
+
+
+def butterfly(name: str) -> str:
+    """Two cones whose tips are welded into one non-manifold vertex."""
+    upper = cmds.polyCone(
+        radius=3, height=6, subdivisionsAxis=24, subdivisionsHeight=6, constructionHistory=False
+    )[0]
+    cmds.rotate(180, 0, 0, upper)
+    cmds.move(0, 3, 0, upper)
+    lower = cmds.polyCone(
+        radius=3, height=6, subdivisionsAxis=24, subdivisionsHeight=6, constructionHistory=False
+    )[0]
+    cmds.move(0, -3, 0, lower)
+    joined = cmds.polyUnite(upper, lower, name=name, constructionHistory=False)[0]
+    cmds.polyMergeVertex(joined, distance=0.001, constructionHistory=False)
+    assert cmds.polyInfo(joined, nonManifoldVertices=True), "the cone tips did not weld"
+    return joined
+
+
+def check_make_lods() -> str:
+    from bmaya_bridge.handlers import lod
+
+    made = two_material_ball("lodmk_ball")
+    ball = made[0]
+    made.append(butterfly("lodmk_bow"))
+    made.append(
+        cmds.group(
+            cmds.polyCube(name="lodmk_a")[0], cmds.polyCube(name="lodmk_b")[0], name="lodmk_pair"
+        )
+    )
+    made.append(cmds.group(cmds.polyCube(name="lodmk_hold")[0], name="lodmk_hold_LOD1"))
+    keeps = {label for label, _ in lod.KEEPS}
+    try:
+        lines = [check_make_by_share(ball, keeps)]
+        lines.append(check_make_by_screen(ball))
+
+        bowtie = call("make_lods", name="lodmk_bow", percent="50")
+        Path(bowtie["path"]).unlink()
+        assert "1 non-manifold vertices of lodmk_bow are split" in bowtie["note"], bowtie
+        assert cmds.polyInfo("lodmk_bow", nonManifoldVertices=True), "the source was split"
+        assert bowtie["levels"][0]["tris"] < tris_of("lodmk_bow"), bowtie
+
+        expect_error("make_lods", "levels are made of one mesh", name="lodmk_pair")
+        expect_error("make_lods", "holds the source", name="lodmk_hold")
+        expect_error("make_lods", "not a list", name=ball, percent="half")
+        expect_error("make_lods", "do not go together", name=ball, percent="50", tris="100")
+        lines.append(check_make_skinned())
+    finally:
+        levels = cmds.ls("lodmk_*_LOD*", "arm_r_LOD*", type="transform")
+        cmds.delete([node for node in made + levels if cmds.objExists(node)])
+    return "; ".join(lines) + "; non-manifold tip split, refusals"
+
+
+def check_make_by_share(ball: str, keeps: set[str]) -> str:
+    before = set(cmds.ls())
+    cmds.select("lodmk_hold", replace=True)
+    cmds.flushUndo()
+    halves = call("make_lods", name=ball)
+    Path(halves["path"]).unlink()
+    names = [row["name"] for row in halves["levels"]]
+    assert names == ["lodmk_ball_LOD1", "lodmk_ball_LOD2", "lodmk_ball_LOD3"], names
+    assert [row["asked"] for row in halves["levels"]] == ["50%", "25%", "12.5%"], halves
+    for row, share in zip(halves["levels"], (0.5, 0.25, 0.125), strict=True):
+        assert abs(row["tris"] / 3120 - share) < 0.04, row
+        assert row["materials"] == 2 and row["kept"] in keeps and "audit" not in row, row
+        assert cmds.listRelatives(row["name"], parent=True) is None, row["name"]
+    assert "bmaya undo" in halves["next"] and "replaced" not in halves, halves
+    assert cmds.ls(selection=True) == ["lodmk_hold"], "make_lods changed the selection"
+    cmds.undo()
+    left = sorted(set(cmds.ls()) - before)
+    assert not left, f"one undo left {left}"
+
+    again = call("make_lods", name=ball)
+    Path(again["path"]).unlink()
+    expect_error("make_lods", "already exist", name=ball)
+    expect_error("make_lods", "No level of lodmk_ball", name=ball, tris="5000", replace=True)
+    assert cmds.objExists("lodmk_ball_LOD1"), "a refused --replace took the old level"
+    swapped = call("make_lods", name=ball, tris="1000,400", replace=True)
+    Path(swapped["path"]).unlink()
+    assert swapped["replaced"] == ["lodmk_ball_LOD1", "lodmk_ball_LOD2"], swapped
+    assert cmds.objExists("lodmk_ball_LOD3"), "--replace took a level it was not asked for"
+    counts = [row["tris"] for row in swapped["levels"]]
+    assert abs(counts[0] - 1000) <= 100 and abs(counts[1] - 400) <= 60, counts
+    assert [row["asked"] for row in swapped["levels"]] == ["1000 tris", "400 tris"], swapped
+    cmds.delete(cmds.ls("lodmk_ball_LOD*", type="transform"))
+    cmds.select(clear=True)
+    return f"halves {[row['tris'] for row in halves['levels']]}, one undo, --replace"
+
+
+def check_make_by_screen(ball: str) -> str:
+    expect_error("make_lods", "finer than the check measures", name=ball, screens="0.5")
+    screens = call("make_lods", name=ball, screens="0.2,0.05")
+    Path(screens["path"]).unlink()
+    rows = screens["levels"]
+    assert [row["asked"] for row in rows] == ["screen 0.2", "screen 0.05"], screens
+    for row, screen in zip(rows, (0.2, 0.05), strict=True):
+        assert row["screen"] >= screen - 0.002, row
+    assert rows[0]["tris"] < 0.9 * 3120 and rows[1]["tris"] < rows[0]["tris"], rows
+    cmds.delete(cmds.ls("lodmk_ball_LOD*", type="transform"))
+    return f"screens 0.2, 0.05: {[row['tris'] for row in rows]} triangles"
+
+
+def check_make_skinned() -> str:
+    made = arm_rig()
+    try:
+        cmds.rotate(0, 0, 30, "lo_r")
+        expect_error("make_lods", "not at its bind pose", name="arm_r")
+        cmds.rotate(0, 0, 0, "lo_r")
+        before = set(cmds.ls())
+        cmds.flushUndo()
+        call("make_lods", name="arm_r", percent="50,25")
+        cmds.undo()
+        left = sorted(set(cmds.ls()) - before)
+        assert not left, f"one undo left {left}"
+
+        skinned = call("make_lods", name="arm_r", percent="50,25", bones="2,1")
+        Path(skinned["path"]).unlink()
+        first, second = (row["name"] for row in skinned["levels"])
+        for level, most in ((first, 2), (second, 1)):
+            rows = skin_rows(level)
+            assert max(len(row) for row in rows) == most, (level, rows[:4])
+            assert all(abs(sum(row.values()) - 1.0) < 1e-4 for row in rows), level
+        straight = cmds.exactWorldBoundingBox(first)
+        cmds.rotate(0, 0, 40, "lo_r")
+        posed = call("check_lods", name="arm_r", levels=first)
+        Path(posed["path"]).unlink()
+        raised = cmds.exactWorldBoundingBox(first)[4] - straight[4]
+        cmds.rotate(0, 0, 0, "lo_r")
+        bent = max(posed["levels"][0]["shift"].values())
+        # Unbent, the forearm would stand about 260 px off the source's.
+        assert raised > 2 and bent < 40, f"the level does not bend with the arm: {bent} px"
+    finally:
+        cmds.delete([node for node in made if cmds.objExists(node)])
+    return f"skinned: weights at most 2 and 1 joints, bent with the arm {bent} px off"
+
+
 def check_get_uv() -> str:
     mesh = two_shell_mesh()
     fits = painted_texture("uv_fits.png", [(0.1, 0.1, 0.4, 0.4), (0.6, 0.1, 0.9, 0.4)])
@@ -4266,6 +4416,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("transfer_shapes", check_transfer_shapes),
     ("get_topology", check_get_topology),
     ("check_lods", check_check_lods),
+    ("make_lods", check_make_lods),
     ("get_uv", check_get_uv),
     ("bake_uv", check_bake_uv),
     ("undo", check_undo),

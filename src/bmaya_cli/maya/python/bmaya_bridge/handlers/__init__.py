@@ -100,6 +100,7 @@ COMMANDS: dict[str, Handler] = {
     "execute_maya_code": execute.execute_maya_code,
     "remesh_mesh": modeling.remesh_mesh,
     "reduce_mesh": modeling.reduce_mesh,
+    "make_lods": lod.make_lods,
     "cleanup_mesh": modeling.cleanup_mesh,
     "bake_occlusion": modeling.bake_occlusion,
     "edit_skin": skin.edit_skin,

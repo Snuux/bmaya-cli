@@ -19,6 +19,41 @@ def test_levels_are_found_by_name() -> None:
     assert lodcheck.first_level("rock", ["rock_body", "rock_lid"]) == ""
 
 
+def test_new_levels_are_named_after_the_source() -> None:
+    assert lodcheck.level_names("rock", 2) == ["rock_LOD1", "rock_LOD2"]
+    assert lodcheck.level_names("head_lod0", 3) == ["head_lod1", "head_lod2", "head_lod3"]
+    assert lodcheck.level_names("tree__Lod2", 1) == ["tree__Lod3"]
+
+
+def test_budgets_fall_level_by_level() -> None:
+    assert lodcheck.parse_budget("", "", "") == ("percent", [50.0, 25.0, 12.5])
+    assert lodcheck.parse_budget("", "2000, 800", "") == ("tris", [2000.0, 800.0])
+    screens = lodcheck.parse_budget("", "", "0.2,0.1")
+    assert screens.label(1) == "screen 0.1"
+    assert lodcheck.parse_budget("60,30", "", "").label(0) == "60%"
+    for raw, message in (
+        (("50", "100", ""), "do not go together"),
+        (("50,60", "", ""), "smaller than the one before"),
+        (("150,50", "", ""), "between 0 and 100"),
+        (("", "", "1.5,0.5"), "up to 1"),
+        (("", "x", ""), "not a list of numbers"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            lodcheck.parse_budget(*raw)
+    assert lodcheck.parse_bones("4,2", 3) == [4, 2, 2]
+    assert lodcheck.parse_bones("", 3) == []
+    with pytest.raises(ValueError, match="from 1 to 8"):
+        lodcheck.parse_bones("4,2,1,1", 3)
+
+
+def test_the_ladder_picks_the_fewest_triangles_that_hold() -> None:
+    shares = lodcheck.ladder_shares(1000)
+    assert shares[0] == 0.9 and shares[-1] * 1000 >= 12 and shares[-1] * 0.8 * 1000 < 12
+    shifts = [1, 3, 2, 6, 9, 20, 40]
+    assert lodcheck.pick_from_ladder(shifts, [2.5, 6.0, 10.0, 0.5]) == [0, 3, 4, None]
+    assert lodcheck.allowed_shift(0.1, 1024, 1.0) == pytest.approx(1024 / 108)
+
+
 def test_views_point_from_the_model_to_the_camera() -> None:
     assert lodcheck.view_direction("front", z_up=False) == (0.0, 0.0, 1.0)
     assert lodcheck.view_direction("front", z_up=True) == (0.0, -1.0, 0.0)
