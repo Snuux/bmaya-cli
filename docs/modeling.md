@@ -61,7 +61,7 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 | `N n-gons`, `non-manifold edges`, `non-manifold verts`, `lamina faces`, `zero-area faces`, `zero-length edges` | Geometry an engine or a later tool chokes on. |
 | `N faces with flipped winding` | Faces wound against their neighbours: they light and cull the wrong way. |
 | `normals point inward` | A closed shell is inside out. With several shells it says how many. |
-| `no UVs`, `N faces without UVs`, `N overlapping UV faces`, `N UV sets` | UV problems. |
+| `no UVs`, `N faces without UVs`, `UVs overlap: N%`, `N UV sets` | UV problems. The overlap is the number `bmaya uv` gives (`overlap` in the mesh's entry); it is fine when intended: mirrored or stacked islands, atlas cards. |
 | `no material`, `default material only`, `N materials` | Material assignment. |
 | `construction history`, `unfrozen transform`, `negative scale`, `pivot not at origin` | Not ready for export. |
 | `namespace in name`, `default name`, `non-ASCII name` | Naming. |
@@ -71,6 +71,8 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 | `SHAPE is instanced under N transforms`, `N visible shapes on one transform` | One shape in several places, or several meshes under one node: engines may duplicate or merge them. |
 | `N unused intermediate shapes, left from earlier versions` | Hidden shapes no deformer reads, often carried along by `duplicate`. Delete them. |
 | `N verts without a mirror twin across x` | With `--symmetry x`: the mesh is not mirrored across the plane through its pivot. `symmetry.sample` gives a few of those vertices. |
+
+When a command handles an issue, the reply has `next`: one entry per kind of fix, separated by `;`, with the mesh named, or `NAME` and the meshes to run it on. `bmaya cleanup` for zero-length edges, lamina faces, flipped winding, inward normals and the opposite flag, with `--ngons` when there are n-gons; `bmaya skin` for influence and weight problems; `bmaya uv` for overlaps and several UV sets; `bmaya scene --materials` for several materials; `bmaya exec` lines for construction history, transforms, pivots and unused shapes. History and transforms get no advice on a skinned or otherwise deformed mesh, transforms also not when they are keyed, connected, locked or have child transforms. Issues without a safe command, such as non-manifold geometry and names, get none.
 
 `locked_normals`, `uvs_outside_01`, `flipped_uv_faces` and `color_sets` are reported but are not issues: tiling textures, custom normals and mirrored UV shells are normal on game assets.
 
@@ -85,7 +87,7 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 | `bmaya remesh NAME --to tris [--edge L]` | Even triangles with edges near `L` scene units (default: an edge that keeps about the triangle count). Maya's `polyRemesh`. An edge that would make more than 500000 triangles is refused, with the shortest edge that fits. |
 | `bmaya remesh NAME --to quads [--faces N] [--keep-hard-edges]` | A quad mesh of about `N` faces (default: half the triangle count). Maya's Retopologize, `polyRetopo`. Up to 200000 triangles in; reduce a denser mesh first. |
 | `bmaya reduce NAME --tris N` or `--percent P` | Fewer triangles, same shape. `--percent 50` keeps half. `--keep-borders`, `--keep-uvs`, `--keep-hard-edges`, `--keep-quads` pin what matters. Maya's `polyReduce`. |
-| `bmaya cleanup NAME [--merge DIST] [--ngons]` | Merges vertices on the same spot (UV seams stay), removes zero-area faces, zero-length edges and lamina faces, splits non-manifold geometry, makes the faces wind one way and turns the normals outward. It clears the opposite flag a mirrored freeze leaves (`opposite_cleared`). `--ngons` also triangulates faces with five or more sides. |
+| `bmaya cleanup NAME [--merge DIST] [--ngons]` | Merges vertices on the same spot (UV seams stay), removes zero-length edges, deletes one face of a lamina pair, makes the faces wind one way and turns the normals outward. It clears the opposite flag a mirrored freeze leaves (`opposite_cleared`). `--ngons` also triangulates faces with five or more sides. Two faces lying on each other with their own vertices, like the sides of a double-sided card, are not welded into a lamina pair (`double_sided` counts them). It does not split non-manifold geometry, and a zero-area face whose corners are apart stays: deleting it would leave a hole. |
 
 Each works on one mesh, is one undo step (`bmaya undo`), and answers with `before`, `after` and the audit `issues` that are left. Each marks the mesh before it runs, so `bmaya diff NAME` shows the change even when the reply was lost: exit code 3 means Maya is still working, and the command must not be sent again.
 

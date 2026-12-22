@@ -13,7 +13,7 @@
 | `size` | The texture size the texel numbers use: `--size`, else the largest texture of the mesh, else 1024. |
 | `shells` | Each shell (faces joined through shared UVs) with its `faces`, `uv_area` (share of the 0-1 square), `area` (on the surface, scene units squared), `density` (texels per scene unit at `size`) and `box`, largest first. |
 | `coverage` | Share of the 0-1 square the layout covers. |
-| `overlap` | Share of the square used more than once: shells on top of each other, or a shell folding over itself. A texel under ten stacked shells counts once. |
+| `overlap` | Share of the square used more than once: shells on top of each other, or a shell folding over itself. A texel under ten stacked shells counts once. Every UV tile is counted, so tiles side by side (UDIM) do not overlap and the share can pass 1. Always measured at 1024 texels, whatever `--size` says; `bmaya audit` reports the same number. The picture shows the 0-1 square only. |
 | `flipped` | Faces mirrored in UV (their UVs wind the other way). Mirrored halves of a symmetric model are often meant to be. |
 | `density` | The lowest and highest shell density, and the unit. |
 | `stretch` | How evenly faces get texture: each face's texel density against the mesh's average, as a length ratio. `low` and `high` are the 5th and 95th percentile; `off` lists faces over 2 or under 0.5, the worst first. |
@@ -21,7 +21,7 @@
 | `hash` | Eight hex digits of the UVs corner by corner, rounded to 4 digits: the same layout gives the same hash. |
 | `textures` | The file textures of the materials on this mesh (this instance of it): `node`, `path`, `slot` (`color`, `normal`, or the attribute they feed, also through a layered texture or a color correction), `size`, `color_space`, `found`, and `tiles` for a UDIM or other tiled path. |
 
-Issues: faces without UVs, overlapping shells, shells less than 2 texels apart (mipmaps bleed), a normal map not read as Raw, textures not found, and textures that do not fit.
+Issues: faces without UVs, overlapping shells (fine when intended: mirrored or stacked islands, atlas cards), shells less than 2 texels apart (mipmaps bleed), a normal map not read as Raw, textures not found, and textures that do not fit.
 
 ## Does a texture fit the layout?
 

@@ -323,7 +323,7 @@ def layout_tile(
 def overlap_faces(raster: uvcheck.Raster, layout: Layout, size: int) -> set[int]:
     """Faces with texels that another place also covers, found again at the picture's scale."""
     faces = set()
-    if not raster.overlap:
+    if not raster.pairs:
         return faces
     owner = array_owner(layout, size)
     for face, texels in owner.items():
@@ -405,7 +405,7 @@ def get_uv(params: dict[str, Any]) -> dict[str, Any]:
         "size": size,
         "shells": listing(shells_out, SHELLS_SHOWN),
         "coverage": rnd(covered / float(canvas * canvas), 4),
-        "overlap": rnd(raster.overlap / float(canvas * canvas), 4),
+        "overlap": uvcheck.overlap_share(layout.uvs, layout.face_uvs),
         "flipped": len(flipped),
         "density": {
             "low": rnd(min(densities), 2) if densities else 0,
@@ -425,11 +425,8 @@ def get_uv(params: dict[str, Any]) -> dict[str, Any]:
     if without:
         result["faces_without_uvs"] = without
         issues.append(f"{without} faces have no UVs in {uv_set}")
-    if raster.overlap:
-        issues.append(
-            f"UV shells overlap: {rnd(100.0 * result['overlap'], 2)}% of the texture is used "
-            f"twice ({len(raster.pairs)} pairs of shells)"
-        )
+    if result["overlap"]:
+        issues.append(uvcheck.overlap_issue(result["overlap"]))
     if between is not None and between < PADDING_WANTED:
         issues.append(
             f"shells are {rnd(between, 2)} texels apart at {size} px: mipmaps will bleed "
