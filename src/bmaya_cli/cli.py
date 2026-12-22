@@ -675,7 +675,8 @@ def build_parser() -> argparse.ArgumentParser:
         "With no names it audits the selection, or every mesh when nothing is selected.\n\n"
         "--symmetry checks that every vertex has a twin mirrored across the plane through\n"
         "the mesh's pivot, and lists a few vertices that have none.\n\n"
-        "`bmaya cleanup NAME` fixes most of the geometry issues listed here.",
+        "The reply's `next` names the command for each issue that has one, like\n"
+        "`bmaya cleanup NAME`.",
         examples("bmaya audit", "bmaya audit barrel_geo crate", "bmaya audit hero --symmetry x"),
     )
     audit.add_argument("names", nargs="*", help="mesh or group names")
@@ -1003,11 +1004,13 @@ def build_parser() -> argparse.ArgumentParser:
         "cleanup",
         "cmd_cleanup",
         "fix a mesh's geometry: merge vertices, drop bad faces, conform normals",
-        "Fixes what `bmaya audit` complains about in one mesh: merges vertices that sit on\n"
-        "the same spot, removes zero-area faces, zero-length edges and lamina faces, splits\n"
-        "non-manifold geometry, makes all faces wind the same way and turns the normals\n"
-        "outward. UV seams are kept. The result has `before`, `after` and the audit\n"
-        "`issues` that are left. It is one undo step.",
+        "Fixes geometry `bmaya audit` complains about in one mesh: merges vertices that sit\n"
+        "on the same spot, removes zero-length edges, deletes one face of a lamina pair,\n"
+        "makes faces wind the same way, turns the normals outward and clears the opposite\n"
+        "flag. Two faces lying on each other with their own vertices, like a double-sided\n"
+        "card, are left unwelded (`double_sided`). Non-manifold geometry and zero-area faces\n"
+        "with their corners apart are left as they are. UV seams are kept. The result has\n"
+        "`before`, `after` and the audit `issues` that are left. It is one undo step.",
         examples(
             "bmaya cleanup crate",
             "bmaya cleanup scan --merge 0.01 --ngons   # also triangulate n-gons",

@@ -33,7 +33,7 @@ def run_next(report: dict[str, Any], starts: str) -> None:
     if words[0] == "exec":
         call("execute_maya_code", code=words[1])
     elif words[0] == "cleanup":
-        call("cleanup_mesh", name=words[1])
+        call("cleanup_mesh", name=words[1], ngons="--ngons" in words)
     elif words[0] == "skin" and len(words) == 2:
         rows = call("get_skin_info", names=words[1])["meshes"][0]
         assert rows["sample"]["unweighted"], rows
@@ -73,6 +73,15 @@ def doubled_vertex(name: str) -> str:
     return box
 
 
+def pillow(name: str) -> str:
+    """Two triangles on the same three vertices."""
+    triangle = cmds.polyCreateFacet(
+        point=[(0, 0, 0), (1, 0, 0), (0, 0, 1)], name=name, constructionHistory=False
+    )[0]
+    cmds.polyAppendVertex(triangle, append=[1, 0, 2], constructionHistory=False)
+    return triangle
+
+
 def mirror_frozen(name: str) -> str:
     box = cube(name)
     cmds.setAttr(box + ".scaleX", -1)
@@ -87,6 +96,7 @@ def check_audit_next_cleanup() -> str:
         "normals point inward": inward,
         "zero-length edges": doubled_vertex,
         "opposite flag": mirror_frozen,
+        "lamina faces": pillow,
     }
     for issue, make in cases.items():
         box = make("m")
@@ -95,7 +105,15 @@ def check_audit_next_cleanup() -> str:
         run_next(report, "cleanup m")
         assert issue not in issues(box), (issue, issues(box))
         cmds.delete(box)
-    return f"cleanup takes {len(cases)} issue kinds out of the next audit"
+    both = cmds.polyCylinder(name="m", subdivisionsCaps=0, constructionHistory=False)[0]
+    cmds.polyNormal(both + ".f[0]", normalMode=0, userNormalMode=0, constructionHistory=False)
+    report = audit(both)
+    assert "flipped winding" in issues(both), report
+    assert report["next"].count("bmaya cleanup") == 1, report
+    run_next(report, "cleanup m --ngons")
+    left = issues(both)
+    assert "n-gons" not in left and "flipped" not in left, left
+    return f"cleanup takes {len(cases) + 1} issue kinds out of the next audit"
 
 
 def check_audit_next_transform_and_history() -> str:
@@ -160,13 +178,17 @@ def check_audit_next_not_offered() -> str:
     report = audit(parent)
     assert "next" not in report, report
 
-    ngon = cmds.polyCylinder(name="ngon", subdivisionsCaps=0, constructionHistory=False)[0]
+    fin = cube("fin")
+    cmds.polyExtrudeEdge(fin + ".e[0]", constructionHistory=False, localTranslateZ=0.3)
+    cmds.polyExtrudeEdge(fin + ".e[0]", constructionHistory=False, localTranslateY=0.3)
+    cmds.sets(fin, edit=True, forceElement=material("blue"))
     clean = cube("clean")
     cmds.sets(clean, edit=True, forceElement=material("red"))
-    for name in (ngon, clean):
+    assert "non-manifold" in issues(fin), issues(fin)
+    for name in (fin, clean):
         report = audit(name)
-        assert "next" not in report, report
-    return "skinned history, keyed and parented transforms, n-gons and clean meshes left alone"
+        assert "cleanup" not in report.get("next", ""), report
+    return "skinned history, keyed and parented transforms, non-manifold and clean meshes left"
 
 
 def material(name: str) -> str:

@@ -390,11 +390,14 @@ def fixes_of(shape: str, issues: list[str]) -> list[tuple[str, str]]:
     if alone:
         cleanable = (
             "zero-length edges",
+            "lamina faces",
             "flipped winding",
             "normals point inward",
             "opposite flag",
         )
-        if any(text in found for text in cleanable):
+        if "n-gons" in found:
+            kinds.append("ngons")
+        elif any(text in found for text in cleanable):
             kinds.append("cleanup")
         clusters = len(clusters_of(shape))
         if clusters == 1:
@@ -443,9 +446,11 @@ def next_step(found: list[tuple[str, str]]) -> str:
         if name not in listed:
             listed.append(name)
     commands = {
+        "ngons": ("cleanup {} --ngons", "triangulates n-gons and does the rest of cleanup"),
         "cleanup": (
             "cleanup {}",
-            "merges doubled vertices, turns faces outward and clears the opposite flag",
+            "merges doubled vertices, deletes one face of a lamina pair, turns faces outward and "
+            "clears the opposite flag",
         ),
         "max": ("skin {} --max " + str(BUDGET), "cuts the influences"),
         "normalize": ("skin {} --normalize", "makes the weights add up to 1"),
@@ -468,6 +473,7 @@ def next_step(found: list[tuple[str, str]]) -> str:
     }
     out = []
     for kind in (
+        "ngons",
         "cleanup",
         "max",
         "normalize",

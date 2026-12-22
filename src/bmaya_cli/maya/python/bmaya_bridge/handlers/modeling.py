@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import math
 import time
 from collections.abc import Callable
@@ -203,6 +204,62 @@ def is_inside_out(shape: str) -> bool:
     return wound.inward * 2 > wound.shells
 
 
+def merge_points(shape: str, distance: float) -> int:
+    """Merges the vertices on the same spot, except those of two faces that lie on each other,
+    like the two sides of a double-sided card: welded, they become lamina faces. Returns how
+    many faces that left unwelded."""
+    mesh = om.MFnMesh(dag_path(shape))
+    points = read_points(mesh, om.MSpace.kWorld)
+    spots = same_spots(points, distance)
+    faces = read_faces(mesh)
+    twins: dict[frozenset[int], list[int]] = {}
+    for index, face in enumerate(faces):
+        key = frozenset(spots[vertex] for vertex in face)
+        if len(key) > 2:
+            twins.setdefault(key, []).append(index)
+    apart: set[int] = set()
+    kept = 0
+    for found in twins.values():
+        # Faces that already share their vertices are lamina as they are.
+        if len({frozenset(faces[index]) for index in found}) > 1:
+            kept += len(found)
+            for index in found:
+                apart.update(faces[index])
+    merged = [shape]
+    if apart:
+        merged = [f"{shape}.vtx[{index}]" for index in range(len(points)) if index not in apart]
+    if merged:
+        cmds.polyMergeVertex(merged, distance=distance, texture=False, constructionHistory=False)
+    return kept
+
+
+def same_spots(points: list[meshcheck.Vec], distance: float) -> list[int]:
+    """For each point the first point within `distance` of it."""
+    size = 4 * distance
+    cells: dict[tuple[int, ...], list[int]] = {}
+    found = []
+    for index, point in enumerate(points):
+        reach = [
+            {math.floor((value - distance) / size), math.floor((value + distance) / size)}
+            for value in point
+        ]
+        near = next(
+            (
+                other
+                for cell in itertools.product(*reach)
+                for other in cells.get(cell, ())
+                if math.dist(point, points[other]) <= distance
+            ),
+            None,
+        )
+        if near is None:
+            home = tuple(math.floor(value / size) for value in point)
+            cells.setdefault(home, []).append(index)
+            near = index
+        found.append(near)
+    return found
+
+
 def cleanup_mesh(params: dict[str, Any]) -> dict[str, Any]:
     name = text_param(params, "name")
     merge = float_param(params, "merge")
@@ -220,20 +277,43 @@ def cleanup_mesh(params: dict[str, Any]) -> dict[str, Any]:
         mesh = om.MFnMesh(dag_path(shape))
         size = max(size_of(read_points(mesh, om.MSpace.kWorld)))
         distance = merge if merge is not None else max(1e-9, size * MERGE_SHARE)
-        cmds.polyMergeVertex(shape, distance=distance, texture=False, constructionHistory=False)
+        double_sided = merge_points(shape, distance)
         transform = transform_of(shape)
         # Maya's Cleanup works on the selection; `edited` puts the caller's selection back.
+        # It also leaves a Maya with a window in component mode with the mesh hilited.
+        component_mode = cmds.selectMode(query=True, component=True)
+        hilited = cmds.ls(hilite=True, long=True) or []
         cmds.select(transform, replace=True)
-        # all meshes, select only, history, quads, n-gons, concave, holed, non-planar,
-        # zero faces + tolerance, zero edges + tolerance, zero UV faces + tolerance,
-        # shared UVs, non-manifold (1 = also conform normals), lamina, invalid components
         arguments = [
-            "0", "0", "0", "0", ngons, "0", "0", "0",
-            "1", CLEANUP_TOLERANCE, "1", CLEANUP_TOLERANCE, "0", CLEANUP_TOLERANCE,
-            "0", "1", "1", "1",
-        ]  # fmt: skip
+            "0",  # all meshes
+            "1",  # 1 cleans the selection, 2 only selects, 0 does neither
+            "0",  # history
+            "0",  # four-sided faces
+            ngons,
+            "0",  # concave
+            "0",  # holed
+            "0",  # non-planar
+            # Off: deletes faces under 1e-5 square cm, real ones too, and leaves holes.
+            "0",  # zero-area faces
+            CLEANUP_TOLERANCE,
+            "1",  # zero-length edges
+            CLEANUP_TOLERANCE,
+            "0",  # zero-area UV faces
+            CLEANUP_TOLERANCE,
+            "0",  # shared UVs
+            # Off: pulls faces apart far from the bad edge (cards, cubes sharing an edge).
+            "0",  # non-manifold
+            "1",  # lamina
+            "1",  # invalid components
+        ]
         quoted = ",".join(f'"{value}"' for value in arguments)
         mel.eval(f"polyCleanupArgList 4 {{{quoted}}}")
+        now_hilited = cmds.ls(hilite=True, long=True) or []
+        added = [node for node in now_hilited if node not in hilited]
+        if added:
+            cmds.hilite(added, unHilite=True)
+        if not component_mode and cmds.selectMode(query=True, component=True):
+            cmds.selectMode(object=True)
         shape = single_mesh(transform)
         cmds.polyNormal(shape, normalMode=CONFORM, userNormalMode=0, constructionHistory=False)
         reversed_normals = is_inside_out(shape)
@@ -242,6 +322,8 @@ def cleanup_mesh(params: dict[str, Any]) -> dict[str, Any]:
         result = {"merge": rnd(distance, 6), "normals_reversed": reversed_normals}
         if opposite:
             result["opposite_cleared"] = True
+        if double_sided:
+            result["double_sided"] = double_sided
         return result
 
     return edited(name, "cleanup", cleanup)
