@@ -28,6 +28,7 @@ from bmaya_bridge.handlers._common import (
     rnd,
     scene_kept,
     text_param,
+    undo_off,
     unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
@@ -318,26 +319,25 @@ def draw(summary: dict[str, Any], result: Any, base: str, params: dict[str, Any]
     kept = summary.get("shape")
     weight = f"{kept['node']}.weight[{kept['index']}]" if kept else ""
     # the new target sits at weight 0; the sheet must show it at 1, without an undo step
-    cmds.undoInfo(stateWithoutFlush=False)
-    try:
-        if weight:
-            cmds.setAttr(weight, 1.0)
-        sheet = get_model_views(
-            {
-                "names": shape,
-                "views": text_param(params, "views") or "front,right,back",
-                "style": "parts",
-                "max_size": int_param(params, "max_size", 0, 0, 4000),
-            },
-            marks=marks,
-            labels=labels,
-            paint={shape: paint},
-            paint_legend=legend,
-        )
-    finally:
-        if weight:
-            cmds.setAttr(weight, 0.0)
-        cmds.undoInfo(stateWithoutFlush=True)
+    with undo_off():
+        try:
+            if weight:
+                cmds.setAttr(weight, 1.0)
+            sheet = get_model_views(
+                {
+                    "names": shape,
+                    "views": text_param(params, "views") or "front,right,back",
+                    "style": "parts",
+                    "max_size": int_param(params, "max_size", 0, 0, 4000),
+                },
+                marks=marks,
+                labels=labels,
+                paint={shape: paint},
+                paint_legend=legend,
+            )
+        finally:
+            if weight:
+                cmds.setAttr(weight, 0.0)
     for key in ("path", "width", "height", "views"):
         summary[key] = sheet[key]
 
