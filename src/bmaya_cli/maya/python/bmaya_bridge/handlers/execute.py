@@ -10,7 +10,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds, mel
 
-from bmaya_bridge.errors import BridgeError, attach_stdout
+from bmaya_bridge.errors import AGENT_FILE, BridgeError, attach_stdout
 from bmaya_bridge.guards import headless_crash_reason
 
 MAX_CHARS = 8000
@@ -68,7 +68,7 @@ def execute_maya_code(params: dict[str, Any]) -> dict[str, Any]:
             hint="Use cmds.ogs(reloadTextures=True) to reload textures instead.",
         )
 
-    compiled = compile(code, "<agent>", "exec")
+    compiled = compile(code, AGENT_FILE, "exec")
     # `np` lets numbers pasted back from numpy output, like np.float64(1.5), run as written.
     namespace: dict[str, Any] = {
         "__name__": "__agent__",

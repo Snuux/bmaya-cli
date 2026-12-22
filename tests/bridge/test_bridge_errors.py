@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from bmaya_bridge.errors import (
+    AGENT_FILE,
     FALLBACK_HINT,
     MAX_ERROR_STDOUT,
     BridgeError,
@@ -15,7 +16,7 @@ from bmaya_bridge.errors import (
 
 def raise_from_agent_code(code: str) -> BaseException:
     try:
-        exec(compile(code, "<agent>", "exec"), {})
+        exec(compile(code, AGENT_FILE, "exec"), {})
     except BaseException as exc:
         return exc
     raise AssertionError("code did not raise")
@@ -53,6 +54,30 @@ def test_error_in_an_imported_module_names_its_file(
     broken = error_payload(raise_from_agent_code("import broken_roots\n"))
     assert broken["type"] == "SyntaxError"
     assert broken["hint"].endswith("broken_roots.py line 1."), broken
+
+
+def test_syntax_error_in_the_submitted_code_names_only_its_line() -> None:
+    payload = error_payload(raise_from_agent_code("x = 1\ndef f(:\n"))
+    assert payload["type"] == "SyntaxError"
+    assert payload["hint"] == "The error is on line 2 of the submitted code."
+
+
+@pytest.mark.parametrize(
+    ("code", "inner", "outer"),
+    [
+        ("a = 1\nexec('b = 2\\n\\n1 / 0')\n", 3, 2),
+        ("exec('def f(:')\n", 1, 1),
+        ("a = 1\neval('1 +')\n", 1, 2),
+        ("ns = {}\nexec('def f():\\n    1 / 0', ns)\nns['f']()\n", 2, 3),
+    ],
+)
+def test_error_in_text_run_by_exec_is_not_a_line_of_the_submitted_code(
+    code: str, inner: int, outer: int
+) -> None:
+    assert error_payload(raise_from_agent_code(code))["hint"] == (
+        f"The error is on line {inner} of text run by exec() or eval(), reached from line "
+        f"{outer} of the submitted code. `bmaya exec -f FILE` runs a file and names its own lines."
+    )
 
 
 def test_exception_outside_agent_code_gets_fallback_hint() -> None:

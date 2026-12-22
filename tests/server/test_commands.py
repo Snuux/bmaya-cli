@@ -248,6 +248,19 @@ def test_exec_takes_code_from_argument_file_or_stdin(
     assert run(capsys, "exec", "-")[1]["got"]["code"] == piped
 
 
+def test_exec_takes_code_after_dash_c_like_python(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("execute_maya_code"))
+    assert run(capsys, "exec", "-c", "result = 1")[1] == {"got": {"code": "result = 1"}}
+    assert run(capsys, "exec", "-c", "x = 1", "-f", "a.py")[0] == commands.EXIT_USAGE
+    steps = tmp_path / "steps.txt"
+    steps.write_text('exec -c "result = 2"\n', encoding="utf-8")
+    assert run(capsys, "batch", "-f", str(steps))[1] == {"got": {"code": "result = 2"}}
+    sent = [r for r in bridge.requests if r["command"] == "execute_maya_code"]
+    assert len(sent) == 2
+
+
 def test_exec_without_code_does_not_wait_for_a_keyboard(
     home: Path, make_bridge: BridgeFactory, capsys: Output, monkeypatch: pytest.MonkeyPatch
 ) -> None:

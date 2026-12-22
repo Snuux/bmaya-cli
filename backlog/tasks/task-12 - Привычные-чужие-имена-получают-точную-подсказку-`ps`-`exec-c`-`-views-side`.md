@@ -3,9 +3,15 @@ id: TASK-12
 title: >-
   Привычные чужие имена получают точную подсказку: `ps`, `exec -c`, `--views
   side`
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T00:11:59Z'
+updated_date: '2026-12-22T01:33:35Z'
+field_updated_at:
+  status: '2026-12-22T01:23:04.517Z'
+  assignee: '2026-12-22T01:23:04.517Z'
+  content: '2026-12-22T01:33:35.039Z'
 labels:
   - cli
 dependencies: []
@@ -18,6 +24,11 @@ ordinal: 12000
 workflow_history:
   - at: '2026-12-22T00:11:59Z'
     status: To Do
+  - at: '2026-12-22T01:23:04Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-22T01:33:35Z'
+    checked: {ac: [1, 2]}
 ---
 
 ## Description
@@ -28,8 +39,14 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Ошибка `bmaya ps` называет `bmaya status` и `bmaya sessions`
-- [ ] #2 `bmaya exec -c КОД` выполняет код либо показывает верную форму вызова
+- [x] #1 Ошибка `bmaya ps` называет `bmaya status` и `bmaya sessions`
+- [x] #2 `bmaya exec -c КОД` выполняет код либо показывает верную форму вызова
 - [ ] #3 Ошибка на вид `side` предлагает `left` и `right`
 - [ ] #4 Случаи покрыты pytest
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Исправить подсказки, покрыть pytest без Maya, проверить вживую.
+<!-- SECTION:PLAN:END -->

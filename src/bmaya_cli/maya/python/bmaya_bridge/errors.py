@@ -23,6 +23,8 @@ WAIT_HINT = (
     "ends; it waits up to --wait seconds (default 100), so repeat it while it exits with code 3."
 )
 
+# The file name `exec` compiles the submitted code under.
+AGENT_FILE = "<agent>"
 MAX_ERROR_STDOUT = 2000
 _STDOUT_ATTR = "bmaya_stdout"
 
@@ -40,25 +42,40 @@ def attach_stdout(exc: BaseException, stdout: str) -> None:
 
 
 def user_code_line(exc: BaseException) -> int | None:
-    if isinstance(exc, SyntaxError) and _is_pseudo_file(exc.filename):
+    """Line of the submitted code the error came from or passed through."""
+    if isinstance(exc, SyntaxError) and exc.filename == AGENT_FILE:
         return exc.lineno
     line = None
     for frame in traceback.extract_tb(exc.__traceback__):
-        if _is_pseudo_file(frame.filename):
+        if frame.filename == AGENT_FILE:
             line = frame.lineno
     return line
 
 
+def exec_text_line(exc: BaseException) -> int | None:
+    """Line of the error when it is in other text that exec() or eval() ran."""
+    filename, line = _origin(exc)
+    if filename == AGENT_FILE or not _is_pseudo_file(filename):
+        return None
+    return line
+
+
 def raised_in(exc: BaseException) -> str:
-    """File and line outside the submitted code where the error came from, such as a module
-    the code imported; empty when it came from the submitted code itself."""
-    if isinstance(exc, SyntaxError) and exc.filename and not _is_pseudo_file(exc.filename):
-        return f"{exc.filename} line {exc.lineno}"
+    """File and line of an error that came from a real file, such as an imported module."""
+    filename, line = _origin(exc)
+    if not filename or _is_pseudo_file(filename):
+        return ""
+    return f"{filename} line {line}"
+
+
+def _origin(exc: BaseException) -> tuple[str, int | None]:
+    if isinstance(exc, SyntaxError) and exc.filename:
+        return exc.filename, exc.lineno
     frames = traceback.extract_tb(exc.__traceback__)
     frames = [frame for frame in frames if not frame.filename.startswith("<frozen")]
-    if not frames or _is_pseudo_file(frames[-1].filename):
-        return ""
-    return f"{frames[-1].filename} line {frames[-1].lineno}"
+    if not frames:
+        return "", None
+    return frames[-1].filename, frames[-1].lineno
 
 
 def error_payload(exc: BaseException) -> dict[str, Any]:
@@ -69,14 +86,25 @@ def error_payload(exc: BaseException) -> dict[str, Any]:
         if line is None:
             hint = FALLBACK_HINT
         else:
-            where = f"The error is on line {line} of the submitted code"
-            outside = raised_in(exc)
-            hint = f"{where}; it was raised in {outside}." if outside else f"{where}."
+            hint = _line_hint(exc, line)
         payload = {"type": type(exc).__name__, "message": str(exc), "hint": hint}
     stdout = getattr(exc, _STDOUT_ATTR, "")
     if stdout:
         payload["stdout"] = clip_tail(stdout, MAX_ERROR_STDOUT)
     return payload
+
+
+def _line_hint(exc: BaseException, line: int) -> str:
+    inner = exec_text_line(exc)
+    if inner is not None:
+        return (
+            f"The error is on line {inner} of text run by exec() or eval(), reached from line "
+            f"{line} of the submitted code. `bmaya exec -f FILE` runs a file and names its own "
+            "lines."
+        )
+    where = f"The error is on line {line} of the submitted code"
+    outside = raised_in(exc)
+    return f"{where}; it was raised in {outside}." if outside else f"{where}."
 
 
 def clip_tail(text: str, limit: int) -> str:
