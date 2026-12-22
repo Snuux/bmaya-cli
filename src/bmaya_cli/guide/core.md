@@ -54,7 +54,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 | find edge loops, tubes, joint places | `topo NAME` | model |
 | make or check LODs | `lod NAME [--make]` | model |
 | check UVs and texture fit, bake maps | `uv NAME` | uv |
-| make a material from a screen colour, list materials | `bm.material`, `scene --materials` | code |
+| make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `textures` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
 | put good topology on a scan or another body | `wrap BASE TARGET` | wrap |

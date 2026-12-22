@@ -279,7 +279,12 @@ def texture_limit() -> int:
 def texture_files(node: str) -> list[str]:
     """The image files a file node reads: every tile of a UDIM texture, [] when none is on disk."""
     path = cmds.getAttr(node + ".fileTextureName") or ""
-    if path and (cmds.getAttr(node + ".uvTilingMode") or TILE_TOKENS.search(path)):
+    return image_files(path, bool(cmds.getAttr(node + ".uvTilingMode")))
+
+
+def image_files(path: str, tiled: bool) -> list[str]:
+    path = os.path.expandvars(path)
+    if path and (tiled or TILE_TOKENS.search(path)):
         return sorted(glob.glob(TILE_TOKENS.sub("*", path)))
     return [path] if path and os.path.isfile(path) else []
 

@@ -23,6 +23,7 @@ from bmaya_bridge.handlers import (
     scene,
     skin,
     status,
+    textures,
     topology,
     transfer,
     uv,
@@ -64,6 +65,7 @@ def stateful(handler: Handler) -> Handler:
 # agent's last edit.
 UNRECORDED: dict[str, Handler] = {
     "get_scene_info": without_undo(scene.get_scene_info),
+    "get_textures": without_undo(textures.get_textures),
     "get_object_info": without_undo(stateful(scene.get_object_info)),
     "get_viewport_screenshot": without_undo(stateful(viewport.get_viewport_screenshot)),
     "render_frames": without_undo(stateful(viewport.render_frames)),
@@ -92,6 +94,7 @@ UNRECORDED: dict[str, Handler] = {
 COMMANDS: dict[str, Handler] = {
     **UNRECORDED,
     "execute_maya_code": execute.execute_maya_code,
+    "edit_textures": textures.edit_textures,
     "remesh_mesh": modeling.remesh_mesh,
     "reduce_mesh": modeling.reduce_mesh,
     "make_lods": lod.make_lods,
