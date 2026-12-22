@@ -1,16 +1,17 @@
 from __future__ import annotations
 
+import importlib
 import json
 import shutil
 import sys
-import tempfile
 import traceback
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-REPO = Path(__file__).resolve().parents[2]
-BRIDGE_PATH = REPO / "src" / "bmaya_cli" / "maya" / "python"
+from harness import WORK_DIR, assert_read_only, call, expect_error
+
+FOLDER = Path(__file__).parent
 
 cmds: Any = None
 om: Any = None
@@ -18,41 +19,7 @@ mel: Any = None
 COMMANDS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {}
 NO_UNDO_CHUNK: frozenset[str] = frozenset()
 BridgeError: type[Exception] = Exception
-WORK_DIR = Path(tempfile.mkdtemp(prefix="bmaya-check-"))
 TEXTURE_RED = (200, 60, 40)
-
-
-def call(command: str, **params: object) -> dict[str, Any]:
-    if command in NO_UNDO_CHUNK:
-        result = COMMANDS[command](params)
-    else:
-        cmds.undoInfo(openChunk=True)
-        try:
-            result = COMMANDS[command](params)
-        finally:
-            cmds.undoInfo(closeChunk=True)
-    json.dumps(result, allow_nan=False)
-    return result
-
-
-def expect_error(command: str, contains: str = "", **params: object) -> Exception:
-    try:
-        call(command, **params)
-    except BridgeError as exc:
-        text = f"{exc.message} {exc.hint}"
-        assert exc.hint, f"{command} raised BridgeError without a hint: {exc.message}"
-        assert contains in text, f"expected {contains!r} in {text!r}"
-        return exc
-    raise AssertionError(f"{command}({params}) did not raise BridgeError")
-
-
-def assert_read_only(command: str, **params: object) -> dict[str, Any]:
-    selection = cmds.ls(selection=True, long=True)
-    cmds.flushUndo()
-    result = call(command, **params)
-    assert cmds.undoInfo(query=True, undoQueueEmpty=True), f"{command} left an undo entry"
-    assert cmds.ls(selection=True, long=True) == selection, f"{command} changed the selection"
-    return result
 
 
 def build_scene() -> None:
@@ -4458,9 +4425,6 @@ def main() -> int:
 def run_checks() -> int:
     global cmds, om, mel, COMMANDS, NO_UNDO_CHUNK, BridgeError
 
-    sys.path.insert(0, str(BRIDGE_PATH))
-    sys.path.insert(0, str(REPO / "src"))
-
     import maya.api.OpenMaya as openmaya
     from bmaya_bridge.errors import BridgeError as bridge_error
     from bmaya_bridge.handlers import COMMANDS as commands
@@ -4475,9 +4439,12 @@ def run_checks() -> int:
     NO_UNDO_CHUNK = no_undo_chunk
     BridgeError = bridge_error
 
-    assert set(COMMANDS) == {name for name, _ in CHECKS}, sorted(COMMANDS)
+    # The files beside this one take `cmds` at import, so they load once Maya is up.
+    areas = [importlib.import_module(path.stem) for path in sorted(FOLDER.glob("checks_*.py"))]
+    checks = [*CHECKS, *EXTRA_CHECKS, *(check for area in areas for check in area.CHECKS)]
+    unchecked = set(COMMANDS) - {name for name, _ in checks}
+    assert not unchecked, f"commands without a check: {sorted(unchecked)}"
 
-    checks = CHECKS + EXTRA_CHECKS
     wanted = sys.argv[1:]
     if wanted:
         checks = [(name, check) for name, check in checks if any(w in name for w in wanted)]
