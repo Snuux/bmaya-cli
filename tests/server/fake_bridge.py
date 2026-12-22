@@ -65,6 +65,7 @@ class FakeBridge:
         self.clients = 0
         self.busy = False
         self.headless = False
+        self.dialog = ""
         self._port = port
         self._listener: socket.socket | None = None
         self._connections: list[socket.socket] = []
@@ -157,6 +158,8 @@ class FakeBridge:
                 "clients": self.clients,
                 "headless": self.headless,
             }
+            if self.dialog:
+                result["dialog"] = self.dialog
             return {"id": request["id"], "ok": True, "result": result}
         handler = self.handlers.get(command)
         if handler is None:

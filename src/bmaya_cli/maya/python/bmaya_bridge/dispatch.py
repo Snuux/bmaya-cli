@@ -13,7 +13,13 @@ from typing import Any
 
 from bmaya_bridge import clients
 from bmaya_bridge.clients import ClientTable
-from bmaya_bridge.errors import TIMEOUT, WAIT_HINT, BridgeError, error_payload
+from bmaya_bridge.errors import (
+    DIALOG_HINT,
+    TIMEOUT,
+    WAIT_HINT,
+    BridgeError,
+    error_payload,
+)
 from bmaya_bridge.journal import Journal
 
 DEFAULT_TIMEOUT = 50.0
@@ -22,6 +28,11 @@ START_GRACE_SECONDS = 0.3
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 Scheduler = Callable[[Callable[[], None]], None]
 UndoChunk = Callable[[str], AbstractContextManager[Any]]
+DialogFinder = Callable[[], str]
+
+
+def no_dialog() -> str:
+    return ""
 
 
 def maya_schedule(callback: Callable[[], None]) -> None:
@@ -73,12 +84,14 @@ class Dispatcher:
         undo_chunk: UndoChunk = maya_undo_chunk,
         timeout: float = DEFAULT_TIMEOUT,
         client_table: ClientTable | None = None,
+        dialog: DialogFinder = no_dialog,
     ) -> None:
         self.journal = journal
         self.timeout = timeout
         self.clients = client_table or ClientTable()
         self._schedule = schedule
         self._undo_chunk = undo_chunk
+        self._dialog = dialog
         self._queue: collections.deque[Job] = collections.deque()
         self._queue_lock = threading.Lock()
         self._run_lock = threading.RLock()
@@ -120,12 +133,18 @@ class Dispatcher:
         self.journal.event("timeout", id=request_id, command=command, seconds=seconds)
         self.late[client] = job
         late = Job(request_id, client, command, handler, params)
-        late.error = {
-            "type": TIMEOUT,
-            "message": self.unfinished(job, f" after {seconds:g} seconds"),
-            "hint": late_hint,
-        }
+        late.error = self.timeout_error(job, late_hint, f" after {seconds:g} seconds")
         return late
+
+    def timeout_error(self, job: Job, hint: str, after: str = "") -> dict[str, str]:
+        """The error for a job that has not ended. A dialog that holds Maya is named, and only
+        the user can get past it, so it replaces the hint."""
+        message = self.unfinished(job, after)
+        dialog = self._dialog()
+        if dialog:
+            message = f"{message} Maya waits for an answer to the dialog '{dialog}'."
+            hint = DIALOG_HINT
+        return {"type": TIMEOUT, "message": message, "hint": hint}
 
     def unfinished(self, job: Job, after: str = "") -> str:
         """Says that a job has not ended, and whose command holds the main thread when that is

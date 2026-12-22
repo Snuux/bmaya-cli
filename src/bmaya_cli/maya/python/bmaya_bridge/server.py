@@ -16,8 +16,10 @@ from typing import Any
 
 from bmaya_bridge import registry
 from bmaya_bridge.clients import ClientTable
+from bmaya_bridge.dialogs import blocking_dialog
 from bmaya_bridge.dispatch import (
     DEFAULT_TIMEOUT,
+    DialogFinder,
     Dispatcher,
     Handler,
     Scheduler,
@@ -28,7 +30,6 @@ from bmaya_bridge.dispatch import (
 from bmaya_bridge.errors import (
     BAD_REQUEST,
     BRIDGE_ERROR,
-    TIMEOUT,
     UNAUTHORIZED,
     UNKNOWN_COMMAND,
     WAIT_HINT,
@@ -122,13 +123,17 @@ class BridgeServer:
         scene: str = "",
         no_undo_chunk: NameSource | None = None,
         headless: bool = False,
+        find_dialog: DialogFinder = blocking_dialog,
     ) -> None:
         if no_undo_chunk is None:
             # Commands injected without their own list all run inside an undo chunk.
             no_undo_chunk = load_no_undo_chunk if commands is load_commands else frozenset
         self.journal = journal
         self.clients = ClientTable()
-        self.dispatcher = Dispatcher(journal, schedule, undo_chunk, timeout, self.clients)
+        self.dispatcher = Dispatcher(
+            journal, schedule, undo_chunk, timeout, self.clients, self.dialog
+        )
+        self._find_dialog = find_dialog
         self.maya_version = maya_version
         self.scene = scene
         self.headless = headless
@@ -199,8 +204,14 @@ class BridgeServer:
             if self._listener is not None:
                 self._write_registry()
 
+    def dialog(self) -> str:
+        """Title of the dialog that holds a busy Maya; one without a window has none."""
+        if self.headless or not self.dispatcher.busy:
+            return ""
+        return self._find_dialog()
+
     def ping(self) -> dict[str, Any]:
-        return {
+        reply = {
             "pid": self.pid,
             "maya_version": self.maya_version,
             "scene": self.scene,
@@ -208,6 +219,10 @@ class BridgeServer:
             "clients": self.clients.count(),
             "headless": self.headless,
         }
+        dialog = self.dialog()
+        if dialog:
+            reply["dialog"] = dialog
+        return reply
 
     def late_result(
         self, request_id: object, client: str, params: dict[str, Any]
@@ -231,12 +246,8 @@ class BridgeServer:
                 "ran in is the one to ask (--session ID).",
             )
         if not job.done.is_set():
-            return error_response(
-                request_id,
-                TIMEOUT,
-                self.dispatcher.unfinished(job),
-                self._late_hint(job.command),
-            )
+            error = self.dispatcher.timeout_error(job, self._late_hint(job.command))
+            return {"id": request_id, "ok": False, "error": error}
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}
         return {"id": request_id, "ok": True, "result": job.result}

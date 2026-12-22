@@ -69,6 +69,7 @@ class Session:
     clients: int = 0
     headless: bool = False
     started: str = ""
+    dialog: str = ""
 
     @property
     def scene_name(self) -> str:
@@ -90,6 +91,8 @@ class Session:
         }
         if self.headless:
             info["headless"] = True
+        if self.dialog:
+            info["dialog"] = self.dialog
         return info
 
 
@@ -429,6 +432,7 @@ class SessionManager:
             busy=bool(info.get("busy", False)),
             clients=int(info.get("clients", 0)),
             headless=bool(info.get("headless", False)),
+            dialog=str(info.get("dialog", "")),
         )
 
     def _prune(self, path: Path, session_id: str) -> None:
