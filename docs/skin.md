@@ -82,7 +82,7 @@ A joint without a pair (`spine`) stays itself. The reply counts `paired` names a
 
 Within one mesh the sign names the source half: `--mirror +x` copies +x onto -x. Vertices on the plane are left alone.
 
-Weights are written through `MFnSkinCluster.setWeights` inside a small command from `plug-ins/bmaya_undo.py`, which the bridge loads on first use. That command is what puts the write in Maya's undo queue. Writing 50,000 vertices takes about 0.3 s, against about 10 ms per vertex with `skinPercent`.
+Weights are written through `MFnSkinCluster.setWeights` inside a small command from `plug-ins/bmaya_undo.py`, which the bridge loads on first use. In a Maya with a window Maya may ask then whether to trust that plug-in ("Untrusted Plugin Loading"); the command waits until someone answers. That command is what puts the write in Maya's undo queue. Writing 50,000 vertices takes about 0.3 s, against about 10 ms per vertex with `skinPercent`.
 
 ## Pictures
 

@@ -47,6 +47,8 @@ NEUTRAL_HINT = "`bmaya guide wrap` explains the options and the limits."
 KEEPS = ("mesh", "shape", "none")
 HEAT_FULL = 1.0
 """Distance, in percent of the base diagonal, drawn fully red on the sheet."""
+SAME_SPOT = 0.02
+"""Problems closer than this share of the diagonal get one label on the sheet."""
 HELD_COLOR = (150, 150, 150)
 PROBLEM_COLOR = (200, 30, 30)
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -279,6 +281,15 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
     )
 
 
+def add_spot(spots: list[tuple[Any, str]], where: Any, text: str, near: float) -> None:  # noqa: ANN401
+    """One place often has several kinds of problem: they share a label, not cover each other."""
+    for index, (other, label) in enumerate(spots):
+        if np.linalg.norm(np.asarray(other) - where) <= near:
+            spots[index] = (other, f"{label} {text}")
+            return
+    spots.append((where, text))
+
+
 def draw(summary: dict[str, Any], result: Any, base: str, params: dict[str, Any]) -> None:  # noqa: ANN401
     """Views of the wrapped mesh, each vertex colored by its distance to the target."""
     from mwrap.maya.scene import mesh_shape, to_world
@@ -306,13 +317,15 @@ def draw(summary: dict[str, Any], result: Any, base: str, params: dict[str, Any]
     ]
     if held.any():
         legend.append({"name": "held", "color": hex_color(HELD_COLOR)})
-    labels = []
+    spots: list[tuple[Any, str]] = []
     numbers: dict[str, list[str]] = {}
+    near = float(np.linalg.norm(np.ptp(result.points, axis=0))) * SAME_SPOT
     for number, problem in enumerate(summary["problems"][:12], start=1):
         if "centre" in problem:
             where = to_world(np.asarray([problem["centre"]]), mesh_shape(base))[0]
-            labels.append((tuple(where), f"#{number}", PROBLEM_COLOR))
+            add_spot(spots, where, f"#{number}", near)
             numbers.setdefault(problem["kind"], []).append(f"#{number}")
+    labels = [(tuple(where), text, PROBLEM_COLOR) for where, text in spots]
     marks = [softrender.Mark([where], color, dots=True) for where, _, color in labels]
     for kind, spots in numbers.items():
         legend.append({"name": f"{kind}: {' '.join(spots)}", "color": hex_color(PROBLEM_COLOR)})
