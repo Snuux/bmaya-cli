@@ -4,7 +4,7 @@
 
 ## Install
 
-mwrap is in alpha, for Maya 2027, and not published yet, so there is nothing to download. If you have its folder, its README describes the install (it needs scipy in Maya's Python); then restart Maya (`bmaya stop` ends one without a window). Without mwrap the command fails with a hint and changes nothing.
+mwrap is an early version for Maya 2027. The README at https://github.com/Snuux/mwrap describes the install: the folder, `mwrap.mod` and scipy in Maya's Python. Then restart Maya (`bmaya stop` ends one without a window). Without mwrap the command fails with a hint and changes nothing.
 
 ## The loop
 

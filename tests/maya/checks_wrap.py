@@ -283,7 +283,7 @@ def check_wrap_without_mwrap() -> str:
     with meshes():
         nodes, rest = cmds.ls(), points(BASE)
         installed = not mwrap_missing()
-        without("mwrap", "install it as its README says")
+        without("mwrap", "https://github.com/Snuux/mwrap")
         if installed:
             without("scipy", "pip install --no-deps")
         assert cmds.ls() == nodes and np.array_equal(points(BASE), rest)
