@@ -31,7 +31,9 @@ VERSION = re.compile(r"maya(\d{4}(?:\.\d+)?)$", re.IGNORECASE)
 
 
 class LaunchError(Exception):
-    pass
+    def __init__(self, message: str, logged: str = "Maya could not be started") -> None:
+        super().__init__(message)
+        self.logged = logged
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,8 @@ class Launcher:
         if install is None:
             raise LaunchError(
                 "No Maya installation was found to start. "
-                f"Set {MAYA_ENV} to the Maya install folder, or open Maya yourself."
+                f"Set {MAYA_ENV} to the Maya install folder, or open Maya yourself.",
+                logged="no Maya installation found",
             )
         command = self.command(install)
         self.home.mkdir(parents=True, exist_ok=True)
@@ -164,7 +167,9 @@ class Launcher:
         except OSError as exc:
             os.close(lock)
             self.clear()
-            raise LaunchError(f"Could not start Maya ({command[0]}): {exc}") from exc
+            raise LaunchError(
+                f"Could not start Maya ({command[0]}): {exc}", logged="Maya could not be started"
+            ) from exc
         with os.fdopen(lock, "w", encoding="utf-8") as handle:
             json.dump({"pid": launch.pid, "mode": launch.mode, "log": str(launch.log)}, handle)
         logger.info("started Maya (%s): %s", launch.describe(), " ".join(command))
@@ -193,7 +198,8 @@ class Launcher:
             raise LaunchError(
                 f"Maya ({launch.describe()}) was started {int(age // 60)} minutes ago and is "
                 f"still running, but its bridge has not come up. Its output is in {launch.log}. "
-                "Ask the user to check or close that Maya, then run the command again."
+                "Ask the user to check or close that Maya, then run the command again.",
+                logged="the started Maya has no bridge",
             )
         return launch
 
@@ -221,7 +227,8 @@ class Launcher:
                 raise LaunchError(
                     "Maya with a window cannot be started with the bridge because the module is "
                     "not installed. Run `bmaya install` once, or start one without a window "
-                    "(`bmaya start`)."
+                    "(`bmaya start`).",
+                    logged="the Maya module is not installed",
                 )
             command = [str(install.maya)]
             if self.scene:

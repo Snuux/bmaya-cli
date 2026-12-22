@@ -1,6 +1,7 @@
 import argparse
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 from bmaya_cli import __version__, gltflib
@@ -22,6 +23,7 @@ from bmaya_cli.journal import (
     session_logs,
 )
 from bmaya_cli.launch import MAYA_ENV, MODE_ENV, OFF, autostart_mode, find_maya
+from bmaya_cli.refusals import REFUSED_LOG, UNKNOWN_COMMAND
 from bmaya_cli.sessions import SessionManager, bmaya_home
 
 DOCTOR_LABEL = "bmaya-doctor"
@@ -210,11 +212,56 @@ def report_sessions(home: Path) -> int:
     return live
 
 
+def print_refused(logs: Path, tail: int) -> int:
+    records = read_records(logs / REFUSED_LOG)
+    if not records:
+        print(f"Nothing was refused: {logs / REFUSED_LOG} holds no record.")
+        return 0
+    shown = records[-tail:] if tail > 0 else records
+    print(f"{logs / REFUSED_LOG} ({len(shown)} of {len(records)} records)")
+    for record in shown:
+        head = f"{record.get('t')} {record.get('client')} {record.get('kind')}"
+        print(f"  {head} {record.get('command') or '-'}: {record.get('message')}")
+    return 0
+
+
+def print_refusal_stats(logs: Path) -> None:
+    records = read_records(logs / REFUSED_LOG)
+    if not records:
+        return
+    by_command: Counter[tuple[str, str]] = Counter()
+    messages: Counter[tuple[str, str]] = Counter()
+    options: Counter[str] = Counter()
+    guessed: Counter[str] = Counter()
+    for record in records:
+        command = str(record.get("command") or "-")
+        message = str(record.get("message"))
+        by_command[(command, str(record.get("kind")))] += 1
+        messages[(command, message)] += 1
+        options.update(record.get("options") or [])
+        if message == UNKNOWN_COMMAND and command != "-":
+            guessed[command] += 1
+
+    print()
+    print(f"{len(records)} refusals before a Maya, in {logs / REFUSED_LOG}")
+    print(f"  {'command':28} {'kind':10} {'count':>6}")
+    for (command, kind), count in by_command.most_common(15):
+        print(f"  {command:28} {kind:10} {count:6}")
+    for title, counted in (("unknown options", options), ("guessed commands", guessed)):
+        if counted:
+            listed = ", ".join(f"{name} {count}" for name, count in counted.most_common(10))
+            print(f"{title}: {listed}")
+    print("most frequent refusals:")
+    for (command, message), count in messages.most_common(8):
+        print(f"  {count:4}  {command}: {message}")
+
+
 def print_stats(logs: Path) -> int:
     stats = command_stats(logs)
     total = sum(stats.runs.values())
     print(f"{total} commands in {stats.sessions} journals in {logs}")
     if not total:
+        print_refusal_stats(logs)
         return 0
     print()
     print(f"  {'command':28} {'runs':>6} {'failed':>7} {'median ms':>10}")
@@ -232,6 +279,7 @@ def print_stats(logs: Path) -> int:
         print("most frequent errors:")
         for (command, message), count in stats.errors.most_common(12):
             print(f"  {count:4}  {command}: {message}")
+    print_refusal_stats(logs)
     return 0
 
 
@@ -239,6 +287,8 @@ def cmd_logs(args: argparse.Namespace) -> int:
     logs = bmaya_home() / "logs"
     if args.stats:
         return print_stats(logs)
+    if args.refused:
+        return print_refused(logs, args.tail)
     if not str(args.session).isdigit() and args.session != "":
         print(f"error: --session takes a Maya pid, not {args.session!r}", file=sys.stderr)
         return 2

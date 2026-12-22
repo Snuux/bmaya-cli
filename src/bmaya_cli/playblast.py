@@ -46,6 +46,7 @@ def output_kind(target: Path) -> str:
         f"bmaya playblast writes a .gif, an .mp4 or a folder of PNGs, not {suffix}.",
         hint="Name the output like walk.gif, walk.mp4 or walk_frames.",
         code=EXIT_USAGE,
+        logged="playblast writes .gif, .mp4 or a folder",
     )
 
 

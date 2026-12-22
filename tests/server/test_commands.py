@@ -1224,3 +1224,43 @@ def test_caller_is_told_when_its_command_started_maya(
     assert err.startswith("note: no Maya was running, so session 555 was started")
     assert "bmaya stop" in err
     assert run(capsys, "scene") == (0, {"total": 0}, "")
+
+
+def refusal_log(home: Path) -> list[dict[str, Any]]:
+    log = home / "logs" / "refused.log"
+    if not log.exists():
+        return []
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+def test_what_maya_was_sent_is_not_logged_as_refused(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def fail(params: dict[str, Any]) -> dict[str, Any]:
+        raise FakeError("BridgeError", "No node 'hero_secret'.")
+
+    def old_bridge(params: dict[str, Any]) -> dict[str, Any]:
+        return {"imported": {}}
+
+    one_maya(home, make_bridge, {"get_object_info": fail, "scene_file": old_bridge})
+    steps = tmp_path / "steps.txt"
+    steps.write_text("object hero_secret\n", encoding="utf-8")
+    assert run(capsys, "object", "hero_secret")[0] == commands.EXIT_ERROR
+    assert run(capsys, "batch", "-f", str(steps))[0] == commands.EXIT_ERROR
+    # Maya ran the import; only the command line is unhappy with its reply.
+    assert run(capsys, "file", "import", "a.fbx", "--namespace", "src")[0] == commands.EXIT_ERROR
+    assert refusal_log(home) == []
+
+
+def test_refusals_around_a_live_maya_are_logged_without_its_scene(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, {})
+    assert run(capsys, "scene")[0] == commands.EXIT_ERROR
+    make_bridge({}).write_registry(home, 222)
+    assert run(capsys, "scene")[0] == commands.EXIT_ERROR
+    assert [(r["command"], r["kind"], r["message"]) for r in refusal_log(home)] == [
+        ("scene", "bridge", "UnknownCommand"),
+        ("scene", "session", "several Maya sessions, none picked"),
+    ]
+    assert "hero" not in (home / "logs" / "refused.log").read_text(encoding="utf-8")

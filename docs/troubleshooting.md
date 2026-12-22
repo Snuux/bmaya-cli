@@ -28,6 +28,7 @@ State lives in `~/.bmaya/` (set `BMAYA_HOME` to move it):
   logs/<YYYYMMDD-HHMMSS>-<pid>.log     command journal, one JSON object per line
   logs/<same-name>.crash.log           faulthandler output
   logs/launch-<time>.log               output of a Maya that bmaya started (the 30 newest)
+  logs/refused.log                     calls refused before they reached a Maya
 ```
 
 One journal per Maya session. Each command writes a `start` line, flushed to disk before it runs, and an `end` line with duration and result. The 30 newest sessions are kept; parameters over 20 KB are truncated. The journal uses the bridge's internal command names: `execute_maya_code` is `bmaya exec`, `get_scene_info` is `bmaya scene`, and so on.
@@ -49,3 +50,5 @@ bmaya logs --session 1234 --tail 50
 ## What agents ran
 
 `bmaya logs --stats` counts every command in the kept journals: how often each ran and failed, its median time, which clients sent them and the errors that came back most. The newest 30 journals that ran a command are kept; one of a Maya that ran none is deleted after a day.
+
+A call that fails before any Maya gets it (an unknown command or option, flags that do not go together, no usable session, a Maya still starting) is in no journal. It gets a line in `logs/refused.log`: time, client, command, kind and a fixed message. Code, paths, node and scene names and option values are not written; a mistyped option name and a plain word taken for a command are. `bmaya logs --refused` lists the latest, `--stats` counts them by command and kind, and the file keeps about the newest 2000.

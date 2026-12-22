@@ -46,7 +46,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID] [--force] [--kill]` | Starts a Maya, stops one that runs without a window. `--kill` ends it at once when its command hangs; unsaved work is lost. |
 | `bmaya guide [TOPIC]` | Prints the manual for agents: the core without a topic; `look`, `code`, `model`, `uv`, `skin`, `bones`, `anim`, `export`, `sessions`, `blender` for one area; `all` for everything. |
-| `bmaya logs [--session PID] [--tail N] [--crashes] [--stats] [--code N]` | The command journal of a Maya, its crashes, `--stats` (every command counted with failures, median time, clients and top errors), or `--code N`, the whole script of the Nth latest `exec`. |
+| `bmaya logs [--session PID] [--tail N] [--crashes] [--stats] [--code N] [--refused]` | The command journal of a Maya, its crashes, `--stats` (every command counted with failures, median time, clients and top errors, then the refusals), `--code N`, the whole script of the Nth latest `exec`, or `--refused`, the calls that failed before they reached a Maya (no code, paths or values in them). |
 | `bmaya install`, `uninstall`, `doctor`, `logs`, `demo` | Maya module, health check, command journal, demo. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
 
 ## Zones

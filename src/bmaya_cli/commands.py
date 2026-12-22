@@ -40,11 +40,16 @@ BRIDGE_ERROR_TYPES = frozenset(
 
 
 class CommandFailed(Exception):
-    def __init__(self, message: str, hint: str = "", code: int = EXIT_ERROR) -> None:
+    def __init__(
+        self, message: str, hint: str = "", code: int = EXIT_ERROR, logged: str | None = ""
+    ) -> None:
+        """`logged` is what logs/refused.log may hold, so a literal with nothing the caller
+        typed; None leaves the failure out."""
         super().__init__(message)
         self.message = message
         self.hint = hint
         self.code = code
+        self.logged = logged
 
 
 MANAGERS: list[SessionManager] = []
@@ -70,8 +75,11 @@ def report(message: str, hint: str = "", code: int = EXIT_ERROR) -> int:
     return code
 
 
-def report_failure(error: Exception) -> int | None:
+def report_failure(error: Exception, args: argparse.Namespace) -> int | None:
     """Exit code for a failure the caller can act on; None for a bug that needs its traceback."""
+    from bmaya_cli.refusals import note_failure
+
+    note_failure(args, error, sent=any(manager.sent for manager in MANAGERS))
     if isinstance(error, CommandFailed):
         return report(error.message, error.hint, error.code)
     if isinstance(error, ModelFileError):
@@ -169,10 +177,9 @@ def with_state(args: argparse.Namespace, command: str, params: dict[str, Any]) -
     if not at and not sets:
         return params
     if command not in STATEFUL:
-        raise CommandFailed(
+        raise usage(
             "--at and --with work only with reports, not with an edit or a save.",
-            hint="Leave them out, or set the values with `bmaya exec` first.",
-            code=EXIT_USAGE,
+            "Leave them out, or set the values with `bmaya exec` first.",
         )
     return {**params, "state": {"at": at, "set": sets}}
 
@@ -249,26 +256,26 @@ def cmd_object(args: argparse.Namespace) -> int:
 
 def read_code(args: argparse.Namespace) -> str:
     if args.file and args.code:
-        raise CommandFailed("Pass the code or -f FILE, not both.", code=EXIT_USAGE)
+        raise usage("Pass the code or -f FILE, not both.", "")
     if args.file:
         try:
             return Path(args.file).read_text(encoding="utf-8-sig")
         except OSError as exc:
-            raise CommandFailed(f"Cannot read {args.file}: {exc}") from exc
+            raise CommandFailed(
+                f"Cannot read {args.file}: {exc}", logged="cannot read the -f file"
+            ) from exc
     if args.code and args.code != "-":
         return args.code
     if sys.stdin is None or sys.stdin.isatty():
-        raise CommandFailed(
+        raise usage(
             "No code to run.",
-            hint="Pass it as an argument, with -f FILE, or pipe it in: bmaya exec < script.py",
-            code=EXIT_USAGE,
+            "Pass it as an argument, with -f FILE, or pipe it in: bmaya exec < script.py",
         )
     code = sys.stdin.read().lstrip("﻿")
     if not code.strip():
-        raise CommandFailed(
+        raise usage(
             "stdin was empty, so there is no code to run: whatever was piped in printed nothing.",
-            hint="Run that command on its own to see why, or pass the code with -f FILE.",
-            code=EXIT_USAGE,
+            "Run that command on its own to see why, or pass the code with -f FILE.",
         )
     return code
 
@@ -337,12 +344,15 @@ def picture_camera(path: str) -> dict[str, Any]:
     try:
         block = pngtext.read(Path(path))
     except OSError as exc:
-        raise CommandFailed(f"Cannot read {path}: {exc}", code=EXIT_USAGE) from exc
+        raise CommandFailed(
+            f"Cannot read {path}: {exc}", code=EXIT_USAGE, logged="cannot read the --camera picture"
+        ) from exc
     camera = (block or {}).get("camera")
     if not camera:
         raise usage(
             f"{path} holds no camera: only a `bmaya shot` picture does.",
             "Pass a camera name or a place instead: " + PLACE_HINT,
+            logged="the --camera picture holds no camera",
         )
     place = {"at": camera["position"], "to": camera["target"], "rotation": camera["rotation"]}
     for key in ("fov", "width", "near", "far"):
@@ -368,7 +378,11 @@ def camera_param(raw: str) -> str | dict[str, Any]:
         size = 3 if key in ("at", "to") else 1
         known = key in ("at", "to", "fov", "width") and key not in place
         if not known or len(numbers) != size or not all(map(math.isfinite, numbers)):
-            raise usage(f"Bad --camera word '{word}'.", PLACE_HINT)
+            raise usage(
+                f"Bad --camera word '{word}'.",
+                PLACE_HINT,
+                logged="bad --camera word",
+            )
         place[key] = numbers if size == 3 else numbers[0]
     if "at" not in place or "to" not in place:
         raise usage("A --camera place needs both at= and to=.", PLACE_HINT)
@@ -609,8 +623,9 @@ def cmd_rig(args: argparse.Namespace) -> int:
     return forward(args, "get_rig_info", {"root": args.root})
 
 
-def usage(message: str, hint: str) -> CommandFailed:
-    return CommandFailed(message, hint=hint, code=EXIT_USAGE)
+def usage(message: str, hint: str, logged: str = "") -> CommandFailed:
+    """`message` is logged as it stands: pass `logged` when it holds what the caller typed."""
+    return CommandFailed(message, hint=hint, code=EXIT_USAGE, logged=logged or message)
 
 
 def cmd_skin(args: argparse.Namespace) -> int:
@@ -682,6 +697,7 @@ def file_skeleton(path: str) -> dict[str, Any]:
         raise CommandFailed(
             f"{Path(path).name} has no skeleton.",
             hint=f"`bmaya inspect {path}` shows what the file holds.",
+            logged="the --against file has no skeleton",
         )
     return {
         "path": contents.path,
@@ -937,7 +953,9 @@ def cmd_start(args: argparse.Namespace) -> int:
     if args.scene:
         scene = absolute(args.scene)
         if not Path(scene).is_file():
-            raise CommandFailed(f"Scene file not found: {scene}")
+            raise CommandFailed(
+                f"Scene file not found: {scene}", logged="the --scene file was not found"
+            )
     home = bmaya_home()
     label = label_of(args)
     launcher = Launcher(home, GUI if args.gui else HEADLESS, scene=scene)
