@@ -3,15 +3,15 @@ id: TASK-12
 title: >-
   Привычные чужие имена получают точную подсказку: `ps`, `exec -c`, `--views
   side`
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T00:11:59Z'
-updated_date: '2026-12-22T01:33:35Z'
+updated_date: '2026-12-22T01:37:31Z'
 field_updated_at:
-  status: '2026-12-22T01:23:04.517Z'
+  status: '2026-12-22T01:37:31.486Z'
   assignee: '2026-12-22T01:23:04.517Z'
-  content: '2026-12-22T01:33:35.039Z'
+  content: '2026-12-22T01:37:31.487Z'
 labels:
   - cli
 dependencies: []
@@ -29,6 +29,10 @@ workflow_history:
     status: In Progress
   - at: '2026-12-22T01:33:35Z'
     checked: {ac: [1, 2]}
+  - at: '2026-12-22T01:37:31Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3, 4]}
 ---
 
 ## Description
@@ -41,8 +45,8 @@ workflow_history:
 <!-- AC:BEGIN -->
 - [x] #1 Ошибка `bmaya ps` называет `bmaya status` и `bmaya sessions`
 - [x] #2 `bmaya exec -c КОД` выполняет код либо показывает верную форму вызова
-- [ ] #3 Ошибка на вид `side` предлагает `left` и `right`
-- [ ] #4 Случаи покрыты pytest
+- [x] #3 Ошибка на вид `side` предлагает `left` и `right`
+- [x] #4 Случаи покрыты pytest
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -50,3 +54,9 @@ workflow_history:
 <!-- SECTION:PLAN:BEGIN -->
 Исправить подсказки, покрыть pytest без Maya, проверить вживую.
 <!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+ps предлагает status и sessions, exec -c работает как в python, вид side предлагает left или right.
+<!-- SECTION:FINAL_SUMMARY:END -->
