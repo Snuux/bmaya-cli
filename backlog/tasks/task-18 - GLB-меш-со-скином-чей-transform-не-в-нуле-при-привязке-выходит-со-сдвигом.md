@@ -1,9 +1,15 @@
 ---
 id: TASK-18
 title: 'GLB: меш со скином, чей transform не в нуле при привязке, выходит со сдвигом'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T01:19:34Z'
+updated_date: '2026-12-22T01:40:11Z'
+field_updated_at:
+  status: '2026-12-22T01:23:22.493Z'
+  assignee: '2026-12-22T01:23:22.493Z'
+  content: '2026-12-22T01:40:11.742Z'
 labels:
   - export
   - gltf
@@ -15,6 +21,11 @@ ordinal: 18000
 workflow_history:
   - at: '2026-12-22T01:19:35Z'
     status: To Do
+  - at: '2026-12-22T01:23:22Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-22T01:40:11Z'
+    checked: {ac: [1, 2]}
 ---
 
 ## Description
@@ -25,7 +36,19 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 issues экспорта GLB называет такой меш и что сделать
-- [ ] #2 Меш, у которого сдвига не будет, предупреждения не получает
+- [x] #1 issues экспорта GLB называет такой меш и что сделать
+- [x] #2 Меш, у которого сдвига не будет, предупреждения не получает
 - [ ] #3 GLB с таким мешем совпадает с позой Maya
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Предупреждение в issues; исправление в форке ждёт решения владельца.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Предупреждение с рабочими командами исправления готово (проверка gltf offset skin). Полное исправление в форке maya-glb-io: _extract_skin_weights отдаёт geomMatrix, _add_shape берёт его как world_mat для меша со скином, сдвиги морфов умножаются на его поворот и масштаб; на пробной копии 0.5-3 см стали 0.000. После новой версии форка сузить предупреждение до случая «сдвинут после привязки». Ждёт ответа владельца, вопрос 1 в doc-1.
+<!-- SECTION:NOTES:END -->

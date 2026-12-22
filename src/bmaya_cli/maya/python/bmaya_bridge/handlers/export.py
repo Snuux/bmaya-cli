@@ -34,6 +34,7 @@ NODE_LIMIT = 30
 EXPECTED_LIMIT = 500
 FLAT_GAP = 1e-3
 MOVED_GAP_CM = 1e-3
+SAME_MATRIX = 1e-5
 REFUSALS_SHOWN = 3
 
 # Units are not converted: FBXExportConvertUnitString has no effect in Maya 2027, and the
@@ -556,6 +557,110 @@ def undeformed(nodes: list[str]) -> Iterator[list[str]]:
             cmds.setAttr(plug, value)
 
 
+def shown_name(node: str) -> str:
+    """A node name as one word of a command line."""
+    name = display_name(node)
+    return f'"{name}"' if "|" in name else name
+
+
+def moved_nodes(transform: str) -> list[str]:
+    """The transform and the groups above it that are not at zero."""
+    parts = transform.split("|")
+    chain = ["|".join(parts[: end + 1]) for end in range(1, len(parts))]
+    return [
+        node
+        for node in chain
+        if not om.MMatrix(cmds.xform(node, query=True, matrix=True)).isEquivalent(
+            om.MMatrix(), SAME_MATRIX
+        )
+    ]
+
+
+def reset_items(node: str) -> list[str]:
+    items = []
+    for attr, rest in (("translate", 0.0), ("rotate", 0.0), ("scale", 1.0)):
+        if any(abs(value - rest) > SAME_MATRIX for value in cmds.getAttr(f"{node}.{attr}")[0]):
+            items.append(f"--with {shown_name(node)}.{attr}=" + ",".join([f"{rest:g}"] * 3))
+    return items
+
+
+def rebind_remedy(transform: str, skin: str, bound: om.MMatrix) -> str:
+    """The commands that bind the mesh again with its transform frozen, or "" when freezing
+    would not keep what it has."""
+    history = cmds.listHistory(transform) or []
+    turned = not all(
+        abs(bound.getElement(row, column) - (row == column)) <= SAME_MATRIX
+        for row in range(3)
+        for column in range(3)
+    )
+    if (
+        "|" in display_name(transform)
+        or cmds.referenceQuery(transform, isNodeReferenced=True)
+        or len(cmds.ls(history, type="skinCluster") or []) > 1
+        # Freezing a turn or a scale does not turn the stored blend shape offsets.
+        or (turned and cmds.ls(history, type="blendShape"))
+    ):
+        return ""
+    name = display_name(transform)
+    joints = cmds.ls(cmds.skinCluster(skin, query=True, influence=True), long=True)
+    root = min(joints, key=lambda joint: joint.count("|"))
+    code = f"cmds.skinCluster('{skin}', e=True, unbind=True); "
+    if cmds.listRelatives(transform, parent=True):
+        code += f"cmds.parent('{name}', world=True); "
+    code += f"cmds.makeIdentity('{name}', apply=True, t=True, r=True, s=True)"
+    return (
+        f"`bmaya pose {shown_name(root)} --bind`, `bmaya skin {name} --save w.json`, "
+        f'`bmaya exec "{code}"`, `bmaya skin {name} --load w.json`'
+    )
+
+
+def offset_issue(transform: str, shape: str, skin: str) -> str:
+    """The library ignores a skin's bind matrix and the mesh's own place, so the file has
+    the points as they are in object space: right only when both are identity."""
+    bound = om.MMatrix(cmds.getAttr(f"{skin}.geomMatrix"))
+    world = dag_path(shape).inclusiveMatrix()
+    identity = om.MMatrix()
+    if bound.isEquivalent(identity, SAME_MATRIX) and world.isEquivalent(identity, SAME_MATRIX):
+        return ""
+
+    points = np.array(om.MFnMesh(dag_path(shape)).getPoints())
+    matrix = np.array(list(world)).reshape(4, 4)
+    off_cm = float(np.linalg.norm((points @ matrix - points)[:, :3], axis=1).max())
+    off = om.MDistance(off_cm, om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
+    unit = cmds.currentUnit(query=True, linear=True)
+    where = (
+        f"the file has it {rnd(off)} {unit} from where Maya shows it"
+        if off_cm > MOVED_GAP_CM
+        else "the file bends it wrong once the joints move"
+    )
+
+    moved = moved_nodes(transform)
+    if bound.isEquivalent(world, SAME_MATRIX):
+        remedy = rebind_remedy(transform, skin, bound)
+        fix = f"bind it again frozen: {remedy}; or export FBX" if remedy else "export FBX instead"
+    elif bound.isEquivalent(identity, SAME_MATRIX):
+        resets = " ".join(item for node in moved for item in reset_items(node))
+        fix = f"export with it back where it was bound: `bmaya export FILE.glb {resets}`"
+    else:
+        fix = "move it back to where it was bound, then export again"
+    return (
+        f"mesh '{display_name(transform)}' is skinned and was not at zero when bound, or was "
+        f"moved since: glTF export drops that, so {where}. To fix, {fix}"
+    )
+
+
+def offset_issues(nodes: list[str]) -> list[str]:
+    issues = []
+    for transform in written_meshes(nodes):
+        for shape in shapes_of(transform, "mesh"):
+            history = cmds.listHistory(shape) or []
+            for skin in (cmds.ls(history, type="skinCluster") or [])[:1]:
+                issue = offset_issue(transform, shape, skin)
+                if issue:
+                    issues.append(issue)
+    return issues
+
+
 def gltf_name(node: str) -> str:
     """A node's name in a glTF file, the way the command line compares names."""
     return leaf(_gltf.written_name(node))
@@ -596,8 +701,9 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
     with scene_kept(), undeformed(nodes) as unheld:
         # Measured here: hard and soft edges are read from the shape the library writes.
         expected = expectation(nodes, options, name=gltf_name, gltf=True)
+        offsets = offset_issues(nodes)
         written = exporter.export_nodes(nodes, path, options=library_options)
-    issues += unheld
+    issues += unheld + offsets
     expected["takes"] = [
         {"name": name, "frames": [frame(first), frame(last)]} for name, first, last in animations
     ]
