@@ -36,8 +36,8 @@ from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 from bmaya_bridge.projection import View, project
 
 INSTALL_HINT = (
-    "mwrap is a separate Maya module in alpha that is not published yet. With its folder at hand, "
-    "install it as its README says and restart Maya (`bmaya stop` ends one without a window)."
+    "mwrap is a separate Maya module for Maya 2027: install it as the README at "
+    "https://github.com/Snuux/mwrap says and restart Maya (`bmaya stop` ends one without a window)."
 )
 PACKAGE_HINT = (
     "Run `mayapy -m pip install --no-deps --target <Documents/maya/VERSION/scripts/site-packages> "
@@ -276,7 +276,7 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
         return f"{facing}No problems found. {look}{store}"
     kinds = sorted({problem["kind"] for problem in summary["problems"]})
     return facing + (
-        f"Look at: {', '.join(kinds)}. The problems list centres (base object space) and "
+        f"Look at: {', '.join(kinds)}. The problems list centers (base object space) and "
         "vertex ids; zoom there with bmaya shot, or relax the spots in Maya."
     )
 
