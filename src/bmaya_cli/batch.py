@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from bmaya_cli.commands import EXIT_OK, EXIT_RETRY, EXIT_USAGE, CommandFailed, report_failure
+from bmaya_cli.commands import EXIT_OK, EXIT_RETRY, EXIT_USAGE, CommandFailed, report_failure, usage
 from bmaya_cli.sessions import MayaStarting
 
 PLAIN_TEXT = frozenset({"guide", "doctor", "logs", "install", "uninstall", "demo"})
@@ -32,21 +32,23 @@ def read_steps(args: argparse.Namespace) -> str:
         try:
             return Path(args.file).read_text(encoding="utf-8-sig")
         except OSError as exc:
-            raise CommandFailed(f"Cannot read {args.file}: {exc}") from exc
+            raise CommandFailed(
+                f"Cannot read {args.file}: {exc}", logged="cannot read the -f file"
+            ) from exc
     if sys.stdin is None or sys.stdin.isatty():
-        raise CommandFailed(
+        raise usage(
             "No steps to run.",
-            hint="Write one bmaya command per line into a file: bmaya batch -f steps.txt",
-            code=EXIT_USAGE,
+            "Write one bmaya command per line into a file: bmaya batch -f steps.txt",
         )
     return sys.stdin.read().lstrip("﻿")
 
 
-def bad_line(number: int, line: str, why: str) -> CommandFailed:
+def bad_line(number: int, line: str, why: str, logged: str | None) -> CommandFailed:
     return CommandFailed(
         f"Line {number} ({line}) {why}, so nothing was run.",
         hint="Fix that line and run the batch again.",
         code=EXIT_USAGE,
+        logged=logged,
     )
 
 
@@ -54,21 +56,49 @@ def parse_line(parser: argparse.ArgumentParser, number: int, line: str, given: l
     try:
         words = split(line)
     except ValueError as exc:
-        raise bad_line(number, line, f"does not parse: {exc}") from exc
+        raise bad_line(
+            number, line, f"does not parse: {exc}", logged="a batch line does not parse"
+        ) from exc
     if words[0] == "bmaya":
         words = words[1:]
     try:
         args = parser.parse_args([*given, *words])
     except SystemExit as exc:
-        raise bad_line(number, line, "does not parse (the reason is above)") from exc
+        # The parser has logged why.
+        raise bad_line(
+            number,
+            line,
+            "does not parse (the reason is above)",
+            logged=None,
+        ) from exc
     if args.command is None:
-        raise bad_line(number, line, "names no command")
+        raise bad_line(
+            number,
+            line,
+            "names no command",
+            logged="a batch line names no command",
+        )
     if args.command == "batch":
-        raise bad_line(number, line, "is a batch inside a batch")
+        raise bad_line(
+            number,
+            line,
+            "is a batch inside a batch",
+            logged="a batch inside a batch",
+        )
     if args.command in PLAIN_TEXT:
-        raise bad_line(number, line, "prints plain text, not a line of JSON")
+        raise bad_line(
+            number,
+            line,
+            "prints plain text, not a line of JSON",
+            logged="a batch line prints plain text",
+        )
     if args.command == "exec" and not args.file and args.code in ("", "-"):
-        raise bad_line(number, line, "would read its code from stdin, which holds the steps")
+        raise bad_line(
+            number,
+            line,
+            "would read its code from stdin, which holds the steps",
+            logged="a batch line reads code from stdin",
+        )
     return Step(number, line, args)
 
 
@@ -82,7 +112,7 @@ def parse_steps(text: str, given: list[str]) -> list[Step]:
         if line and not line.startswith("#"):
             steps.append(parse_line(parser, number, line, given))
     if not steps:
-        raise CommandFailed("The batch holds no command.", code=EXIT_USAGE)
+        raise usage("The batch holds no command.", "")
     return steps
 
 
@@ -116,7 +146,7 @@ def cmd_batch(args: argparse.Namespace) -> int:
         try:
             code = step.args.run(step.args)
         except Exception as error:
-            code = report_failure(error)
+            code = report_failure(error, step.args)
             if code is None:
                 raise
             starting = isinstance(error, MayaStarting)

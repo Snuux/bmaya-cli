@@ -44,7 +44,10 @@ PLAIN_PATH = re.compile(r"[\w./:~+-]+")
 
 
 class SessionError(Exception):
-    pass
+    def __init__(self, message: str, logged: str = "no usable session") -> None:
+        """`logged` is what logs/refused.log may hold: a literal, without scene names."""
+        super().__init__(message)
+        self.logged = logged
 
 
 class MayaStarting(SessionError):
@@ -118,6 +121,8 @@ class SessionManager:
         self.deadline = deadline
         self.reply_wait = reply_wait
         self._late_client: BridgeClient | None = None
+        # A command went to a Maya, so its journal has it.
+        self.sent = False
         self.autostarted: Session | None = None
         self._store = store
         # Each command is its own process, so what a long-lived server would keep in memory
@@ -172,7 +177,10 @@ class SessionManager:
             message = self._lost_message(lost)
             # Saved before raising, or every later command would report the same loss.
             self.forget(lost)
-            raise SessionError(message)
+            raise SessionError(
+                message,
+                logged="the session is gone",
+            )
         if self.current is not None:
             return next(session for session in sessions if session.id == self.current)
         if not sessions:
@@ -181,14 +189,18 @@ class SessionManager:
             raise SessionError(
                 "Several Maya sessions are running: "
                 + "; ".join(s.describe() for s in sessions)
-                + ". Pick one with `bmaya use ID`, or pass --session ID."
+                + ". Pick one with `bmaya use ID`, or pass --session ID.",
+                logged="several Maya sessions, none picked",
             )
         return sessions[0]
 
     def start(self, wait: float) -> Session:
         """Starts one more Maya and makes it the caller's current session."""
         if self.launcher is None:
-            raise SessionError("Starting Maya is not set up for this command.")
+            raise SessionError(
+                "Starting Maya is not set up for this command.",
+                logged="starting Maya is not set up",
+            )
         known = {session.id for session in self.discover()}
         session = self._await(self._launch(), known, wait)[0]
         self.current = session.id
@@ -197,7 +209,10 @@ class SessionManager:
 
     def _autostart(self) -> list[Session]:
         if self.launcher is None:
-            raise SessionError(self._no_session_message())
+            raise SessionError(
+                self._no_session_message(),
+                logged="no Maya is running",
+            )
         sessions = self._await(self._launch(), set(), self.launch_wait)
         self.autostarted = sessions[0]
         return sessions
@@ -207,7 +222,7 @@ class SessionManager:
         try:
             return self.launcher.start()
         except LaunchError as exc:
-            raise SessionError(str(exc)) from exc
+            raise SessionError(str(exc), logged=exc.logged) from exc
 
     def _await(self, launch: Launch, known: set[str], wait: float) -> list[Session]:
         assert self.launcher is not None
@@ -223,7 +238,8 @@ class SessionManager:
                 where = f" Its output is in {launch.log}." if launch.log else ""
                 raise SessionError(
                     f"Maya ({launch.describe()}) was started but exited before the bridge came "
-                    f"up.{where} Run `bmaya doctor`."
+                    f"up.{where} Run `bmaya doctor`.",
+                    logged="Maya exited before the bridge came up",
                 )
             time.sleep(LAUNCH_POLL)
         raise MayaStarting(
@@ -246,6 +262,7 @@ class SessionManager:
         try:
             if command == "late_result":
                 return session, self._late_reply(client)
+            self.sent = True
             try:
                 return session, client.request(command, params, wait=self.reply_wait)
             except BridgeCommandError as error:
@@ -262,7 +279,8 @@ class SessionManager:
         if not session.headless:
             raise SessionError(
                 f"Maya {session.describe()} has a window and belongs to the user, so it is not "
-                "ended from the command line. Ask the user to close it."
+                "ended from the command line. Ask the user to close it.",
+                logged="not ended: Maya has a window",
             )
         log = find_session_log(self.home / "logs", int(session.id))
         records = read_records(log.path) if log is not None else []
@@ -274,7 +292,8 @@ class SessionManager:
                 raise SessionError(
                     f"No command is running in Maya session {session.id}, so it was not killed: "
                     "`bmaya stop` ends it and guards unsaved changes. If it does not answer "
-                    "`bmaya stop`, use `bmaya stop --kill --force`."
+                    "`bmaya stop`, use `bmaya stop --kill --force`.",
+                    logged="not ended: no command is running",
                 )
         try:
             running_at = datetime.fromisoformat(session.started).timestamp()
@@ -283,13 +302,15 @@ class SessionManager:
             raise SessionError(
                 f"Process {session.id} started after this Maya did, so it is another program "
                 "now and was left alone. That Maya is gone: delete "
-                f"{self.sessions_dir / f'{session.id}.json'}."
+                f"{self.sessions_dir / f'{session.id}.json'}.",
+                logged="not ended: the pid is another program now",
             ) from exc
         if not gone:
             raise SessionError(
                 f"The process of Maya session {session.id} was told to end but is still there "
                 f"after {wait:g} seconds. Run `bmaya stop --kill {session.id}` again; if that "
-                f"does not help, ask the user to end process {session.id}."
+                f"does not help, ask the user to end process {session.id}.",
+                logged="told to end but still there",
             )
         command = running.get("command") if running is not None else None
         if log is not None:
@@ -311,7 +332,8 @@ class SessionManager:
         if not records:
             raise SessionError(
                 f"Maya session {session.id} has no journal, so nothing says whether another "
-                "client works in it. Repeat with --force if nobody does."
+                "client works in it. Repeat with --force if nobody does.",
+                logged="not ended: no journal",
             )
         running = pending_command(records)
         starts = [record for record in records if record.get("event") == "start"]
@@ -328,7 +350,8 @@ class SessionManager:
                 continue
             raise SessionError(
                 f"Client '{client}' {did}, so that Maya was not ended: they would lose their work. "
-                "Repeat with --force only if the user asked for it."
+                "Repeat with --force only if the user asked for it.",
+                logged="not ended: another client works there",
             )
 
     def _seconds_left(self) -> float:
@@ -368,11 +391,15 @@ class SessionManager:
             if session.id == session_id:
                 return session
         if not sessions:
-            raise SessionError(self._no_session_message())
+            raise SessionError(
+                self._no_session_message(),
+                logged="no Maya is running",
+            )
         raise SessionError(
             f"No live session {session_id!r}. Available: "
             + "; ".join(s.describe() for s in sessions)
-            + "."
+            + ".",
+            logged="no live session with that id",
         )
 
     def _remember(self) -> None:

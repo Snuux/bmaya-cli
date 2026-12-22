@@ -112,6 +112,9 @@ def nearest(word: str, names: Iterable[str]) -> str:
 class Parser(argparse.ArgumentParser):
     """Usage errors as `error:` and `hint:` lines that name the nearest command or option."""
 
+    # What the whole command line was; a subcommand parser only sees its own part.
+    argv: Sequence[str] = ()
+
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.commands: dict[str, Parser] = {}
@@ -119,16 +122,23 @@ class Parser(argparse.ArgumentParser):
     def parse_args(  # type: ignore[override]
         self, args: Sequence[str] | None = None, namespace: argparse.Namespace | None = None
     ) -> argparse.Namespace:
+        Parser.argv = sys.argv[1:] if args is None else list(args)
         parsed, extra = self.parse_known_args(args, namespace)
         if extra:
             command = self.commands.get(getattr(parsed, "command", None) or "", self)
             options = [name for action in command._actions for name in action.option_strings]
             flags = [word for word in extra if word.startswith("-")]
             near = nearest(flags[0], options) if flags else ""
+            from bmaya_cli.refusals import note_unrecognized
+
+            note_unrecognized(command.prog, extra, Parser.argv)
             command.fail(f"unrecognized arguments: {' '.join(extra)}", near and f"`{near}`")
         return parsed
 
     def error(self, message: str) -> NoReturn:
+        from bmaya_cli.refusals import note_usage
+
+        note_usage(self.prog, message, Parser.argv)
         wrong = re.search(r"invalid choice: '([^']*)'", message)
         names: tuple[str, ...] = ()
         if wrong and self.commands:
@@ -1846,7 +1856,7 @@ def build_parser() -> argparse.ArgumentParser:
     logs = add(
         "logs",
         "cmd_logs",
-        "show what was sent to a Maya, and what it crashed on (plain text)",
+        "show what was sent to a Maya, what it crashed on, what bmaya refused (plain text)",
         module="admin",
         for_maya=False,
     )
@@ -1867,7 +1877,13 @@ def build_parser() -> argparse.ArgumentParser:
     logs.add_argument(
         "--stats",
         action="store_true",
-        help="count every journaled command: runs, failures, median time, clients, top errors",
+        help="count every journaled command (runs, failures, median time, clients, top errors) "
+        "and every refusal",
+    )
+    logs.add_argument(
+        "--refused",
+        action="store_true",
+        help="list the calls refused before they reached a Maya (--tail N of them)",
     )
 
     demo = add(
@@ -1922,7 +1938,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:
         from bmaya_cli.commands import report_failure
 
-        code = report_failure(error)
+        code = report_failure(error, args)
         if code is None:
             raise
         return code
