@@ -45,6 +45,8 @@ if TYPE_CHECKING:
 
 VIEWS = ("front", "back", "left", "right", "top", "bottom", "persp", "persp-back")
 DEFAULT_VIEWS = ("front", "right", "top", "persp")
+# Names agents have guessed for a view, and what the error offers instead.
+GUESSED_VIEWS = {"side": "left or right", "perspective": "persp"}
 # Camera rotations in a Y-up world; a Z-up scene turns the whole rig.
 ROTATIONS = {
     "front": (0.0, 0.0, 0.0),
@@ -104,9 +106,14 @@ def parse_views(raw: str) -> list[str]:
     names = [name.strip().lower() for name in raw.split(",") if name.strip()]
     unknown = [name for name in names if name not in VIEWS]
     if unknown or not names:
+        wrong = unknown[0] if unknown else raw
+        meant = GUESSED_VIEWS.get(wrong)
         raise BridgeError(
-            f"Unknown view '{unknown[0] if unknown else raw}'.",
-            hint="Use --views with names from: " + ", ".join(VIEWS) + ", or --views all.",
+            f"Unknown view '{wrong}'.",
+            hint=(f"Did you mean {meant}? " if meant else "")
+            + "Use --views with names from: "
+            + ", ".join(VIEWS)
+            + ", or --views all.",
         )
     return list(dict.fromkeys(names))
 
@@ -676,6 +683,16 @@ def read_rows(
     return row_points, row_states, fit_box
 
 
+def dense_note(triangles: int, drawings: int, section: bool) -> str:
+    """What the switch from the default style to `shaded` leaves out of the picture."""
+    missing = "edges, part colors" + (", the red cut line" if section else "")
+    return (
+        f"drawn as --style shaded: {triangles} triangles in {drawings} views are too many for "
+        f"the parts style. Not in the picture: {missing}, the dark of reversed faces; "
+        "name fewer meshes or pass fewer --views to see them"
+    )
+
+
 def get_model_views(
     params: dict[str, Any],
     marks: list[softrender.Mark] | None = None,
@@ -720,14 +737,18 @@ def get_model_views(
         columns = tile_count if tile_count <= 3 else math.ceil(math.sqrt(tile_count))
         tile = longest // columns
     triangles = sum(int(cmds.polyEvaluate(shape, triangle=True)) for shape in meshes)
-    work = triangles * tile_count * len(rows)
+    drawings = tile_count * len(rows)
+    work = triangles * drawings
+    if style != "shaded" and work > MAX_WORK:
+        if text_param(params, "style"):
+            raise BridgeError(
+                f"{triangles} triangles in {drawings} views are too many to draw in time.",
+                hint="Name fewer meshes, pass fewer --views, or use --style shaded, "
+                "which Maya renders on the GPU.",
+            )
+        style = "shaded"
+        notes.append(dense_note(triangles, drawings, bool(section_text)))
     drawn = style != "shaded"
-    if drawn and work > MAX_WORK:
-        raise BridgeError(
-            f"{triangles} triangles in {tile_count} views are too many to draw in time.",
-            hint="Name fewer meshes, pass fewer --views, or use --style shaded, "
-            "which Maya renders on the GPU.",
-        )
     wire = drawn and style != "silhouette" and not bool_param(params, "no_wire")
     if wire and not softrender.wire_fits(triangles, tile):
         wire = False

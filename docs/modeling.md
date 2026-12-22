@@ -27,7 +27,7 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 
 All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer: it hides every other mesh, curve and surface while it draws (`hidden` in the result counts them; one whose visibility is locked or driven stays), framed on the named nodes. Lights stay as they are. With no names and no selection it draws the scene as it is.
 
-Edges are left out when they would merge into a blob: past about 10000 triangles for a 400 px tile, 40000 for an 800 px one. The result then has `wire: false` and a `note`. `--no-wire` leaves them out on purpose. Drawing is refused above 3 million triangles times views, and stops with an error after 30 seconds; `shaded` has no such limit.
+Edges are left out when they would merge into a blob: past about 10000 triangles for a 400 px tile, 40000 for an 800 px one. The result then has `wire: false` and a `note`. `--no-wire` leaves them out on purpose. Above 3 million triangles times views a call without `--style` draws `shaded` by itself: `style` in the result says so and `note` names what is not in the picture. A style you name is refused there. Drawing stops with an error after 30 seconds; `shaded` has no such limits.
 
 `--section x`, `y` or `z` cuts the model with a plane across that world axis, through the middle of the model or at a position (`--section y=12.5`), and adds a tile that looks at the cut from the plus side. The cut line is red. In `shaded` the cut is the camera's near clip plane.
 

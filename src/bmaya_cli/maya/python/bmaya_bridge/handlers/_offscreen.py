@@ -77,6 +77,13 @@ UNTONEMAPPED_VIEW = "Un-tone-mapped"
 TEXTURE_CLAMP = "hardwareRenderingGlobals.enableTextureMaxRes"
 
 
+AUTO_TEXTURE_LIMIT = 2048
+
+
+# The textures over the limit that a shot has loaded whole: file node UUID, path, time written.
+WHOLE_TEXTURES: set[tuple[str, str, float]] = set()
+
+
 PICTURE_SETTINGS = (
     ("hardwareRenderingGlobals.multiSampleEnable", True),
     ("hardwareRenderingGlobals.multiSampleCount", 4),
@@ -262,7 +269,10 @@ def viewer_transform(light: str) -> Iterator[None]:
 
 def texture_limit() -> int:
     if cmds.getAttr("hardwareRenderingGlobals.textureMaxResMode") == 0:
-        return int(cmds.getAttr("hardwareRenderingGlobals.textureAutoMaxResolution"))
+        # The first render writes what the GPU could take here (32768) and goes on clamping
+        # at the default, so a larger value is not the limit in force.
+        auto = int(cmds.getAttr("hardwareRenderingGlobals.textureAutoMaxResolution"))
+        return min(auto, AUTO_TEXTURE_LIMIT)
     return int(cmds.getAttr("hardwareRenderingGlobals.textureMaxResolution"))
 
 
@@ -274,28 +284,33 @@ def texture_files(node: str) -> list[str]:
     return [path] if path and os.path.isfile(path) else []
 
 
-def has_textures_over(limit: int) -> bool:
+def textures_over(limit: int) -> set[tuple[str, str, float]]:
     # QImageReader reads the header only; getAttr .outSize loads the whole image.
     reader = qt_gui().QImageReader
+    found = set()
     for node in cmds.ls(type="file") or []:
         for path in texture_files(node)[:1]:
             size = reader(path).size()
             if max(size.width(), size.height()) > limit:
-                return True
-    return False
+                found.add((cmds.ls(node, uuid=True)[0], path, os.path.getmtime(path)))
+    return found
 
 
 @contextlib.contextmanager
 def full_size_textures() -> Iterator[None]:
     # Without a window, the viewport's texture downscaling draws every texture above the
-    # limit as flat grey. The shot turns it off and reloads; files on disk are untouched.
-    if not cmds.getAttr(TEXTURE_CLAMP) or not has_textures_over(texture_limit()):
+    # limit as flat grey or as green and black garbage. The shot turns it off; a texture
+    # drawn with it on stays broken until a reload. Files on disk are untouched.
+    large = textures_over(texture_limit()) if cmds.getAttr(TEXTURE_CLAMP) else set()
+    if not large:
         yield
         return
     cmds.setAttr(TEXTURE_CLAMP, False)
     try:
-        cmds.ogs(reloadTextures=True)
+        if not large <= WHOLE_TEXTURES:
+            cmds.ogs(reloadTextures=True)
         yield
+        WHOLE_TEXTURES.update(large)
     finally:
         cmds.setAttr(TEXTURE_CLAMP, True)
 
