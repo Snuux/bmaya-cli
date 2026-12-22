@@ -26,9 +26,9 @@ from bmaya_cli.install import (
 
 NAME = "maya-glb-io"
 MODULE_NAME = "maya_glb_io"
-VERSION = "1.3.1"
-URL = "https://github.com/Snuux/maya-glb-io/releases/download/v1.3.1/maya-glb-io-v1.3.1.zip"
-SHA256 = "e3c50b7545b7313a71bdc5127622dcb3744de37383c7c465c8453493390fa5aa"
+VERSION = "1.3.2"
+URL = "https://github.com/Snuux/maya-glb-io/releases/download/v1.3.2/maya-glb-io-v1.3.2.zip"
+SHA256 = "a20857f90aaa07d58141106d7968a9840226d57fc5fc1e051a392b9b01515923"
 SOURCE = "https://github.com/Snuux/maya-glb-io"
 ARCHIVE_ROOT = "maya-glb-io"
 KEPT = ("scripts", "plug-ins", "LICENSE", "CHANGELOG.md", "README.md")

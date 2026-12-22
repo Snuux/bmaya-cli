@@ -398,10 +398,38 @@ def check_gltf_offset_skin() -> str:
     return "a skin moved since its bind is named; one bound off the origin exports in place"
 
 
+def check_gltf_import_units() -> str:
+    missing = library_missing()
+    if missing:
+        return missing
+    offset_case("off")
+    cmds.setAttr("shapes.weight[0]", 1)
+    path = str(WORK_DIR / "units.glb")
+    call("export_gltf", path=path, names="body", animation=True)
+    frames = (1, 10)
+    want = []
+    for frame in frames:
+        cmds.currentTime(frame)
+        want.append(maya_points("body"))
+
+    for unit in ("cm", "m", "mm"):
+        cmds.file(new=True, force=True)
+        cmds.currentUnit(linear=unit)
+        call("import_gltf", path=path)
+        cmds.currentUnit(linear="cm")
+        for frame, points in zip(frames, want, strict=True):
+            cmds.currentTime(frame)
+            off = gap(maya_points("body"), points)
+            assert off < 0.01, f"imported into {unit}, frame {frame}: {off:.3f} cm off"
+    cmds.file(new=True, force=True)
+    return "a GLB comes in at its real size in scenes in cm, m and mm"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("gltf saved options", check_gltf_saved_options),
     ("gltf meshopt", check_gltf_meshopt),
     ("gltf bent skin", check_gltf_bent_skin),
     ("gltf held envelope", check_gltf_held_envelope),
     ("gltf offset skin", check_gltf_offset_skin),
+    ("gltf import units", check_gltf_import_units),
 ]
