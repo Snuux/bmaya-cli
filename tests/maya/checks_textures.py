@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 from harness import WORK_DIR, assert_read_only, call, expect_error
@@ -25,16 +26,19 @@ def check_get_textures() -> str:
     here.write_bytes(b"x")
     texture("one", here.as_posix())
     texture("gone", "C:/nowhere/x.png")
+    os.environ["BMAYA_CHECK_TEX"] = WORK_DIR.as_posix()
+    texture("variable", "$BMAYA_CHECK_TEX/here.png")
     try:
         whole = assert_read_only("get_textures")
-        assert whole["textures"]["total"] == 2 and whole["missing"] == 1, whole
+        assert whole["textures"]["total"] == 3 and whole["missing"] == 1, whole
         report = assert_read_only("get_textures", missing=True)
         items = report["textures"]["items"]
         assert [item["node"] for item in items] == ["gone"] and not items[0]["found"], report
         expect_error("get_textures", "No file texture node", names="lambert1")
     finally:
+        del os.environ["BMAYA_CHECK_TEX"]
         cmds.file(new=True, force=True)
-    return "2 nodes, 1 not on disk"
+    return "3 nodes, 1 not on disk, a path with a variable found"
 
 
 def check_edit_textures() -> str:
