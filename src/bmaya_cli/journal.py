@@ -1,13 +1,17 @@
 import json
-import os
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from bmaya_cli.processes import pid_alive
+
 SESSION_LOG = re.compile(r"^(\d{8}-\d{6})-(\d+)\.log$")
-LIFECYCLE = ("bridge_start", "bridge_stop")
+KILLED = "killed"
+ENDINGS = ("bridge_stop", KILLED)
+SCENE_EVENTS = ("bridge_start", "scene_opened", "scene_new", "scene_saved")
 PARAMS_WIDTH = 100
 CODE_LINES = 5
 
@@ -111,16 +115,40 @@ def pending_command(records: list[dict[str, Any]]) -> dict[str, Any] | None:
     return pending
 
 
-def stopped_cleanly(records: list[dict[str, Any]]) -> bool:
-    lifecycle = [record["event"] for record in records if record.get("event") in LIFECYCLE]
-    return bool(lifecycle) and lifecycle[-1] == "bridge_stop"
+def ending(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The record that says the session was ended on purpose; None while it runs and after a
+    crash. A bridge can be stopped and started again in one Maya, so the last one counts."""
+    last = None
+    for record in records:
+        if record.get("event") == "bridge_start":
+            last = None
+        elif record.get("event") in ENDINGS:
+            last = record
+    return last
+
+
+def last_scene(records: list[dict[str, Any]]) -> str | None:
+    """The scene file open at the end of the journal: "" for one never saved, None when the
+    journal does not say."""
+    scenes = [record.get("scene") for record in records if record.get("event") in SCENE_EVENTS]
+    return scenes[-1] if scenes else None
+
+
+def append_record(path: Path, event: str, **fields: object) -> None:
+    """Only for the journal of a Maya that is gone: a live one writes its own."""
+    stamp = datetime.now().isoformat(timespec="milliseconds")
+    line = json.dumps({"t": stamp, "event": event, **fields}, ensure_ascii=False)
+    # The process may have died in the middle of a line.
+    cut = not path.read_bytes().endswith(b"\n")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"\n{line}\n" if cut else f"{line}\n")
 
 
 def find_crashes(directory: Path) -> list[Crash]:
     crashes = []
     for log in session_logs(directory):
         records = read_records(log.path)
-        if not records or stopped_cleanly(records) or pid_alive(log.pid):
+        if not records or ending(records) or pid_alive(log.pid):
             continue
         crashes.append(
             Crash(
@@ -140,47 +168,6 @@ def tail_lines(path: Path, count: int) -> list[str]:
         return []
     lines = [line for line in lines if line.strip()]
     return lines[-count:]
-
-
-def pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    if os.name == "nt":
-        return _windows_pid_alive(pid)
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def _windows_pid_alive(pid: int) -> bool:
-    # Never os.kill on Windows: any signal there terminates the process.
-    import ctypes
-    from ctypes import wintypes
-
-    query_limited_information = 0x1000
-    still_active = 259
-    access_denied = 5
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-
-    handle = kernel32.OpenProcess(query_limited_information, False, pid)
-    if not handle:
-        return ctypes.get_last_error() == access_denied
-    try:
-        code = wintypes.DWORD()
-        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
-            return True
-        return code.value == still_active
-    finally:
-        kernel32.CloseHandle(handle)
 
 
 def clock(record: dict[str, Any]) -> str:

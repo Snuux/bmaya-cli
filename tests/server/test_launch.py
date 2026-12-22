@@ -316,3 +316,27 @@ def test_sessions_report_clients_and_headless(home: Path, make_bridge: BridgeFac
     session = manager.list_sessions()["sessions"][0]
     assert session["clients"] == 2
     assert "headless" not in session
+
+
+def test_launch_keeps_the_newest_logs_and_those_of_a_running_maya(
+    tmp_path: Path, no_override: None, spawned: list[list[str]]
+) -> None:
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    old = [logs / f"launch-20261101-1000{second:02}.log" for second in range(40)]
+    for path in old:
+        path.write_text("bmaya started this Maya as pid 0\n", encoding="utf-8")
+    running = old[0]
+    running.write_text(f"output\nbmaya started this Maya as pid {os.getpid()}\n", encoding="utf-8")
+    foreign = [
+        logs / name for name in ("20261101-090000-7.log", "launch-notes.log", "bootstrap-error.log")
+    ]
+    for path in foreign:
+        path.write_text("", encoding="utf-8")
+
+    make_install(tmp_path / "apps", "Maya2027")
+    started = Launcher(tmp_path, search_roots=[tmp_path / "apps"]).start()
+
+    assert started.log is not None
+    kept = {running, *old[-(launch.LOGS_KEPT - 1) :], started.log, *foreign}
+    assert set(logs.iterdir()) == kept

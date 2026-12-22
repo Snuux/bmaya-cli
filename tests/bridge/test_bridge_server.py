@@ -233,9 +233,13 @@ def test_a_command_queued_behind_another_says_it_waits(
     worker.start()
     assert started.wait(5)
     reply = second.call("echo", {"n": 1})
-    assert "waiting behind another client's command" in reply["error"]["message"]
+    behind = "behind the command 'blocking' of client 'first' (running since "
+    assert behind in reply["error"]["message"]
     queued = second.call("late_result", {"wait": 0})
-    assert "waiting" in queued["error"]["message"], queued
+    assert behind in queued["error"]["message"], queued
+    own = Client(bridge.port, bridge.token, name="first")
+    assert "behind your own command 'blocking'" in own.call("echo")["error"]["message"]
+    own.close()
     release.set()
     worker.join(5)
     assert second.call("late_result", {"wait": 5})["ok"] is True
@@ -293,14 +297,14 @@ def test_registry_file_lifecycle(home: Path, journal: Journal) -> None:
     assert info["maya_version"] == "2027"
     assert info["scene"] == "C:/a.ma"
     assert info["started"]
-    bridge.set_scene("C:/b.ma")
+    bridge.set_scene("C:/b.ma", "scene_opened")
     assert json.loads(path.read_text(encoding="utf-8"))["scene"] == "C:/b.ma"
     bridge.stop()
     bridge.stop()
     assert not path.exists()
     assert not bridge.running
     names = [record["event"] for record in read_journal(journal.path)]
-    assert names == ["bridge_start", "bridge_stop"]
+    assert names == ["bridge_start", "scene_opened", "bridge_stop"]
 
 
 def test_client_connect_and_disconnect_are_journaled(
@@ -397,3 +401,42 @@ def test_start_refuses_batch_maya_without_a_scheduler(
         if server._journal is not None:
             server._journal.close()
             server._journal = None
+
+
+@pytest.mark.parametrize("headless", [True, False])
+def test_a_stop_that_waits_names_the_way_to_end_a_windowless_maya(
+    make_bridge: Callable[..., BridgeServer], headless: bool
+) -> None:
+    bridge = make_bridge({"stop": echo, "echo": echo}, timeout=0.05, schedule=lambda callback: None)
+    bridge.headless = headless
+    client = Client(bridge.port, bridge.token)
+    stop = client.call("stop")["error"]
+    assert stop["message"].endswith("waiting for Maya's main thread after 0.05 seconds.")
+    late = client.call("late_result", {"wait": 0})["error"]
+    for error in (stop, late):
+        assert (f"`bmaya stop --kill {bridge.pid}`" in error["hint"]) is headless
+    assert "--kill" not in client.call("echo")["error"]["hint"]
+    client.close()
+
+
+def test_every_scene_change_reaches_the_journal_and_the_registry(
+    make_bridge: Callable[..., BridgeServer], journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge = make_bridge({})
+    monkeypatch.setattr(server, "_bridge", bridge)
+    monkeypatch.setattr(server, "_take_baseline", lambda *args, **kwargs: None)
+    changes = [
+        (server._on_scene_opened, "scene_opened", "C:/a.ma"),
+        (server._on_scene_saved, "scene_saved", "C:/b.ma"),
+        (server._on_scene_new, "scene_new", ""),
+    ]
+    for callback, event, scene in changes:
+        monkeypatch.setattr(server, "_scene_name", lambda scene=scene: scene)
+        callback()
+        assert [record["scene"] for record in events(journal, event)] == [scene]
+        registered = json.loads(registry.session_path().read_text(encoding="utf-8"))
+        assert registered["scene"] == scene
+
+    monkeypatch.setattr(server, "_scene_name", lambda: "C:/temp/b[Recovered-me.2026-12-22].ma")
+    server._on_scene_saved()
+    assert len(events(journal, "scene_saved")) == 1

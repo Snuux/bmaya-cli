@@ -17,6 +17,7 @@ from bmaya_bridge.errors import TIMEOUT, WAIT_HINT, BridgeError, error_payload
 from bmaya_bridge.journal import Journal
 
 DEFAULT_TIMEOUT = 50.0
+START_GRACE_SECONDS = 0.3
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 Scheduler = Callable[[Callable[[], None]], None]
@@ -57,6 +58,7 @@ class Job:
         self.params = params
         self.undo_chunk = undo_chunk
         self.started = ""
+        self.begun = threading.Event()
         self.done = threading.Event()
         self.ok = False
         self.result: dict[str, Any] | None = None
@@ -101,8 +103,10 @@ class Dispatcher:
         params: dict[str, Any],
         undo_chunk: bool = True,
         wait: float | None = None,
+        late_hint: str = WAIT_HINT,
     ) -> Job:
-        """`wait` is how long the caller will wait for the reply, when less than the timeout."""
+        """`wait` is how long the caller will wait for the reply, when less than the timeout;
+        `late_hint` is what to tell it when the reply does not come by then."""
         seconds = self.timeout if wait is None else max(0.0, min(self.timeout, wait))
         job = Job(request_id, client, command, handler, params, undo_chunk)
         with self._queue_lock:
@@ -110,16 +114,34 @@ class Dispatcher:
         self._schedule(self._run_next)
         if job.done.wait(seconds):
             return job
+        if self._running is None:
+            # An idle Maya is about to take it: `--wait 0` gets here before the main thread wakes.
+            job.begun.wait(START_GRACE_SECONDS)
         self.journal.event("timeout", id=request_id, command=command, seconds=seconds)
         self.late[client] = job
         late = Job(request_id, client, command, handler, params)
-        state = "running" if job.started else "waiting behind another client's command"
         late.error = {
             "type": TIMEOUT,
-            "message": f"'{command}' is still {state} in Maya after {seconds:g} seconds.",
-            "hint": WAIT_HINT,
+            "message": self.unfinished(job, f" after {seconds:g} seconds"),
+            "hint": late_hint,
         }
         return late
+
+    def unfinished(self, job: Job, after: str = "") -> str:
+        """Says that a job has not ended, and whose command holds the main thread when that is
+        what it waits for."""
+        running = self._running
+        if job.started:
+            return f"'{job.command}' is still running in Maya{after} (since {job.started})."
+        waiting = f"'{job.command}' is still waiting for Maya's main thread{after}"
+        if running is None:
+            return f"{waiting}."
+        whose = "your own command" if running.client == job.client else "the command"
+        owner = "" if running.client == job.client else f" of client '{running.client}'"
+        return (
+            f"{waiting}, behind {whose} '{running.command}'{owner} "
+            f"(running since {running.started})."
+        )
 
     def late_job(self, client: str, wait: float) -> Job | None:
         """The caller's last command that outran its reply, ended or still running; None when
@@ -148,8 +170,9 @@ class Dispatcher:
                 self._run(job)
 
     def _run(self, job: Job) -> None:
-        self._running = job
         job.started = datetime.now().isoformat(timespec="milliseconds")
+        self._running = job
+        job.begun.set()
         started = time.perf_counter()
         details = ""
         try:

@@ -1,16 +1,32 @@
 import json
 import logging
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from bmaya_cli.client import BridgeClient, BridgeCommandError, BridgeConnectionError
-from bmaya_cli.journal import find_session_log, read_records, stopped_cleanly
+from bmaya_cli.client import (
+    BridgeClient,
+    BridgeCommandError,
+    BridgeConnectionError,
+    default_client_label,
+)
+from bmaya_cli.journal import (
+    KILLED,
+    append_record,
+    ending,
+    find_session_log,
+    last_scene,
+    pending_command,
+    read_records,
+)
 from bmaya_cli.launch import Launch, Launcher, LaunchError
+from bmaya_cli.processes import PidReused, end_process
 from bmaya_cli.state import ClientState, StateStore
 
 logger = logging.getLogger(__name__)
@@ -19,6 +35,12 @@ PING_TIMEOUT = 3.0
 LAUNCH_WAIT = 40.0
 LAUNCH_POLL = 0.5
 LATE_STEP = 40.0
+# How long a client counts as working in a Maya; bmaya_bridge.clients has the same number.
+RECENT_CLIENT_SECONDS = 600.0
+KILL_RECORD_WAIT = 0.5
+KILL_RECORD_POLL = 0.05
+# A path of only these characters needs no quotes in any shell.
+PLAIN_PATH = re.compile(r"[\w./:~+-]+")
 
 
 class SessionError(Exception):
@@ -46,6 +68,7 @@ class Session:
     busy: bool
     clients: int = 0
     headless: bool = False
+    started: str = ""
 
     @property
     def scene_name(self) -> str:
@@ -229,6 +252,82 @@ class SessionManager:
         except BridgeConnectionError as exc:
             raise self._explain_failure(session, exc) from exc
 
+    def kill(self, force: bool, wait: float) -> dict[str, Any]:
+        """Ends a windowless Maya from outside. Nothing here waits for a reply: a C++ command
+        that hangs may hold the GIL, and then the bridge cannot answer at all."""
+        session = self.resolve()
+        if not session.headless:
+            raise SessionError(
+                f"Maya {session.describe()} has a window and belongs to the user, so it is not "
+                "ended from the command line. Ask the user to close it."
+            )
+        log = find_session_log(self.home / "logs", int(session.id))
+        records = read_records(log.path) if log is not None else []
+        label = self.label or default_client_label()
+        running = pending_command(records)
+        if not force:
+            self._refuse_shared_kill(session, records, label)
+            if running is None:
+                raise SessionError(
+                    f"No command is running in Maya session {session.id}, so it was not killed: "
+                    "`bmaya stop` ends it and guards unsaved changes. If it does not answer "
+                    "`bmaya stop`, use `bmaya stop --kill --force`."
+                )
+        try:
+            running_at = datetime.fromisoformat(session.started).timestamp()
+            gone = end_process(int(session.id), running_at, wait)
+        except PidReused as exc:
+            raise SessionError(
+                f"Process {session.id} started after this Maya did, so it is another program "
+                "now and was left alone. That Maya is gone: delete "
+                f"{self.sessions_dir / f'{session.id}.json'}."
+            ) from exc
+        if not gone:
+            raise SessionError(
+                f"The process of Maya session {session.id} was told to end but is still there "
+                f"after {wait:g} seconds. Run `bmaya stop --kill {session.id}` again; if that "
+                f"does not help, ask the user to end process {session.id}."
+            )
+        command = running.get("command") if running is not None else None
+        if log is not None:
+            # Before the registry file goes, so that whoever finds this Maya gone also finds why.
+            append_record(log.path, KILLED, client=label, command=command)
+        self._prune(self.sessions_dir / f"{session.id}.json", session.id)
+        self.forget(session.id)
+        return {
+            "stopped": session.id,
+            "scene": session.scene,
+            "exited": True,
+            "killed": True,
+            "interrupted": command,
+        }
+
+    def _refuse_shared_kill(
+        self, session: Session, records: list[dict[str, Any]], label: str
+    ) -> None:
+        if not records:
+            raise SessionError(
+                f"Maya session {session.id} has no journal, so nothing says whether another "
+                "client works in it. Repeat with --force if nobody does."
+            )
+        running = pending_command(records)
+        starts = [record for record in records if record.get("event") == "start"]
+        for record in reversed(starts):
+            client = str(record.get("client") or "")
+            if client in ("", label):
+                continue
+            age = (datetime.now() - datetime.fromisoformat(str(record["t"]))).total_seconds()
+            if record is running:
+                did = f"is running {record.get('command')} in this Maya, for {int(age)} seconds now"
+            elif age <= RECENT_CLIENT_SECONDS:
+                did = f"ran {record.get('command')} in this Maya {int(age)} seconds ago"
+            else:
+                continue
+            raise SessionError(
+                f"Client '{client}' {did}, so that Maya was not ended: they would lose their work. "
+                "Repeat with --force only if the user asked for it."
+            )
+
     def _seconds_left(self) -> float:
         if self.deadline is None:
             return 0.0
@@ -306,6 +405,7 @@ class SessionManager:
             scene=str(data.get("scene", "")),
             busy=False,
             headless=bool(data.get("headless", False)),
+            started=str(data.get("started", "")),
         )
         probe = self._ping_client(port, token)
         try:
@@ -322,10 +422,8 @@ class SessionManager:
             return None
         finally:
             probe.close()
-        return Session(
-            id=session_id,
-            port=port,
-            token=token,
+        return replace(
+            session,
             maya_version=str(info.get("maya_version", session.maya_version)),
             scene=str(info.get("scene", session.scene)),
             busy=bool(info.get("busy", False)),
@@ -374,6 +472,7 @@ class SessionManager:
             if ping_error.refused:
                 self._prune(path, session.id)
                 logger.warning("session %s is lost", session.id)
+                self._await_ending(session.id)
                 message = self._lost_message(session.id)
                 self.forget(session.id)
                 return SessionError(message)
@@ -382,11 +481,17 @@ class SessionManager:
         finally:
             probe.close()
         if error.timed_out:
+            kill = ""
+            if last == "stop" and session.headless:
+                kill = (
+                    f" `bmaya stop --kill {session.id}` ends this Maya now; its unsaved work is "
+                    "lost."
+                )
             return BridgeConnectionError(
                 f"Maya session {session.id} did not reply in time to {last}. The command was "
                 "sent and may still be running, so do not send it again: `bmaya wait` prints its "
                 "result when it ends. It waits up to --wait seconds (default 100); repeat it "
-                "while it exits with code 3.",
+                f"while it exits with code 3.{kill}",
                 timed_out=True,
             )
         return BridgeConnectionError(
@@ -402,19 +507,45 @@ class SessionManager:
         )
 
     def _lost_message(self, session_id: str) -> str:
-        if self._was_stopped(session_id):
-            return f"Maya session {session_id} was stopped or closed. {self._next_step()}"
-        last = self._last_command.get(session_id)
-        sent = f" The last command sent to it was {last}." if last else ""
-        return (
-            f"Maya session {session_id} exited or crashed.{sent} "
-            f"{self._journal_note(session_id)} "
-            f"Unsaved work in it is gone; tell the user. {self._next_step()}"
-        )
+        records = self._records(session_id)
+        end = ending(records)
+        scene = self._scene_note(records)
+        if end is not None and end["event"] != KILLED:
+            return f"Maya session {session_id} was stopped or closed. {scene}{self._next_step()}"
+        if end is not None:
+            doing = f" while it ran {end['command']}" if end.get("command") else ""
+            what = (
+                f"Maya session {session_id} was ended by client '{end.get('client')}' with "
+                f"`bmaya stop --kill`{doing}."
+            )
+        else:
+            last = self._last_command.get(session_id)
+            sent = f" The last command sent to it was {last}." if last else ""
+            what = (
+                f"Maya session {session_id} exited or crashed.{sent} "
+                f"{self._journal_note(session_id)}"
+            )
+        return f"{what} Unsaved work in it is gone; tell the user. {scene}{self._next_step()}"
 
-    def _was_stopped(self, session_id: str) -> bool:
+    def _records(self, session_id: str) -> list[dict[str, Any]]:
         log = find_session_log(self.home / "logs", int(session_id))
-        return log is not None and stopped_cleanly(read_records(log.path))
+        return read_records(log.path) if log is not None else []
+
+    def _await_ending(self, session_id: str) -> None:
+        """`stop --kill` writes its record right after the process is gone, and the caller whose
+        command it interrupted can get here first."""
+        deadline = time.monotonic() + KILL_RECORD_WAIT
+        while ending(self._records(session_id)) is None and time.monotonic() < deadline:
+            time.sleep(KILL_RECORD_POLL)
+
+    def _scene_note(self, records: list[dict[str, Any]]) -> str:
+        scene = last_scene(records)
+        if scene is None:
+            return ""
+        if not scene:
+            return "Its scene was never saved to a file. "
+        path = scene if PLAIN_PATH.fullmatch(scene) else f'"{scene}"'
+        return f"Its scene was {scene}; `bmaya file open {path}` opens it as last saved. "
 
     def _next_step(self) -> str:
         if self.launcher is None:

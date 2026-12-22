@@ -41,6 +41,12 @@ MAX_FRAME = 16 * 1024 * 1024
 HEADER = struct.Struct(">I")
 ACCEPT_POLL_SECONDS = 0.5
 LATE_WAIT = 40.0
+RECOVERY_MARK = "[Recovered-"
+
+KILL_HINT = (
+    "The stop was not cancelled and runs as soon as Maya gets to it. If the command before it "
+    "hangs, `bmaya stop --kill {pid}` ends this Maya now; its unsaved work is lost."
+)
 
 CommandSource = Callable[[], Mapping[str, Handler]]
 NameSource = Callable[[], Collection[str]]
@@ -186,8 +192,9 @@ class BridgeServer:
         if thread is not None and thread is not threading.current_thread():
             thread.join(ACCEPT_POLL_SECONDS * 4)
 
-    def set_scene(self, scene: str) -> None:
+    def set_scene(self, scene: str, event: str) -> None:
         self.scene = scene
+        self.journal.event(event, scene=scene)
         with self._lock:
             if self._listener is not None:
                 self._write_registry()
@@ -227,14 +234,17 @@ class BridgeServer:
             return error_response(
                 request_id,
                 TIMEOUT,
-                f"'{job.command}' is still running in Maya, since {job.started}."
-                if job.started
-                else f"'{job.command}' is still waiting in Maya behind another client's command.",
-                WAIT_HINT,
+                self.dispatcher.unfinished(job),
+                self._late_hint(job.command),
             )
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}
         return {"id": request_id, "ok": True, "result": job.result}
+
+    def _late_hint(self, command: str) -> str:
+        if command == "stop" and self.headless:
+            return KILL_HINT.format(pid=self.pid)
+        return WAIT_HINT
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any]:
         request_id = request.get("id")
@@ -279,7 +289,16 @@ class BridgeServer:
         wait = request.get("wait")
         if not isinstance(wait, (int, float)):
             wait = None
-        job = self.dispatcher.submit(request_id, client, command, handler, params, chunked, wait)
+        job = self.dispatcher.submit(
+            request_id,
+            client,
+            command,
+            handler,
+            params,
+            chunked,
+            wait,
+            self._late_hint(command),
+        )
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}
         return {"id": request_id, "ok": True, "result": job.result}
@@ -522,28 +541,26 @@ def _remove_maya_callbacks() -> None:
 
 
 def _on_scene_opened(*_: object) -> None:
-    bridge = _bridge
-    if bridge is None or not bridge.running:
-        return
-    scene = _scene_name()
-    bridge.set_scene(scene)
-    bridge.journal.event("scene_opened", scene=scene)
+    _note_scene("scene_opened")
     _take_baseline("opened")
 
 
-def _on_scene_renamed(*_: object) -> None:
+def _note_scene(event: str) -> None:
     bridge = _bridge
     if bridge is not None and bridge.running:
-        bridge.set_scene(_scene_name())
+        bridge.set_scene(_scene_name(), event)
 
 
 def _on_scene_new(*_: object) -> None:
-    _on_scene_renamed()
+    _note_scene("scene_new")
     _take_baseline("new")
 
 
 def _on_scene_saved(*_: object) -> None:
-    _on_scene_renamed()
+    if RECOVERY_MARK in _scene_name():
+        # A crashing Maya saves its scene under such a name in the temp folder on its way out.
+        return
+    _note_scene("scene_saved")
     _take_baseline("saved", only_if_clean=True)
 
 

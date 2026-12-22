@@ -58,11 +58,15 @@ def make_commands(scene: str) -> dict[str, Callable[[dict[str, Any]], dict[str, 
     def undo(params: dict[str, Any]) -> dict[str, Any]:
         return {"undone": 0, "queue_empty": True}
 
+    def stop(params: dict[str, Any]) -> dict[str, Any]:
+        return {"stopped": True}
+
     return {
         "get_scene_info": get_scene_info,
         "get_object_info": get_object_info,
         "execute_maya_code": execute_maya_code,
         "undo": undo,
+        "stop": stop,
     }
 
 
@@ -70,6 +74,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--scene", default="")
     parser.add_argument("--timeout", type=float, default=5.0)
+    parser.add_argument("--headless", action="store_true")
     args = parser.parse_args()
 
     commands = make_commands(args.scene)
@@ -83,6 +88,7 @@ def main() -> int:
         maya_version="2027",
         scene=args.scene,
         no_undo_chunk=lambda: {"undo"},
+        headless=args.headless,
     )
     port = bridge.start()
     print(f"READY {port} {bridge.pid}", flush=True)
