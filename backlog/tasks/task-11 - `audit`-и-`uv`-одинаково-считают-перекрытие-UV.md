@@ -1,9 +1,15 @@
 ---
 id: TASK-11
 title: '`audit` и `uv` одинаково считают перекрытие UV'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T00:11:59Z'
+updated_date: '2026-12-22T01:23:16Z'
+field_updated_at:
+  status: '2026-12-22T01:23:16.117Z'
+  assignee: '2026-12-22T01:23:16.117Z'
+  content: '2026-12-22T01:23:16.117Z'
 labels:
   - audit
   - uv
@@ -17,6 +23,9 @@ ordinal: 11000
 workflow_history:
   - at: '2026-12-22T00:11:59Z'
     status: To Do
+  - at: '2026-12-22T01:23:16Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -31,3 +40,9 @@ workflow_history:
 - [ ] #2 Правка, не меняющая UV и список граней, не меняет число
 - [ ] #3 Текст в `issues` говорит, что намеренное перекрытие допустимо
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+next по видам проблем; перекрытие UV считать одной функцией uvcheck для audit и uv.
+<!-- SECTION:PLAN:END -->

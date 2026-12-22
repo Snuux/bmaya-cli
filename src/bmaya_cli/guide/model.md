@@ -6,7 +6,7 @@ Building geometry is plain `bmaya exec`. You cannot see the model, so check it i
 2. Build in small steps, one `exec` each, with Maya's tools (recipes below), not vertex by vertex: booleans, mirror, bevel, extrude, bridge, and `remesh`, `reduce`, `cleanup` for whole-mesh work.
 3. After each step:
    - `bmaya views NAME -o views.png` and open it.
-   - `bmaya audit NAME`: counts, size, and what is wrong for a game (n-gons, non-manifold, inward normals, UVs, history, stray or instanced shapes, the opposite flag).
+   - `bmaya audit NAME`: counts, size, and what is wrong for a game (n-gons, non-manifold, inward normals, UVs, history, stray or instanced shapes, the opposite flag). Its `next` names the command for each issue that has one.
    - `bmaya diff NAME` when the step edited an existing mesh (`bmaya diff NAME --mark` before it).
 4. Before export: `bmaya cleanup NAME` if the audit lists geometry issues, freeze transforms, delete history, `bmaya audit` again (`bmaya guide export`).
 

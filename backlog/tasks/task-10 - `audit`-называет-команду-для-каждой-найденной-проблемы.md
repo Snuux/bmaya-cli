@@ -1,9 +1,15 @@
 ---
 id: TASK-10
 title: '`audit` называет команду для каждой найденной проблемы'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-22T00:11:58Z'
+updated_date: '2026-12-22T01:23:10Z'
+field_updated_at:
+  status: '2026-12-22T01:23:10.426Z'
+  assignee: '2026-12-22T01:23:10.426Z'
+  content: '2026-12-22T01:23:10.426Z'
 labels:
   - audit
 dependencies: []
@@ -15,6 +21,9 @@ ordinal: 10000
 workflow_history:
   - at: '2026-12-22T00:11:58Z'
     status: To Do
+  - at: '2026-12-22T01:23:10Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -29,3 +38,9 @@ workflow_history:
 - [ ] #2 Если готовой команды нет, `next` её не выдумывает
 - [ ] #3 Меш без проблем отвечает без `next`
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+next по видам проблем; перекрытие UV считать одной функцией uvcheck для audit и uv.
+<!-- SECTION:PLAN:END -->

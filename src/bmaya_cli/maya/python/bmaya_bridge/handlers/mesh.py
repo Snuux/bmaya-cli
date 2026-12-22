@@ -8,7 +8,7 @@ from typing import Any, NamedTuple
 import maya.api.OpenMaya as om
 from maya import cmds
 
-from bmaya_bridge import clients, meshcheck, skinweights
+from bmaya_bridge import clients, meshcheck, skinweights, uvcheck
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
     bool_param,
@@ -25,8 +25,8 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
-from bmaya_bridge.handlers._shapes import locked_normals, shape_problems
-from bmaya_bridge.handlers._skin import audit_skin
+from bmaya_bridge.handlers._shapes import facts_of, locked_normals, shape_problems
+from bmaya_bridge.handlers._skin import BUDGET, audit_skin, clusters_of
 from bmaya_bridge.handlers._zone import required
 from bmaya_bridge.meshcheck import Face, Vec
 
@@ -35,12 +35,12 @@ AREA_EPSILON = 1e-8
 LENGTH_EPSILON = 1e-5
 TRANSFORM_EPSILON = 1e-4
 UV_EPSILON = 1e-6
-OVERLAP_FACES = 50000
 SYMMETRY_TOLERANCE = 1e-3
 MOVE_TOLERANCE = 1e-5
 UV_MOVE_TOLERANCE = 1e-6
 MARKS_KEPT = 20
 AUDIT_SECONDS = 30.0
+FIX_NAMES_SHOWN = 5
 AXES = "xyz"
 
 DEFAULT_NAME = re.compile(
@@ -201,21 +201,21 @@ def face_kinds(faces: list[Face]) -> dict[str, int]:
     return kinds
 
 
-def uv_stats(mesh: om.MFnMesh, shape: str, face_count: int) -> dict[str, int]:
+def uv_stats(mesh: om.MFnMesh) -> dict[str, float]:
     us, vs = mesh.getUVs()
     low, high = -UV_EPSILON, 1.0 + UV_EPSILON
     outside = 0
     for index in range(len(us)):
         if not (low <= us[index] <= high and low <= vs[index] <= high):
             outside += 1
-    stats = {"outside": outside}
-    counts, indices = mesh.getAssignedUVs()
-    face_uvs = [[(us[i], vs[i]) for i in face] for face in split_by(counts, indices)]
-    stats["flipped"] = meshcheck.flipped_uv_faces(face_uvs)
-    if face_count <= OVERLAP_FACES:
-        found = cmds.polyUVOverlap(shape + ".f[*]", overlappingComponents=True) or []
-        stats["overlapping"] = len(cmds.ls(found, flatten=True) or [])
-    return stats
+    uvs = [(us[index], vs[index]) for index in range(len(us))]
+    face_uvs = split_by(*mesh.getAssignedUVs())
+    corners = [[uvs[index] for index in face] for face in face_uvs]
+    return {
+        "outside": outside,
+        "flipped": meshcheck.flipped_uv_faces(corners),
+        "overlap": uvcheck.overlap_share(uvs, face_uvs),
+    }
 
 
 def parse_axis(raw: str, flag: str) -> int | None:
@@ -277,7 +277,7 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
     materials, default_material = material_count(shape)
     polygons = read_faces(mesh)
     wound = meshcheck.winding(read_points(mesh, om.MSpace.kObject), polygons)
-    uvs = uv_stats(mesh, shape, len(polygons)) if uv_count else {}
+    uvs = uv_stats(mesh) if uv_count else {}
 
     issues = []
     checks = [
@@ -302,8 +302,8 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
         issues.append("no UVs")
     elif faces["no_uv"]:
         issues.append(f"{faces['no_uv']} faces without UVs")
-    if uvs.get("overlapping"):
-        issues.append(f"{uvs['overlapping']} overlapping UV faces")
+    if uvs.get("overlap"):
+        issues.append(uvcheck.overlap_issue(uvs["overlap"]))
     if len(uv_sets) > 1:
         issues.append(f"{len(uv_sets)} UV sets")
     if materials == 0:
@@ -342,6 +342,8 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
         entry["uvs_outside_01"] = uvs["outside"]
     if uvs.get("flipped"):
         entry["flipped_uv_faces"] = uvs["flipped"]
+    if uvs.get("overlap"):
+        entry["overlap"] = uvs["overlap"]
     color_sets = mesh.getColorSetNames()
     if color_sets:
         entry["color_sets"] = list(color_sets)
@@ -356,6 +358,139 @@ def audit_one(shape: str, symmetry_axis: int | None = None) -> dict[str, Any]:
             )
     entry["issues"] = issues
     return entry
+
+
+def is_deformed(shape: str) -> bool:
+    history = cmds.listHistory(shape, pruneDagObjects=True) or []
+    return any(cmds.objectType(node, isAType="geometryFilter") for node in history)
+
+
+def can_freeze(shape: str, transform: str) -> bool:
+    """Whether freezing or moving the pivot changes nothing but the numbers."""
+    if is_deformed(shape) or len(cmds.listRelatives(shape, allParents=True) or []) > 1:
+        return False
+    if cmds.listRelatives(transform, children=True, type="transform"):
+        return False
+    for attribute in ("translate", "rotate", "scale"):
+        for plug in [attribute] + [attribute + axis for axis in "XYZ"]:
+            path = f"{transform}.{plug}"
+            if cmds.getAttr(path, lock=True) or cmds.listConnections(path, destination=False):
+                return False
+    return True
+
+
+def fixes_of(shape: str, issues: list[str]) -> list[tuple[str, str]]:
+    """(kind of fix, node it is run on) for the issues of one mesh that a command handles."""
+    transform = transform_of(shape)
+    name = display_name(transform)
+    found = "\n".join(issues)
+    # The mesh commands take a name that holds one mesh.
+    alone = len(meshes_under(transform)) == 1
+    kinds = []
+    if alone:
+        cleanable = (
+            "zero-length edges",
+            "flipped winding",
+            "normals point inward",
+            "opposite flag",
+        )
+        if any(text in found for text in cleanable):
+            kinds.append("cleanup")
+        clusters = len(clusters_of(shape))
+        if clusters == 1:
+            if "influences" in found:
+                kinds.append("max")
+            if "do not add up to 1" in found:
+                kinds.append("normalize")
+            if "unweighted verts" in found:
+                kinds.append("unweighted")
+    out = [(kind, name) for kind in kinds]
+    if "unused intermediate shapes" in found:
+        for other in cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []:
+            facts = facts_of(other)
+            if facts.intermediate and not facts.feeds:
+                out.append(("unused", display_name(other)))
+    if "construction history" in found and not is_deformed(shape):
+        out.append(("history", name))
+    unfrozen = "unfrozen transform" in issues
+    if (unfrozen or "pivot not at origin" in issues) and can_freeze(shape, transform):
+        out.append(("freeze" if unfrozen else "pivot", name))
+    if alone:
+        if "UVs overlap" in found:
+            out.append(("overlap", name))
+        if any(issue.endswith(" UV sets") for issue in issues):
+            out.append(("uv_sets", name))
+        if any(issue.endswith(" materials") for issue in issues):
+            out.append(("materials", name))
+    return out
+
+
+def on_each(command: str, names: list[str]) -> str:
+    """A command that takes one mesh: with its name, or NAME and the meshes to run it on."""
+    if len(names) == 1:
+        name = f'"{names[0]}"' if "|" in names[0] else names[0]
+        return f"`bmaya {command.format(name)}`"
+    listed = ", ".join(names[:FIX_NAMES_SHOWN])
+    if len(names) > FIX_NAMES_SHOWN:
+        listed += f" and {len(names) - FIX_NAMES_SHOWN} more"
+    return f"`bmaya {command.format('NAME')}` for {listed}"
+
+
+def next_step(found: list[tuple[str, str]]) -> str:
+    names: dict[str, list[str]] = {}
+    for kind, name in found:
+        listed = names.setdefault(kind, [])
+        if name not in listed:
+            listed.append(name)
+    commands = {
+        "cleanup": (
+            "cleanup {}",
+            "merges doubled vertices, turns faces outward and clears the opposite flag",
+        ),
+        "max": ("skin {} --max " + str(BUDGET), "cuts the influences"),
+        "normalize": ("skin {} --normalize", "makes the weights add up to 1"),
+        "unweighted": ("skin {}", "lists unweighted vertices"),
+        "overlap": ("uv {} -o uv.png", "draws the overlapping faces red"),
+        "uv_sets": ("uv {}", "names the UV sets"),
+    }
+    calls = {
+        "unused": ("cmds.delete({})", "deletes the unused shapes"),
+        "history": ("cmds.delete({}, constructionHistory=True)", "deletes construction history"),
+        "freeze": (
+            "cmds.makeIdentity({0}, apply=True); cmds.xform({0}, pivots=(0, 0, 0))",
+            "freezes transforms and puts pivots at the origin, the shape stays (skip for a "
+            "pivot placed on purpose, like a hinge)",
+        ),
+        "pivot": (
+            "cmds.xform({}, pivots=(0, 0, 0))",
+            "puts pivots at the origin (skip for a pivot placed on purpose, like a hinge)",
+        ),
+    }
+    out = []
+    for kind in (
+        "cleanup",
+        "max",
+        "normalize",
+        "unweighted",
+        "unused",
+        "history",
+        "freeze",
+        "pivot",
+        "overlap",
+        "uv_sets",
+        "materials",
+    ):
+        if kind not in names:
+            continue
+        if kind in commands:
+            command, does = commands[kind]
+            out.append(f"{on_each(command, names[kind])} {does}")
+        elif kind in calls:
+            code, does = calls[kind]
+            out.append(f'`bmaya exec "{code.format(names[kind])}"` {does}')
+        else:
+            out.append("`bmaya scene --materials` shows which material is on which faces")
+    return "; ".join(out)
 
 
 class Mark(NamedTuple):
@@ -645,11 +780,15 @@ def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:
     axis = parse_axis(text_param(params, "symmetry"), "--symmetry")
     deadline = time.perf_counter() + AUDIT_SECONDS
     audited = []
+    fixes = []
     for shape in meshes[:MAX_MESHES]:
         if audited and time.perf_counter() > deadline:
             break
-        audited.append(audit_one(shape, axis))
-    return {
+        entry = audit_one(shape, axis)
+        audited.append(entry)
+        if entry["issues"]:
+            fixes.extend(fixes_of(shape, entry["issues"]))
+    result: dict[str, Any] = {
         "source": source,
         "meshes": audited,
         "shown": len(audited),
@@ -660,3 +799,6 @@ def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:
             "with_issues": sum(1 for entry in audited if entry["issues"]),
         },
     }
+    if fixes:
+        result["next"] = next_step(fixes)
+    return result

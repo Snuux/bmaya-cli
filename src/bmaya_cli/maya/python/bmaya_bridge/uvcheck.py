@@ -26,6 +26,8 @@ MISFITS = 1.5
 CROWDED_BAND = 0.5
 FEW_EDGES = 0.002
 PADDING_CAP = 16.0
+OVERLAP_SIZE = 1024
+OVERLAP_ROWS = 2_000_000
 
 
 class Shell(NamedTuple):
@@ -36,10 +38,9 @@ class Shell(NamedTuple):
 
 
 class Raster(NamedTuple):
-    """Which face covers each texel (-1 for none), and the texels two faces cover."""
+    """Which face covers each texel (-1 for none), and the pairs of shells that share one."""
 
     owner: array
-    overlap: int
     pairs: set[tuple[int, int]]
 
 
@@ -232,13 +233,10 @@ def raster(
     shell_of: Sequence[int],
     size: int,
 ) -> Raster:
-    """Paints each face's texels with its index. A texel that a second face also covers is
-    used twice: by another shell, or by a fold of the same one. Faces side by side never both
-    take a texel on their shared edge (`covered` gives it to one), so they do not count.
-    `overlap` counts texels used twice or more once."""
+    """Paints each face's texels of the 0-1 square with its index. A texel that a second face
+    also covers is used twice: by another shell, or by a fold of the same one. Faces side by
+    side never both take a texel on their shared edge (`covered` gives it to one)."""
     owner = array("i", [-1]) * (size * size)
-    twice = bytearray(size * size)
-    overlap = 0
     pairs: set[tuple[int, int]] = set()
     for face, ids in enumerate(face_uvs):
         if len(ids) < 3:
@@ -252,12 +250,78 @@ def raster(
             if other == -1:
                 owner[texel] = face
                 continue
-            if not twice[texel]:
-                twice[texel] = 1
-                overlap += 1
             pair = (shell_of[other], shell_of[face])
             pairs.add((min(pair), max(pair)))
-    return Raster(owner, overlap, pairs)
+    return Raster(owner, pairs)
+
+
+def overlap_share(uvs: Sequence[UV], face_uvs: Sequence[Sequence[int]]) -> float:
+    """The texture used twice or more, as a share of one 0-1 square of OVERLAP_SIZE texels a
+    side. Every UV tile counts, so tiles side by side (UDIM) do not overlap and the share can
+    pass 1. A texel under many faces counts once. `uv` and `audit` both report this."""
+    import numpy as np  # Maya ships it; the Python that runs pytest does not.
+
+    faces = [ids for ids in face_uvs if len(ids) >= 3]
+    if not faces:
+        return 0.0
+    sizes = np.array([len(ids) for ids in faces])
+    ids = np.fromiter((uv for face in faces for uv in face), np.int64, int(sizes.sum()))
+    spots = np.asarray(uvs, dtype=np.float64)[ids]
+    heads = np.cumsum(sizes) - sizes
+    before = np.arange(len(ids)) - 1
+    before[heads] = heads + sizes - 1
+    face_of = np.repeat(np.arange(len(faces)), sizes)
+    known = np.minimum.reduceat(np.isfinite(spots).all(axis=1), heads)
+    spots = np.where(known[face_of][:, None], spots, 0.0)
+
+    size = float(OVERLAP_SIZE)
+    rows_high = np.maximum.reduceat(spots[:, 1], heads) - np.minimum.reduceat(spots[:, 1], heads)
+    tall = float(rows_high.sum())
+    # UVs spread over thousands of tiles are measured with coarser texels, not for minutes.
+    if tall * size > OVERLAP_ROWS:
+        size = OVERLAP_ROWS / tall
+    spots = spots * size
+    x0, y0 = spots[before, 0], spots[before, 1]
+    x1, y1 = spots[:, 0], spots[:, 1]
+    # Lower end first: two faces on one edge then get the very same crossings.
+    swap = y1 < y0
+    low_x, high_x = np.where(swap, x1, x0), np.where(swap, x0, x1)
+    low_y, high_y = np.where(swap, y1, y0), np.where(swap, y0, y1)
+    first = np.ceil(low_y - 0.5).astype(np.int64)
+    count = np.ceil(high_y - 0.5).astype(np.int64) - first
+    edge = np.repeat(np.arange(len(ids)), count)
+    if not len(edge):
+        return 0.0
+    row = np.arange(len(edge)) - np.repeat(np.cumsum(count) - count, count) + first[edge]
+    slope = (high_x - low_x) / np.where(count > 0, high_y - low_y, 1.0)
+    x = low_x[edge] + (row + 0.5 - low_y[edge]) * slope[edge]
+    # A face crosses a row an even number of times, so sorted neighbours pair into spans.
+    line = face_of[edge] * (int(row.max() - row.min()) + 1) + (row - row.min())
+    order = np.lexsort((x, line))
+    column = np.ceil(x[order] - 0.5).astype(np.int64)
+    start, end = column[::2], column[1::2]
+    row = row[order][::2]
+    wide = start < end
+    start, end, row = start[wide], end[wide], row[wide]
+    if not len(start):
+        return 0.0
+    # One number per end of a span, by row, then texel, ends before starts on one texel.
+    left = start.min()
+    width = 2 * int(end.max() - left) + 2
+    base = (row - row.min()) * width
+    marks = np.concatenate((base + 2 * (start - left) + 1, base + 2 * (end - left)))
+    marks.sort()
+    depth = np.cumsum(2 * (marks & 1) - 1)
+    # Every row ends at depth 0, so a stretch two deep never reaches into the next row.
+    twice = np.diff((marks % width) >> 1)[depth[:-1] >= 2].sum()
+    return round(float(twice) / (size * size), 4)
+
+
+def overlap_issue(share: float) -> str:
+    return (
+        f"UVs overlap: {100.0 * share:.2f}% of the texture is used twice (fine if intended: "
+        "mirrored or stacked islands, atlas cards)"
+    )
 
 
 def covered(

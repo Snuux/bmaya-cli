@@ -61,7 +61,7 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 | `N n-gons`, `non-manifold edges`, `non-manifold verts`, `lamina faces`, `zero-area faces`, `zero-length edges` | Geometry an engine or a later tool chokes on. |
 | `N faces with flipped winding` | Faces wound against their neighbours: they light and cull the wrong way. |
 | `normals point inward` | A closed shell is inside out. With several shells it says how many. |
-| `no UVs`, `N faces without UVs`, `N overlapping UV faces`, `N UV sets` | UV problems. |
+| `no UVs`, `N faces without UVs`, `UVs overlap: N%`, `N UV sets` | UV problems. The overlap is the number `bmaya uv` gives (`overlap` in the mesh's entry); it is fine when intended: mirrored or stacked islands, atlas cards. |
 | `no material`, `default material only`, `N materials` | Material assignment. |
 | `construction history`, `unfrozen transform`, `negative scale`, `pivot not at origin` | Not ready for export. |
 | `namespace in name`, `default name`, `non-ASCII name` | Naming. |
@@ -71,6 +71,8 @@ bmaya views body --clip walk --views right --style silhouette -o walk.png
 | `SHAPE is instanced under N transforms`, `N visible shapes on one transform` | One shape in several places, or several meshes under one node: engines may duplicate or merge them. |
 | `N unused intermediate shapes, left from earlier versions` | Hidden shapes no deformer reads, often carried along by `duplicate`. Delete them. |
 | `N verts without a mirror twin across x` | With `--symmetry x`: the mesh is not mirrored across the plane through its pivot. `symmetry.sample` gives a few of those vertices. |
+
+When a command handles an issue, the reply has `next`: one entry per kind of fix, separated by `;`, with the mesh named, or `NAME` and the meshes to run it on. `bmaya cleanup` for zero-length edges, flipped winding, inward normals and the opposite flag; `bmaya skin` for influence and weight problems; `bmaya uv` for overlaps and several UV sets; `bmaya scene --materials` for several materials; `bmaya exec` lines for construction history, transforms, pivots and unused shapes. History and transforms get no advice on a skinned or otherwise deformed mesh, transforms also not when they are keyed, connected, locked or have child transforms. Issues without a safe command, such as n-gons, non-manifold geometry and names, get none.
 
 `locked_normals`, `uvs_outside_01`, `flipped_uv_faces` and `color_sets` are reported but are not issues: tiling textures, custom normals and mirrored UV shells are normal on game assets.
 

@@ -784,7 +784,7 @@ def check_audit_numbers() -> str:
         stacked = cmds.polyUnite(pair, constructionHistory=False, name="audit_stacked")[0]
         made.append(stacked)
         entry = assert_read_only("audit_mesh", names=stacked)["meshes"][0]
-        assert any("overlapping UV faces" in issue for issue in entry["issues"]), entry
+        assert any("UVs overlap" in issue for issue in entry["issues"]), entry
 
         mirrored = cmds.polyCube(name="audit_mirrored", constructionHistory=False)[0]
         made.append(mirrored)
