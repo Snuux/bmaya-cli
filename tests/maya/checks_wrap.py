@@ -222,6 +222,16 @@ def check_wrap_points() -> str:
     return "add with its mirror, set, accept, one undo, remove"
 
 
+def check_wrap_labels() -> str:
+    from bmaya_bridge.handlers import wrap
+
+    spots: list[tuple[np.ndarray, str]] = []
+    for at, text in ((0.0, "#1"), (0.5, "#2"), (5.0, "#3")):
+        wrap.add_spot(spots, np.array([at, 0.0, 0.0]), text, 1.0)
+    assert [text for _, text in spots] == ["#1 #2", "#3"], spots
+    return "problems in one place share a label"
+
+
 def check_wrap_points_sheet() -> str:
     """The camera of a tile is set in the scene's unit, the plan is in centimetres."""
     from bmaya_bridge.handlers import _images
@@ -288,6 +298,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap masks", check_wrap_masks),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
+    ("wrap problem labels", check_wrap_labels),
     ("wrap points sheet", check_wrap_points_sheet),
     ("wrap without mwrap", check_wrap_without_mwrap),
 ]
