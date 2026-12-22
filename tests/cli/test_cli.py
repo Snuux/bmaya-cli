@@ -51,7 +51,15 @@ def test_unknown_command_is_rejected() -> None:
     [
         (["py", "print(1)"], "hint: did you mean `bmaya exec`? `bmaya --help` lists the commands."),
         (["shot", "--fitt"], "hint: did you mean `--fit`? `bmaya shot --help` lists its options"),
-        (["exec", "-c", "x"], "hint: `bmaya exec --help` lists its options, with examples."),
+        (["exec", "-z", "x"], "hint: `bmaya exec --help` lists its options, with examples."),
+        (
+            ["ps"],
+            "hint: did you mean `bmaya status` or `bmaya sessions`? "
+            "`bmaya --help` lists the commands.",
+        ),
+        (["exec", "-c", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
+        (["exec", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
+        (["exec", "-c", "x", "y"], "hint: `bmaya exec --help` lists"),
         (["start", "--new"], "hint: `bmaya start --help` lists its options"),
     ],
 )

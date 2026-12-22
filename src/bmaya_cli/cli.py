@@ -97,7 +97,11 @@ def lazy(module: str, name: str) -> Runner:
 
 
 # Names agents have guessed for a command, from their sessions.
-GUESSED_COMMANDS = {"py": "exec", "python": "exec"}
+GUESSED_COMMANDS = {
+    "py": ("exec",),
+    "python": ("exec",),
+    "ps": ("status", "sessions"),
+}
 
 
 def nearest(word: str, names: Iterable[str]) -> str:
@@ -126,10 +130,10 @@ class Parser(argparse.ArgumentParser):
 
     def error(self, message: str) -> NoReturn:
         wrong = re.search(r"invalid choice: '([^']*)'", message)
-        near = ""
+        names: tuple[str, ...] = ()
         if wrong and self.commands:
-            near = GUESSED_COMMANDS.get(wrong[1]) or nearest(wrong[1], self.commands)
-        self.fail(message, near and f"`{self.prog} {near}`")
+            names = GUESSED_COMMANDS.get(wrong[1]) or (nearest(wrong[1], self.commands),)
+        self.fail(message, " or ".join(f"`{self.prog} {name}`" for name in names if name))
 
     def fail(self, message: str, near: str) -> NoReturn:
         listed = "the commands" if self.commands else "its options, with examples"
@@ -137,6 +141,23 @@ class Parser(argparse.ArgumentParser):
         if near:
             hint = f"did you mean {near}? {hint}"
         self.exit(2, f"error: {message}\nhint: {hint}\n")
+
+
+class CodeOnce(argparse.Action):
+    """`exec CODE` and `exec -c CODE` fill the same value; giving it twice is a usage error."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if not values:
+            return
+        if getattr(namespace, self.dest):
+            parser.error("pass the code once: as CODE or after -c")
+        setattr(namespace, self.dest, values)
 
 
 def examples(*lines: str) -> str:
@@ -336,7 +357,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     execute.add_argument(
-        "code", nargs="?", default="", help="Python source; '-' or nothing reads stdin"
+        "code",
+        nargs="?",
+        default="",
+        action=CodeOnce,
+        help="Python source; '-' or nothing reads stdin",
+    )
+    execute.add_argument(
+        "-c", dest="code", metavar="CODE", action=CodeOnce, help="the same as CODE, as in python -c"
     )
     execute.add_argument("-f", "--file", default="", help="read the code from this file")
 
