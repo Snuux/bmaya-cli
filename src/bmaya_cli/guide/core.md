@@ -18,7 +18,7 @@ You control Autodesk Maya by running `bmaya` commands in a shell. This is Maya, 
 
 `bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel`, `om` (OpenMaya 2), `np` (numpy), `math` and `bm` (helpers, `bmaya guide code`) are preloaded. Assign data to `result`; printed text comes back as `stdout`, cut at about 8000 characters.
 
-Every `exec` starts with a fresh namespace: a variable from the previous call is gone, so each call imports and computes what it uses. Modules stay loaded in Maya between calls. To use your project's own modules, put their folder on the path in the code, `import sys; sys.path.insert(0, "C:/proj/scripts")`, then `import tools`; after editing `tools.py`, `importlib.reload(tools)`, or Maya keeps running the old one.
+Every `exec` starts with a fresh namespace: variables of the previous call are gone, so each call imports what it uses. Modules stay loaded. For your project's own modules, `import sys; sys.path.insert(0, "C:/proj/scripts")`, then `import tools`; after editing `tools.py`, `importlib.reload(tools)`, or Maya keeps running the old one.
 
 ```bash
 bmaya exec "result = cmds.ls(selection=True)"
@@ -31,7 +31,7 @@ PY
 
 Code with quotes or several lines goes through stdin or a file, never as an argument. In PowerShell: `bmaya exec -f build.py`.
 
-Several steps in one call: write one bmaya command per line into a file and run `bmaya batch -f steps.txt`. Each line prints its own line of JSON as it ends; a line that does not parse stops the batch before anything runs, and the first failure stops it with that line's exit code. `--wait` is the time for the whole batch.
+Several steps in one call: one bmaya command per line in a file, `bmaya batch -f steps.txt`. Each line prints its JSON as it ends; a line that does not parse stops the batch before anything runs, and the first failure stops it with that line's exit code. `--wait` covers the whole batch.
 
 ```text
 exec -f build.py
@@ -57,6 +57,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 | make a material from a screen colour, list materials | `bm.material`, `scene --materials` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
+| put good topology on a scan or another body | `wrap BASE TARGET` | wrap |
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |
 | bind pose, build the other side | `pose ROOT --bind`, `mirror NAME_r` | bones |
 | keys, curves, skeletons | `anim [NAME]`, `anim NAME --plot` | anim |
@@ -75,12 +76,12 @@ Use these instead of writing the same thing in `bmaya exec`.
 - Run `bmaya file status` before saving over the user's file and when `modified` is set for a reason you do not know.
 - Keep each `exec` to one logical step. A call that raises is not rolled back: look at the scene before retrying.
 - Use long DAG paths (`|group|crate`) when a name might clash. Return counts and names through `result`, not point lists.
-- Look with `views` after every change to a shape: a count that looks right says nothing about a part that points the wrong way.
+- Look with `views` after every change to a shape: a right count says nothing about a part that points the wrong way.
 - Keep the user's unit and up axis; Maya works in centimetres and degrees by default.
-- A value set with `exec` on a keyed channel is gone the moment a command sets the frame: hold it with `--with` instead.
+- A value set with `exec` on a keyed channel is lost once a command sets the frame: hold it with `--with`.
 - Never set skin weights with `skinPercent` per vertex: `bmaya skin NAME --load weights.json`.
 - Never call `cmds.ogs(reset=True)`: it can crash a Maya without a window.
-- Relative paths are resolved against the directory you run `bmaya` in.
+- Relative paths start at the directory you run `bmaya` in.
 
 ## Topics
 
@@ -91,6 +92,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 - `model`: modeling loop, reading a `views` sheet, audit, diff, topo, remesh, reduce, cleanup, lod, recipes
 - `uv`: UV checks, texture fit, baking, UV recipes
 - `skin`: binding, weights, copy and mirror, transfer of blend shapes
+- `wrap`: a base mesh onto a scan or another body, points, masks
 - `bones`: skeletons, joint axes, bind pose, mirroring a side
 - `anim`: animation loop, clips, rigs, motion checks, curves, playblast, recipes
 - `export`: FBX presets, Game Exporter, glTF, reading model files

@@ -765,6 +765,84 @@ def cmd_mirror(args: argparse.Namespace) -> int:
     return forward(args, "mirror_node", params)
 
 
+def cmd_wrap(args: argparse.Namespace) -> int:
+    if (args.views or args.size) and not args.output:
+        raise usage(
+            "--views and --size go with -o.", f"bmaya wrap {args.base} {args.target} -o wrap.png"
+        )
+    edits = (args.add, args.set, args.remove, args.accept, args.mirror, args.propose)
+    if args.points or any(edits) or args.show or args.only:
+        return wrap_points(args)
+    params = {
+        "base": args.base,
+        "target": args.target,
+        "preset": args.preset,
+        "keep": args.keep,
+        "name": args.name,
+        "scale": args.scale,
+        "flip": args.flip,
+        "in_place": args.in_place,
+        "morph": args.morph,
+        "region": args.region,
+        "hold": args.hold,
+        "free": args.free,
+        "symmetry": args.symmetry,
+        "feather": args.feather,
+        "image": bool(args.output),
+        "views": args.views,
+        "max_size": args.size,
+    }
+    if args.feather is not None and not (args.region or args.hold):
+        raise usage("--feather goes with --region or --hold.", "bmaya wrap --help")
+    if args.output and args.keep == "none":
+        raise usage(
+            "--keep none gives numbers only; -o goes with --keep mesh or --keep shape.",
+            f"bmaya wrap {args.base} {args.target} --keep shape -o wrap.png",
+        )
+    return forward_image(args, "wrap_mesh", params)
+
+
+def wrap_points(args: argparse.Namespace) -> int:
+    pair = f"bmaya wrap {args.base} {args.target}"
+    wrap_only = (
+        args.name,
+        args.views,
+        args.region,
+        args.hold,
+        args.morph,
+        args.free,
+        args.symmetry,
+        args.feather is not None,
+    )
+    if args.keep != "mesh" or any(wrap_only):
+        raise usage(
+            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry and --feather "
+            "go with a wrap, not with the point options.",
+            f"{pair} --points -o pairs.png",
+        )
+    if (args.show or args.only) and not args.output:
+        raise usage("--show and --only go with -o.", f"{pair} --points --show overview -o o.png")
+    params = {
+        "base": args.base,
+        "target": args.target,
+        "add": args.add,
+        "set": args.set,
+        "remove": ",".join(args.remove),
+        "accept": ",".join(args.accept),
+        "mirror": args.mirror,
+        "propose": args.propose,
+        "show": args.show,
+        "only": args.only,
+        "preset": args.preset,
+        "scale": args.scale,
+        "flip": args.flip,
+        "in_place": args.in_place,
+        "image": bool(args.output),
+        "max_size": args.size,
+    }
+    return forward_image(args, "wrap_points", params)
+
+
 def cmd_transfer(args: argparse.Namespace) -> int:
     params = {
         "name": args.source,

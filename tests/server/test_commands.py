@@ -842,6 +842,36 @@ def test_uv_refuses_flags_that_do_not_go_together(
     capsys.readouterr()
 
 
+def test_wrap_sends_free_and_symmetry(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("wrap_mesh"))
+    plain = run(capsys, "wrap", "body", "scan")[1]["got"]
+    assert plain["free"] == [] and plain["symmetry"] is False
+    argv = ["wrap", "body", "scan", "--free", "a", "--free", "b", "--symmetry"]
+    got = run(capsys, *argv)[1]["got"]
+    assert got["free"] == ["a", "b"] and got["symmetry"] is True
+
+
+def test_wrap_refuses_a_sheet_of_nothing_kept(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("wrap_mesh"))
+    assert main(["wrap", "body", "scan", "--keep", "none", "-o", "x.png"]) == commands.EXIT_USAGE
+    assert "--keep none gives numbers only" in capsys.readouterr().err
+    assert bridge.requests == []
+
+
+@pytest.mark.parametrize("flag", [["--free", "a"], ["--symmetry"], ["--feather", "5"]])
+def test_wrap_points_refuse_wrap_only_flags(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, flag: list[str]
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("wrap_points"))
+    assert main(["wrap", "body", "scan", "--points", *flag]) == commands.EXIT_USAGE
+    assert bridge.requests == []
+    capsys.readouterr()
+
+
 def test_file_status_asks_the_scene(home: Path, make_bridge: BridgeFactory, capsys: Output) -> None:
     bridge = one_maya(home, make_bridge, echo("scene_status"))
     assert run(capsys, "file", "status")[1] == {"got": {}}

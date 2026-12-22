@@ -91,6 +91,12 @@ Each works on one mesh, is one undo step (`bmaya undo`), and answers with `befor
 
 Remeshing replaces the topology, so UVs, vertex colors and skin weights do not survive it. Remesh first, unwrap and skin after.
 
+## Wrapping a base mesh
+
+`bmaya wrap BASE TARGET -o check.png` puts a mesh with good topology onto a scan, a sculpt or a generated body. The base keeps its vertex order and UVs, both originals stay as they are, and the result is a new mesh or, with `--keep shape`, a blend shape target on the base. The sheet colours each vertex by its distance to the target and marks the spots to look at. Named points (`--points`) pin the wrap where the poses differ; `--region`, `--hold` and `--free` limit what changes. `bmaya guide wrap` has the whole loop.
+
+The work is done by mwrap, a separate Maya module in alpha that is not published yet; without it the command says so and changes nothing.
+
 ## Checking LODs
 
 `bmaya lod SOURCE [LEVELS]` says from what size on screen each LOD can stand in for its source, and what it saves. Levels named after the source are found by themselves: `bmaya lod rock` or `bmaya lod rock_lod0` finds `rock_lod1`, `rock_LOD2`, `rock__lod3`. A group `rock` that holds `rock_LOD0` to `rock_LOD3`, as engines import LODs, stands for `rock_LOD0`. Other names go after the source, nearest first: `bmaya lod rock rock_low,rock_far`. Each is a mesh or a group of meshes.
