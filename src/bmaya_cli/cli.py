@@ -45,7 +45,7 @@ for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 
 GROUPS = (
     ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
-    ("change it", "code", ("exec", "batch", "undo", "file")),
+    ("change it", "code", ("exec", "textures", "batch", "undo", "file")),
     (
         "modeling",
         "model",
@@ -319,6 +319,30 @@ def build_parser() -> argparse.ArgumentParser:
     kind.add_argument("-t", "--type", default="", help="Maya node type: mesh, joint, camera, ...")
     kind.add_argument("--materials", action="store_true", help="list the materials instead")
     scene.add_argument("-n", "--limit", type=int, default=0, help="most nodes to list (default 50)")
+
+    textures = add(
+        "textures",
+        "cmd_textures",
+        "list texture paths, or point them at another folder or file",
+        "Lists every file texture node: path, whether the image is on disk (`found`) and its\n"
+        "colour space. `missing` counts the ones not on disk.\n\n"
+        "--from OLD --to NEW changes the paths that lie in the folder OLD, or are the file\n"
+        "OLD, and keeps the rest of each path. NODE --to FILE gives the named nodes one file.\n"
+        "Every new image must be on disk, or nothing changes. Colour spaces stay as they\n"
+        "were. It is one undo step. For one picture with another texture use\n"
+        "`shot --with NODE.fileTextureName=FILE`.",
+        examples(
+            "bmaya textures --missing                      # what is not on disk",
+            "bmaya textures --from D:/old/tex --to D:/new/tex",
+            "bmaya textures crate_file --to tex/crate_v2.png",
+            'bmaya textures "wall_*" --from D:/old --to D:/new   # only these nodes',
+        ),
+    )
+    textures.add_argument("names", nargs="*", help="file texture nodes, * and ? work (default all)")
+    textures.add_argument("--missing", action="store_true", help="list only images not on disk")
+    textures.add_argument("--from", dest="old", default="", help="folder or file to replace")
+    textures.add_argument("--to", dest="new", default="", help="new folder or file")
+    textures.add_argument("-n", "--limit", type=int, default=0, help="most to list (default 50)")
 
     obj = add(
         "object",

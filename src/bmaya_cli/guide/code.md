@@ -42,6 +42,10 @@ cmds.sets("crate", edit=True, forceElement=red + "SG")
 PY
 ```
 
+## Texture paths
+
+`bmaya textures` lists every file texture node with its path and whether the image is on disk. `bmaya textures --from D:/old/tex --to D:/new/tex` changes the folder on every node at once, `bmaya textures NODE --to FILE` one node. To look at another texture without changing the scene, hold it for the picture: `bmaya shot --with NODE.fileTextureName=FILE`.
+
 ## Many copies of one mesh
 
 `cmds.instance` is quick. A `cmds.parent` for each instance is not: every call takes longer the more instances the shape has, so 600 copies take 100 s. Make the instances first, then parent them all with one call (1 s):

@@ -1,12 +1,15 @@
 ---
-id: DRAFT-1
+id: TASK-23
 title: Команда для списка и замены путей текстур
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-22T00:12:02Z'
 labels:
   - materials
 dependencies: []
+workflow_history:
+  - at: '2026-12-22T10:41:44Z'
+    status: To Do
 ---
 
 ## Description

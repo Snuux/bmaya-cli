@@ -250,6 +250,21 @@ def cmd_scene(args: argparse.Namespace) -> int:
     return forward(args, "get_scene_info", params)
 
 
+def cmd_textures(args: argparse.Namespace) -> int:
+    names = ",".join(args.names)
+    if not args.new:
+        if args.old:
+            raise usage("--from needs --to.", "bmaya textures --from C:/old --to C:/new")
+        params = {"names": names, "missing": args.missing, "limit": args.limit}
+        return forward(args, "get_textures", params)
+    if args.missing:
+        raise usage("--missing only lists; it does not go with --to.", "")
+    if not (args.old or names):
+        raise usage("--to needs --from or node names.", "bmaya textures NODE --to FILE")
+    params = {"names": names, "old": args.old, "new": absolute(args.new), "limit": args.limit}
+    return forward(args, "edit_textures", params)
+
+
 def cmd_object(args: argparse.Namespace) -> int:
     return forward(args, "get_object_info", {"name": args.name})
 

@@ -488,6 +488,20 @@ def test_views_maps_its_flags_and_moves_the_png(
     assert run(capsys, "views", "a", "--size", "1280x720")[1]["got"]["max_size"] == 1280
 
 
+def test_textures_lists_without_a_new_path_and_edits_with_one(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, {**echo("get_textures"), **echo("edit_textures")})
+    assert run(capsys, "textures", "a", "b", "--missing")[1] == {
+        "got": {"names": "a,b", "missing": True, "limit": 0}
+    }
+    moved = run(capsys, "textures", "--from", "old/tex", "--to", "new/<UDIM>.png")[1]["got"]
+    assert moved["old"] == "old/tex"
+    assert moved["new"] == (Path.cwd() / "new/<UDIM>.png").as_posix()
+    for wrong in (["--from", "a"], ["--to", "b"], ["x", "--to", "b", "--missing"]):
+        assert run(capsys, "textures", *wrong)[0] == 2
+
+
 def test_mesh_edits_map_their_arguments(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:

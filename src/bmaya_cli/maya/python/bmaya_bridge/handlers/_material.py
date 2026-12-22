@@ -34,6 +34,14 @@ def texture_path(node: str) -> str:
     return (cmds.getAttr(node + ".fileTextureName") or "").replace("\\", "/")
 
 
+def set_texture_path(node: str, path: str) -> None:
+    # A new path makes Maya pick the colour space again by its file rules.
+    space = cmds.getAttr(node + ".colorSpace")
+    cmds.setAttr(node + ".fileTextureName", path, type="string")
+    if cmds.getAttr(node + ".colorSpace") != space:
+        cmds.setAttr(node + ".colorSpace", space, type="string")
+
+
 def screen_color(plug: str, space: str) -> colorspace.Color:
     return colorspace.to_screen(cmds.getAttr(plug)[0], space)
 

@@ -10,6 +10,7 @@ from maya import cmds
 
 from bmaya_bridge import statespec
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _material
 from bmaya_bridge.handlers._common import scene_kept, source_of, text_param
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
@@ -122,7 +123,10 @@ def read(plug: str) -> object:
 def write(plug: str, value: object) -> None:
     kind = cmds.getAttr(plug, type=True)
     try:
-        if kind == "string":
+        node, _, attr = plug.partition(".")
+        if attr in ("fileTextureName", "ftn") and cmds.nodeType(node) == "file":
+            _material.set_texture_path(node, str(value))
+        elif kind == "string":
             cmds.setAttr(plug, str(value), type="string")
         elif kind == "enum" and isinstance(value, str):
             cmds.setAttr(plug, enum_index(plug, value))
