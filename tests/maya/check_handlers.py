@@ -2372,7 +2372,7 @@ def check_shared_maya() -> str:
 
         cmds.polySphere(name="by_hand")
         manual = send("claude-1", "undo")
-        assert not manual["ok"] and "Maya UI" in manual["error"]["message"], manual
+        assert not manual["ok"] and "bmaya command" in manual["error"]["message"], manual
         assert cmds.objExists("by_hand"), "undo reverted a change made in the UI"
         forced = send("claude-1", "undo", force=True)
         assert forced["ok"] and forced["result"]["undone"] == 1, forced

@@ -4,8 +4,6 @@ import functools
 from collections.abc import Callable
 from typing import Any
 
-from maya import cmds
-
 from bmaya_bridge.handlers import (
     _state,
     animation,
@@ -31,6 +29,7 @@ from bmaya_bridge.handlers import (
     viewport,
     views,
 )
+from bmaya_bridge.handlers._common import undo_off
 
 Handler = Callable[[dict[str, Any]], dict[str, Any]]
 
@@ -38,14 +37,8 @@ Handler = Callable[[dict[str, Any]], dict[str, Any]]
 def without_undo(handler: Handler) -> Handler:
     @functools.wraps(handler)
     def run(params: dict[str, Any]) -> dict[str, Any]:
-        recording = cmds.undoInfo(query=True, state=True)
-        if recording:
-            cmds.undoInfo(stateWithoutFlush=False)
-        try:
+        with undo_off():
             return handler(params)
-        finally:
-            if recording:
-                cmds.undoInfo(stateWithoutFlush=True)
 
     return run
 

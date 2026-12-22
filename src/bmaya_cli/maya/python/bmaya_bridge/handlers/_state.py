@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import contextlib
+import re
 from collections.abc import Iterator
 from typing import Any
 
+import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import statespec
@@ -11,6 +13,7 @@ from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import scene_kept, source_of, text_param
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
+INDEX = re.compile(r"\[(\d+)\]")
 
 
 def parse_frame(text: str) -> float:
@@ -21,9 +24,38 @@ def parse_frame(text: str) -> float:
 
 
 def child_plugs(plug: str) -> list[str]:
-    node, attr = plug.split(".", 1)
+    node = plug.split(".", 1)[0]
+    name = cmds.attributeName(plug, long=True)
+    attr = INDEX.sub("", name)
+    # A blend shape weight with no target name: attributeQuery does not know `weight`.
+    if attr != name and not cmds.attributeQuery(attr, node=node, exists=True):
+        return []
     children = cmds.attributeQuery(attr, node=node, listChildren=True) or []
     return [f"{node}.{child}" for child in children]
+
+
+def full_plug(plug: str) -> str:
+    """One spelling per plug, whether it was named by alias, short name or parent path."""
+    selection = om.MSelectionList()
+    selection.add(plug)
+    name = selection.getPlug(0).partialName(False, False, False, False, True, True)
+    return f"{plug.split('.', 1)[0]}.{name}"
+
+
+def refuse_missing_element(plug: str) -> None:
+    """Setting an element a multi attribute does not have would create it for good."""
+    node, attr = plug.split(".", 1)
+    for found in INDEX.finditer(attr):
+        array = f"{node}.{attr[: found.start()]}"
+        if int(found[1]) in (cmds.getAttr(array, multiIndices=True) or []):
+            continue
+        names = ", ".join((cmds.listAttr(array, multi=True) or [])[:20])
+        raise BridgeError(
+            f"'{array}' has no element {found[1]}.",
+            hint=f"It has: {names}. Write one of those as {node}.NAME=VALUE."
+            if names
+            else f"It has no elements yet; `bmaya object {node}` shows the node.",
+        )
 
 
 def check(plug: str) -> list[tuple[str, str]]:
@@ -31,6 +63,8 @@ def check(plug: str) -> list[tuple[str, str]]:
     node, attr = plug.split(".", 1)
     if not cmds.objExists(node):
         raise BridgeError(f"No node named '{node}'.", hint="`bmaya scene --query NAME` finds it.")
+    if ":" in attr.rpartition("[")[2]:
+        raise BridgeError(f"'{plug}' names several elements.", hint=statespec.SET_HINT)
     try:
         children = child_plugs(plug) if cmds.objExists(plug) else None
     except RuntimeError:
@@ -44,6 +78,7 @@ def check(plug: str) -> list[tuple[str, str]]:
             if owners
             else f"bmaya exec \"result = cmds.listAttr('{node}', keyable=True)\" lists them.",
         )
+    refuse_missing_element(plug)
     curves = []
     for each in [plug, *children]:
         if cmds.getAttr(each, lock=True):
@@ -58,7 +93,7 @@ def check(plug: str) -> list[tuple[str, str]]:
                 f"'{each}' is driven by '{source}', so it cannot be set.",
                 hint=f"Set what drives it instead: `bmaya object {node}` lists its drivers.",
             )
-        curves.append((source, f"{node}.{cmds.attributeName(each, long=True)}"))
+        curves.append((source, full_plug(each)))
     return curves
 
 
@@ -106,8 +141,17 @@ def write(plug: str, value: object) -> None:
 def settable_values(node: str) -> dict[str, object]:
     values = {}
     for attr in cmds.listAttr(node, settable=True, scalar=True) or []:
-        with contextlib.suppress(RuntimeError, ValueError):
-            values[attr] = read(f"{node}.{attr}")
+        names = [attr]
+        # listAttr gives a blend shape's weight array as `.weight`, which cannot be read.
+        if attr.startswith("."):
+            array = f"{node}{attr}"
+            names = [
+                cmds.attributeName(f"{array}[{index}]", long=True)
+                for index in cmds.getAttr(array, multiIndices=True) or []
+            ]
+        for name in names:
+            with contextlib.suppress(RuntimeError, ValueError):
+                values[name] = read(f"{node}.{name}")
     return values
 
 

@@ -192,6 +192,19 @@ def select_only(selection: list[str]) -> None:
 
 
 @contextlib.contextmanager
+def undo_off() -> Iterator[None]:
+    """Nothing done inside gets into the undo queue; what is there already stays."""
+    recording = cmds.undoInfo(query=True, state=True)
+    if recording:
+        cmds.undoInfo(stateWithoutFlush=False)
+    try:
+        yield
+    finally:
+        if recording:
+            cmds.undoInfo(stateWithoutFlush=True)
+
+
+@contextlib.contextmanager
 def scene_kept() -> Iterator[None]:
     """Puts back the current time, the selection and a clean scene's unmodified flag."""
     current = cmds.currentTime(query=True)

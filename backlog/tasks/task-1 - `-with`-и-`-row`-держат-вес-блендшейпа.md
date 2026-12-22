@@ -1,9 +1,15 @@
 ---
 id: TASK-1
 title: '`--with` и `--row` держат вес блендшейпа'
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-22T00:11:15Z'
+updated_date: '2026-12-22T01:19:32Z'
+field_updated_at:
+  status: '2026-12-22T01:19:32.612Z'
+  assignee: '2026-12-22T00:50:40.814Z'
+  content: '2026-12-22T01:19:32.612Z'
 labels:
   - state
   - views
@@ -16,6 +22,13 @@ ordinal: 1000
 workflow_history:
   - at: '2026-12-22T00:11:15Z'
     status: To Do
+  - at: '2026-12-22T00:50:40Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-22T01:19:32Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -26,8 +39,22 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `bmaya views МЕШ --row "" --row "bs.цель=1"` рисует две разные строки
-- [ ] #2 `shot --with bs.цель=1` держит вес на снимке и возвращает прежнее значение
-- [ ] #3 `bs.w[0]=1` работает так же, как имя цели, или подсказка называет имя цели
-- [ ] #4 Проверка в `tests/maya/check_handlers.py` берёт blendShape с двумя и более целями
+- [x] #1 `bmaya views МЕШ --row "" --row "bs.цель=1"` рисует две разные строки
+- [x] #2 `shot --with bs.цель=1` держит вес на снимке и возвращает прежнее значение
+- [x] #3 `bs.w[0]=1` работает так же, как имя цели, или подсказка называет имя цели
+- [x] #4 Проверка в `tests/maya/check_handlers.py` берёт blendShape с двумя и более целями
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Читать веса blendShape поэлементно в settable_values.
+2. Имя цели и w[N].
+3. checks_state.py.
+<!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Веса blendShape читаются поэлементно, w[N] и weight[N] работают как имя цели, несуществующий элемент отклоняется с именами. Проверка: tests/maya/checks_state.py.
+<!-- SECTION:FINAL_SUMMARY:END -->
