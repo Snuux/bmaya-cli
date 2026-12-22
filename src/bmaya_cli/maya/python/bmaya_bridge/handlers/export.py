@@ -584,48 +584,17 @@ def reset_items(node: str) -> list[str]:
     return items
 
 
-def rebind_remedy(transform: str, skin: str, bound: om.MMatrix) -> str:
-    """The commands that bind the mesh again with its transform frozen, or "" when freezing
-    would not keep what it has."""
-    history = cmds.listHistory(transform) or []
-    turned = not all(
-        abs(bound.getElement(row, column) - (row == column)) <= SAME_MATRIX
-        for row in range(3)
-        for column in range(3)
-    )
-    if (
-        "|" in display_name(transform)
-        or cmds.referenceQuery(transform, isNodeReferenced=True)
-        or len(cmds.ls(history, type="skinCluster") or []) > 1
-        # Freezing a turn or a scale does not turn the stored blend shape offsets.
-        or (turned and cmds.ls(history, type="blendShape"))
-    ):
-        return ""
-    name = display_name(transform)
-    joints = cmds.ls(cmds.skinCluster(skin, query=True, influence=True), long=True)
-    root = min(joints, key=lambda joint: joint.count("|"))
-    code = f"cmds.skinCluster('{skin}', e=True, unbind=True); "
-    if cmds.listRelatives(transform, parent=True):
-        code += f"cmds.parent('{name}', world=True); "
-    code += f"cmds.makeIdentity('{name}', apply=True, t=True, r=True, s=True)"
-    return (
-        f"`bmaya pose {shown_name(root)} --bind`, `bmaya skin {name} --save w.json`, "
-        f'`bmaya exec "{code}"`, `bmaya skin {name} --load w.json`'
-    )
-
-
 def offset_issue(transform: str, shape: str, skin: str) -> str:
-    """The library ignores a skin's bind matrix and the mesh's own place, so the file has
-    the points as they are in object space: right only when both are identity."""
+    """The library writes a skinned mesh where it was bound, so the file is right only while
+    the mesh still stands there."""
     bound = om.MMatrix(cmds.getAttr(f"{skin}.geomMatrix"))
     world = dag_path(shape).inclusiveMatrix()
-    identity = om.MMatrix()
-    if bound.isEquivalent(identity, SAME_MATRIX) and world.isEquivalent(identity, SAME_MATRIX):
+    if bound.isEquivalent(world, SAME_MATRIX):
         return ""
 
     points = np.array(om.MFnMesh(dag_path(shape)).getPoints())
-    matrix = np.array(list(world)).reshape(4, 4)
-    off_cm = float(np.linalg.norm((points @ matrix - points)[:, :3], axis=1).max())
+    moved_by = (np.array(list(world)) - np.array(list(bound))).reshape(4, 4)
+    off_cm = float(np.linalg.norm((points @ moved_by)[:, :3], axis=1).max())
     off = om.MDistance(off_cm, om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
     unit = cmds.currentUnit(query=True, linear=True)
     where = (
@@ -634,18 +603,14 @@ def offset_issue(transform: str, shape: str, skin: str) -> str:
         else "the file bends it wrong once the joints move"
     )
 
-    moved = moved_nodes(transform)
-    if bound.isEquivalent(world, SAME_MATRIX):
-        remedy = rebind_remedy(transform, skin, bound)
-        fix = f"bind it again frozen: {remedy}; or export FBX" if remedy else "export FBX instead"
-    elif bound.isEquivalent(identity, SAME_MATRIX):
-        resets = " ".join(item for node in moved for item in reset_items(node))
+    if bound.isEquivalent(om.MMatrix(), SAME_MATRIX):
+        resets = " ".join(item for node in moved_nodes(transform) for item in reset_items(node))
         fix = f"export with it back where it was bound: `bmaya export FILE.glb {resets}`"
     else:
         fix = "move it back to where it was bound, then export again"
     return (
-        f"mesh '{display_name(transform)}' is skinned and was not at zero when bound, or was "
-        f"moved since: glTF export drops that, so {where}. To fix, {fix}"
+        f"mesh '{display_name(transform)}' is skinned and was moved since it was bound: glTF "
+        f"export writes it where it was bound, so {where}. To fix, {fix}"
     )
 
 

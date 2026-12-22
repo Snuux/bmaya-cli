@@ -99,7 +99,7 @@ bmaya imports the package directly and never loads its plug-in, which would add 
 | Up axis | Y. A Z-up scene is not turned; `issues` says so. |
 | Unit | Metres, whatever the scene unit. |
 | Textures | Embedded in `.glb`; copied next to `.gltf` and referenced by name. |
-| Skins, morph targets | Written. A skinned mesh that did not stand at zero when it was bound, or whose group moved since, comes out shifted; `issues` names it with the way to fix it. |
+| Skins, morph targets | Written. A skinned mesh is written where it was bound. One moved since, itself or a group above it, comes out there and not where Maya shows it; `issues` names it with the way to fix it. |
 | Animation | Every exported node sampled at each whole frame from its matrix, so keys, constraints, IK and expressions all count. Only channels that move, or hold away from the rest pose, are written, and only the keys a player could not interpolate: a hold or an even move is two keys (within 0.01 mm and 0.01 degrees). Interpolation is linear; Maya's tangents are followed by the samples, not written. |
 | Names | A node, material or morph target that came from a glTF with a name Maya cannot hold (`Bone.001`, `mixamorig:Hips`, `Left Arm`, non-ASCII) is written under that name again, as long as it still has the Maya name the import gave it. `expected` and `bones --against FILE.glb` use the same names. |
 | Missing textures | A texture file that is not on disk is left out and named in `issues`. |

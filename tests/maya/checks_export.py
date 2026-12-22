@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import struct
 import zlib
 from collections.abc import Callable
@@ -374,61 +373,29 @@ def offset_export(state: dict[str, object] | None = None) -> tuple[list[str], fl
     return issues, off
 
 
-def run_remedy(issue: str) -> None:
-    """Runs the commands the issue gives, word for word."""
-    weights = str(WORK_DIR / "w.json")
-    for command in re.findall(r"`bmaya ([^`]+)`", issue):
-        verb, rest = command.split(" ", 1)
-        if verb == "pose":
-            call("set_pose", names=rest.split()[0], bind=True)
-        elif verb == "exec":
-            call("execute_maya_code", code=rest.strip('"'))
-        elif rest.endswith("--save w.json"):
-            call("save_skin_weights", name=rest.split()[0], path=weights)
-        else:
-            call("edit_skin", name=rest.split()[0], load=weights)
-
-
 def check_gltf_offset_skin() -> str:
     missing = library_missing()
     if missing:
         return missing
-    for case in ("plain", "frozen"):
+    for case in ("plain", "frozen", "off", "metres", "turned", "rig_moved"):
         offset_case(case)
         issues, off = offset_export()
         assert issues == [] and off < 0.01, f"{case}: {off:.3f} off, {issues}"
 
-    for case, distance in (("off", "it 3 cm"), ("metres", "it 3 m "), ("moved_back", "once the")):
-        offset_case(case)
-        issues, off = offset_export()
-        assert len(issues) == 1 and distance in issues[0], f"{case}: {issues}"
-        assert off > 0.5, f"{case} warns, but the file is only {off:.3f} off"
-
-    for case in ("off", "rig_moved"):
-        offset_case(case)
-        cmds.currentTime(1)
-        shown = maya_points("body")
-        cmds.currentTime(10)
-        bent = maya_points("body")
-        run_remedy(offset_export()[0][0])
-        issues, off = offset_export()
-        assert issues == [] and off < 0.01, f"{case} after the remedy: {off:.3f} off, {issues}"
-        assert gap(maya_points("body"), bent) < 0.01, f"{case}: the remedy changed the bend"
-        cmds.currentTime(1)
-        assert gap(maya_points("body"), shown) < 0.01, f"{case}: the remedy moved the mesh"
-
-    offset_case("turned")
+    offset_case("moved_back")
     issues, off = offset_export()
-    assert off > 0.5 and "export FBX instead" in issues[0], (off, issues)
+    assert off > 0.5 and len(issues) == 1, (off, issues)
+    assert "it 3 cm" in issues[0] and "move it back" in issues[0], issues
 
     offset_case("group_moved")
     issues, off = offset_export()
-    assert off > 0.5 and "--with geo.translate=0,0,0" in issues[0], (off, issues)
+    assert off > 0.5 and len(issues) == 1, (off, issues)
+    assert "it 3 cm" in issues[0] and "--with geo.translate=0,0,0" in issues[0], issues
     issues, off = offset_export({"set": ["geo.translate=0,0,0"]})
     assert issues == [] and off < 0.01, f"with the group held: {off:.3f} off, {issues}"
     cmds.file(new=True, force=True)
     cmds.currentUnit(linear="cm")
-    return "a skin off the origin is named with a remedy that works; frozen ones are not"
+    return "a skin moved since its bind is named; one bound off the origin exports in place"
 
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
