@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from bmaya_bridge.dispatch import Handler, Scheduler, UndoChunk
+from bmaya_bridge.dispatch import DialogFinder, Handler, Scheduler, UndoChunk, no_dialog
 from bmaya_bridge.journal import Journal
 from bmaya_bridge.server import HOST, BridgeServer, encode_frame, read_frame
 
@@ -117,6 +117,8 @@ def make_bridge(
         timeout: float = 5.0,
         schedule: Scheduler | None = None,
         undo_chunk: UndoChunk | None = None,
+        headless: bool = False,
+        find_dialog: DialogFinder = no_dialog,
     ) -> BridgeServer:
         bridge = BridgeServer(
             journal,
@@ -124,6 +126,8 @@ def make_bridge(
             schedule=schedule or main_thread.schedule,
             undo_chunk=undo_chunk or UndoRecorder(),
             timeout=timeout,
+            headless=headless,
+            find_dialog=find_dialog,
         )
         bridge.start()
         bridges.append(bridge)

@@ -22,6 +22,10 @@ WAIT_HINT = (
     "It was not cancelled, so do not send it again. `bmaya wait` prints its result when it "
     "ends; it waits up to --wait seconds (default 100), so repeat it while it exits with code 3."
 )
+DIALOG_HINT = (
+    "Ask the user to answer or close that dialog in Maya, then run `bmaya wait`. The command "
+    "was not cancelled, so do not send it again."
+)
 
 # The file name `exec` compiles the submitted code under.
 AGENT_FILE = "<agent>"

@@ -1076,6 +1076,10 @@ def test_status_is_sessions_and_the_scene_of_the_picked_maya(
     first.busy = True
     busy = run(capsys, "status", "--session", "111")[1]
     assert "scene" not in busy and "bmaya wait" in busy["note"]
+    assert "dialog" not in busy["sessions"][0]
+    first.dialog = "Save changes?"
+    assert run(capsys, "status", "--session", "111")[1]["sessions"][0]["dialog"] == "Save changes?"
+    assert run(capsys, "sessions")[1]["sessions"][0]["dialog"] == "Save changes?"
 
 
 def test_use_is_remembered_by_later_commands(
