@@ -49,7 +49,7 @@ GROUPS = (
     (
         "modeling",
         "model",
-        ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "lod", "uv", "ao"),
+        ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "lod", "uv", "ao", "wrap"),
     ),
     ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
@@ -58,7 +58,19 @@ GROUPS = (
     ("tool", "", ("guide", "install", "uninstall", "doctor", "logs", "demo")),
 )
 
-TOPICS = ("look", "code", "model", "uv", "skin", "bones", "anim", "export", "sessions", "blender")
+TOPICS = (
+    "look",
+    "code",
+    "model",
+    "uv",
+    "wrap",
+    "skin",
+    "bones",
+    "anim",
+    "export",
+    "sessions",
+    "blender",
+)
 
 COMMAND_TOPICS = {
     "uv": "uv",
@@ -68,6 +80,7 @@ COMMAND_TOPICS = {
     "pose": "bones",
     "mirror": "bones",
     "views": "model",
+    "wrap": "wrap",
     "inspect": "export",
 }
 
@@ -1525,6 +1538,111 @@ def build_parser() -> argparse.ArgumentParser:
     )
     undo.add_argument("steps", nargs="?", type=int, default=1, help="how many steps (default 1)")
     undo.add_argument("--force", action="store_true", help="also undo the user's UI changes")
+
+    wrap = add(
+        "wrap",
+        "cmd_wrap",
+        "wrap a mesh onto another shape, keeping its topology (needs mwrap)",
+        "Bends BASE onto the surface of TARGET, like ZWrap: BASE keeps its vertex order, UVs\n"
+        "and topology; TARGET can be any mesh, a triangle soup from a generator included.\n"
+        "TARGET is first turned upright, sized to the height of BASE (times --scale) and stood\n"
+        "on its floor; --in-place takes it where it stands. The result is a copy of BASE\n"
+        "(--keep mesh), a target on BASE's blend shape in front of its skin (--keep shape), or\n"
+        "numbers only (--keep none). It reports the fit, the distance to TARGET in percent of\n"
+        "BASE's size, flipped and stretched spots, and what to look at; -o draws BASE wrapped,\n"
+        "colored by distance, with the spots numbered. Needs the mwrap Maya module\n"
+        "(bmaya guide wrap). One undo step.\n\n"
+        "Points pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
+        "or any point option, edits the pairs instead of wrapping: --add puts a point on BASE,\n"
+        "mwrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
+        "--accept keeps a proposal. Only set points pin the wrap. A SPEC is VIEW:U,V on the\n"
+        "overview sheet (front, back, left, right, top, bottom; U left to right, V top to\n"
+        "bottom, 0-1), crop:U,V inside the point's crop on the pairs sheet, vtx:ID (a vertex\n"
+        "of BASE for --add, of TARGET as numbered in the scene for --set), or X,Y,Z in BASE's\n"
+        "object space. -o draws the pairs (or --show overview). The pairs\n"
+        "are kept on both meshes in the scene.\n\n"
+        "Masks: --region names the only part of BASE that changes, --hold a part that stays\n"
+        "(vertices, edges, faces, a set of them, or a mesh); the change fades out over\n"
+        "--feather percent of BASE's diagonal along the surface (default 3, about 6 cm on\n"
+        "a body). Held vertices come back exactly and are drawn grey. --free names a part of\n"
+        "BASE that is not pulled to TARGET: it follows the surface around it, stretching with\n"
+        "it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
+        "--symmetry changes left and right as one, so a symmetric BASE gives a symmetric result;\n"
+        "BASE and the masks must be symmetric about BASE's own X axis (BASE to within a\n"
+        "quarter of an edge), and a set point with a side needs its twin set, or it fails\n"
+        "and says what is not.",
+        examples(
+            "bmaya wrap body tripo_heavy -o check.png",
+            "bmaya wrap body tripo_heavy --keep shape --name heavy",
+            "bmaya wrap body scan --in-place --preset fine",
+            "bmaya wrap body tripo_tall --scale 1.1          # 10% taller than the base",
+            "bmaya wrap body tripo --points --show overview -o overview.png",
+            "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
+            "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
+            "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
+            "bmaya wrap body body_fat --in-place --morph --keep shape --name fat",
+            "bmaya wrap body scan --free ear_faces --free nostril_faces",
+            "bmaya wrap body scan --symmetry --keep shape --name scan_sym",
+        ),
+    )
+    wrap.add_argument("base", help="the mesh whose topology is kept")
+    wrap.add_argument("target", help="the shape to wrap onto")
+    wrap.add_argument(
+        "--preset", default="normal", choices=["fast", "normal", "fine"], help="speed or detail"
+    )
+    wrap.add_argument(
+        "--keep", default="mesh", choices=["mesh", "shape", "none"], help="what to keep"
+    )
+    wrap.add_argument("--name", default="", help="name of the new mesh or blend shape target")
+    wrap.add_argument(
+        "--scale", type=float, default=0.0, help="TARGET height as a share of BASE's (default 1)"
+    )
+    wrap.add_argument("--flip", action="store_true", help="take the other facing")
+    wrap.add_argument("--in-place", action="store_true", help="do not move TARGET")
+    wrap.add_argument(
+        "--morph", action="store_true", help="TARGET is BASE with a few spots changed"
+    )
+    wrap.add_argument(
+        "--region", action="append", default=[], metavar="ITEMS", help="only this changes (repeat)"
+    )
+    wrap.add_argument(
+        "--hold", action="append", default=[], metavar="ITEMS", help="this stays (repeat)"
+    )
+    wrap.add_argument(
+        "--free",
+        action="append",
+        default=[],
+        metavar="ITEMS",
+        help="this is not pulled to TARGET and rides along (repeat)",
+    )
+    wrap.add_argument(
+        "--symmetry", action="store_true", help="left and right move as one; BASE must be symmetric"
+    )
+    wrap.add_argument(
+        "--feather", type=float, default=None, metavar="PCT", help="fade width, percent of BASE"
+    )
+    wrap.add_argument("-o", "--output", default="", metavar="FILE", help="draw the result")
+    wrap.add_argument("--views", default="", metavar="A,B", help="views for -o, as in bmaya views")
+    wrap.add_argument("--size", type=int, default=0, help="longest side of the -o sheet")
+    wrap.add_argument("--points", action="store_true", help="list and draw the point pairs")
+    wrap.add_argument(
+        "--add", action="append", default=[], metavar="NAME=SPEC", help="a point on BASE (repeat)"
+    )
+    wrap.add_argument(
+        "--set", action="append", default=[], metavar="NAME=SPEC", help="where NAME lands (repeat)"
+    )
+    wrap.add_argument(
+        "--remove", action="append", default=[], metavar="A,B", help="points to delete (repeat)"
+    )
+    wrap.add_argument(
+        "--accept", action="append", default=[], metavar="A,B", help="proposals to keep, or all"
+    )
+    wrap.add_argument("--mirror", action="store_true", help="add the _l/_r twin of each point")
+    wrap.add_argument("--propose", action="store_true", help="propose every unset point again")
+    wrap.add_argument(
+        "--show", default="", choices=["", "pairs", "overview"], help="what -o draws with points"
+    )
+    wrap.add_argument("--only", default="", metavar="A,B", help="pairs to draw")
 
     transfer = add(
         "transfer",

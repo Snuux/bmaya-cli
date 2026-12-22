@@ -91,6 +91,7 @@ Use these instead of writing the same thing in `bmaya exec`.
 - `model`: modeling loop, reading a `views` sheet, audit, diff, topo, remesh, reduce, cleanup, lod, recipes
 - `uv`: UV checks, texture fit, baking, UV recipes
 - `skin`: binding, weights, copy and mirror, transfer of blend shapes
+- `wrap`: wrap a base mesh onto a scan or generated body, keeping its topology
 - `bones`: skeletons, joint axes, bind pose, mirroring a side
 - `anim`: animation loop, clips, rigs, motion checks, curves, playblast, recipes
 - `export`: FBX presets, Game Exporter, glTF, reading model files
