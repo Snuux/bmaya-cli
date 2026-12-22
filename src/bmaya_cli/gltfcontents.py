@@ -45,6 +45,7 @@ COMPONENT_TYPES = {
     5126: ("f", 0.0),
 }
 TRIANGLES = 4
+MESHOPT = ("EXT_meshopt_compression", "KHR_meshopt_compression")
 TEXTURE_SLOTS = (
     ("pbrMetallicRoughness", "baseColorTexture"),
     ("pbrMetallicRoughness", "metallicRoughnessTexture"),
@@ -391,6 +392,22 @@ def read_textures(doc: dict[str, Any], folder: Path) -> list[Texture]:
     return out
 
 
+def meshopt_needed(doc: dict[str, Any], has_bin: bool) -> str:
+    """The meshopt extension a file cannot be read without, or "". A file that only lists it
+    as used carries the plain data in a fallback buffer."""
+    buffers = doc.get("buffers", [])
+    for name in MESHOPT:
+        if name in doc.get("extensionsRequired", []):
+            return name
+        for view in doc.get("bufferViews", []):
+            if name not in view.get("extensions", {}):
+                continue
+            index = view["buffer"]
+            if "uri" not in buffers[index] and not (index == 0 and has_bin):
+                return name
+    return ""
+
+
 def load(data: bytes) -> tuple[dict[str, Any], bytes | None]:
     """The JSON document and the GLB binary chunk, if any, of a glTF 2.0 file."""
     if data[:4] == GLB_MAGIC:
@@ -404,6 +421,13 @@ def load(data: bytes) -> tuple[dict[str, Any], bytes | None]:
     version = str(doc.get("asset", {}).get("version", ""))
     if not version.startswith("2"):
         raise GltfError(f"glTF version {version or '?'} is not read; only glTF 2.0 is.")
+    meshopt = meshopt_needed(doc, binary is not None)
+    if meshopt:
+        raise GltfError(
+            f"This file is compressed with {meshopt}, which is not read.",
+            "Get the file without meshopt compression: export it again, or run gltfpack on "
+            "the source without -c or -cc.",
+        )
     return doc, binary
 
 

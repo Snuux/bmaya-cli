@@ -161,6 +161,17 @@ def test_inspect_runs_without_maya(
     assert out["joints"]["shown"] == 2 and out["joints"]["total"] == 3
 
 
+def test_inspect_names_meshopt_compression(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "packed.gltf"
+    required = ["EXT_meshopt_compression"]
+    path.write_text(json.dumps({"asset": {"version": "2.0"}, "extensionsRequired": required}))
+    assert cli.main(["inspect", str(path)]) == 1
+    err = capsys.readouterr().err
+    assert "EXT_meshopt_compression" in err and "hint:" in err
+
+
 def test_inspect_errors_carry_hints(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     assert cli.main(["inspect", str(FIXTURES / "crate_ascii.fbx")]) == 1
     err = capsys.readouterr().err
