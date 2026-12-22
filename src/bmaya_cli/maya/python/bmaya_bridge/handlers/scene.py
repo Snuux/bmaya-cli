@@ -542,9 +542,11 @@ def stop(params: dict[str, Any]) -> dict[str, Any]:
 def undo_owner(blocker: str, entry: str) -> str:
     if blocker != clients.MAYA_UI:
         return f"was made by client '{blocker}'"
+    batch = cmds.about(batch=True)
+    maker = "was not made by a bmaya command" if batch else "was made in the Maya UI"
     if entry:
-        return f"('{entry}') was made in the Maya UI"
-    return "was made in the Maya UI"
+        return f"('{entry}') {maker}"
+    return maker
 
 
 def undo_one() -> bool:
@@ -591,7 +593,12 @@ def undo(params: dict[str, Any]) -> dict[str, Any]:
             cmds.redo()
         forced = 0
     if blocker and not undone:
-        if blocker == clients.MAYA_UI:
+        if blocker == clients.MAYA_UI and cmds.about(batch=True):
+            hint = (
+                "This Maya has no window, so a callback or a script made it. "
+                "`bmaya undo --force` undoes it together with your step."
+            )
+        elif blocker == clients.MAYA_UI:
             hint = (
                 "Ask the user first. `bmaya undo --force` undoes changes made in the Maya UI "
                 "on top of your step together with it."

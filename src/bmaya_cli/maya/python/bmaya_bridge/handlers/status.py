@@ -19,7 +19,7 @@ import maya.api.OpenMayaAnim as oma
 from maya import cmds
 
 from bmaya_bridge import scenediff
-from bmaya_bridge.handlers._common import listing, rnd, scene_kept
+from bmaya_bridge.handlers._common import listing, rnd, scene_kept, undo_off
 from bmaya_bridge.scenediff import Node, Signature
 
 if TYPE_CHECKING:
@@ -411,7 +411,9 @@ def journal_commands(since: str) -> list[dict[str, str]]:
 
 
 def changes_since(base: Baseline) -> tuple[scenediff.Changes, dict[str, Node]]:
-    with scene_kept():
+    # Going to the baseline's frame and back is undoable, and `undo` would take it
+    # for an edit made by hand.
+    with undo_off(), scene_kept():
         cmds.currentTime(base.frame, update=True)
         nodes = snapshot()
     return scenediff.compare(base.nodes, nodes, base.settings, settings()), nodes
