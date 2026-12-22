@@ -74,6 +74,8 @@ Maya's FBX plugin keeps baking at the frame rate of an earlier export in the sam
 
 The file holds the scene as it is: materials assigned to faces, hard and soft edges, locked normals, the current colour set as `COLOR_0`, every shape of a transform, and instances as one shared mesh. Vertices are shared where position, normal, UVs and colour agree, and no tangents are written: engines compute their own. A material colour is written as it looks in Maya: it is converted from the scene's rendering space (ACEScg in a new scene) to the linear Rec.709 that glTF wants, and back on import. An FBX holds the stored value instead.
 
+bmaya passes every option of the library, so what Maya's glTF option window has saved changes nothing. Normal maps are written as they are, which glTF reads as OpenGL (green up); `options.normal_maps` in the result says so. Flip the green channel of a DirectX map before the export.
+
 The library is not installed with bmaya. Install it once:
 
 ```bash
@@ -108,3 +110,5 @@ bmaya imports the package directly and never loads its plug-in, which would add 
 The same checks run before writing, and the file is read back after: `written` and `issues` mean what they mean for FBX. `--preset` and `--copy-textures` do not apply.
 
 `bmaya file import FILE.glb` goes through the same library, inside one undo step. The file's node transforms are kept (no drop to the floor, no freeze). Embedded images are written to the project's `sourceimages` folder; a texture file missing next to a `.gltf` is a warning in the Script Editor, not an error. A name Maya cannot hold is changed (`Bone.001` becomes `Bone_001`) and kept on the node in the `gltfName` attribute for the next export. Draco-compressed meshes come in with their skin once the decoder is installed. Animation with CUBICSPLINE interpolation keeps its tangents for translation, scale and morph weights; its rotation is keyed on every frame. Maya has one timeline: animations that do not overlap in time (a file exported from one timeline, like `--clips` writes) keep their frames; overlapping ones (most files: each starts at 0) are laid out one after another in file order, 10 frames apart, on whole frames. Each gets a time slider bookmark with its name, so `bmaya clip` lists it and `bmaya export --clip NAME` finds it; the result's `clips` lists them, and the animation range grows to hold them.
+
+Files compressed with meshopt (`EXT_meshopt_compression`, `KHR_meshopt_compression`) are not read: `bmaya file import` and `bmaya inspect` stop and name the extension. Get the file without it: export it again, or run gltfpack on the source without `-c` or `-cc`. A file that only lists the extension as used, with the plain data in its fallback buffer, is read.

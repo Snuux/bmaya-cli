@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 from types import ModuleType
+from typing import Any
 
 from maya import cmds
 
@@ -18,6 +19,7 @@ INSTALL_HINT = "Run `bmaya install --gltf`, then restart that Maya."
 SUFFIXES = (".glb", ".gltf")
 NAME_ATTR = "gltfName"
 OWNER_ATTR = "gltfNameOf"
+MESHOPT = ("EXT_meshopt_compression", "KHR_meshopt_compression")
 
 
 def version_tuple(text: str) -> tuple[int, ...]:
@@ -78,6 +80,23 @@ def written_name(node: str) -> str:
     if name and string_attr(node, OWNER_ATTR) == leaf(node):
         return str(name)
     return leaf(node)
+
+
+def meshopt_needed(doc: dict[str, Any], has_bin: bool) -> str:
+    """The meshopt extension a file cannot be read without, or "". A file that only lists it
+    as used carries the plain data in a fallback buffer. bmaya_cli.gltfcontents has the same
+    rule for `bmaya inspect`."""
+    buffers = doc.get("buffers", [])
+    for name in MESHOPT:
+        if name in doc.get("extensionsRequired", []):
+            return name
+        for view in doc.get("bufferViews", []):
+            if name not in view.get("extensions", {}):
+                continue
+            index = view["buffer"]
+            if "uri" not in buffers[index] and not (index == 0 and has_bin):
+                return name
+    return ""
 
 
 def version() -> str:

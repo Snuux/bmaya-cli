@@ -1,9 +1,15 @@
 ---
 id: TASK-9
 title: Экспорт glTF не берёт стиль карт нормалей из окна Maya молча
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-22T00:11:58Z'
+updated_date: '2026-12-22T01:19:36Z'
+field_updated_at:
+  status: '2026-12-22T01:19:36.472Z'
+  assignee: '2026-12-22T00:50:48.914Z'
+  content: '2026-12-22T01:19:36.472Z'
 labels:
   - export
 dependencies: []
@@ -16,6 +22,13 @@ ordinal: 9000
 workflow_history:
   - at: '2026-12-22T00:11:58Z'
     status: To Do
+  - at: '2026-12-22T00:50:48Z'
+    from: To Do
+    status: In Progress
+  - at: '2026-12-22T01:19:36Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [1, 2, 3]}
 ---
 
 ## Description
@@ -26,7 +39,20 @@ maya-glb-io дополняет параметры экспорта сохран�
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Результат `bmaya export X.glb` не зависит от настроек, сохранённых в окне опций библиотеки
-- [ ] #2 `options` в ответе показывает стиль карт нормалей
-- [ ] #3 Проверено экспортом при сохранённой настройке DirectX
+- [x] #1 Результат `bmaya export X.glb` не зависит от настроек, сохранённых в окне опций библиотеки
+- [x] #2 `options` в ответе показывает стиль карт нормалей
+- [x] #3 Проверено экспортом при сохранённой настройке DirectX
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Передавать normalMapStyle явно и показать в options.
+2. Проверить при сохранённой настройке DirectX.
+<!-- SECTION:PLAN:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Все параметры библиотеки передаются явно, normal_maps виден в options. Файл с сохранённым DirectX побайтно равен файлу без него.
+<!-- SECTION:FINAL_SUMMARY:END -->

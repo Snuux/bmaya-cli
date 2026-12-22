@@ -147,6 +147,39 @@ def test_joint_positions_fall_back_to_nodes_without_a_buffer(tmp_path: Path) -> 
     assert contents.joints[1].at == (0.0, 2.0, 0.0)
 
 
+@pytest.mark.parametrize("name", ["EXT_meshopt_compression", "KHR_meshopt_compression"])
+def test_a_required_meshopt_file_is_refused_by_name(tmp_path: Path, name: str) -> None:
+    doc, data = model()
+    doc["extensionsUsed"] = doc["extensionsRequired"] = [name]
+    path = tmp_path / "packed.glb"
+    path.write_bytes(glb(doc, data))
+    with pytest.raises(ModelFileError, match=name):
+        read_gltf(path)
+
+
+def meshopt_model(tmp_path: Path, fallback: dict[str, Any]) -> Path:
+    """The model with its first view compressed and `fallback` as the plain data's buffer."""
+    doc, data = model()
+    doc["extensionsUsed"] = ["EXT_meshopt_compression"]
+    doc["buffers"].append({"byteLength": len(data), **fallback})
+    for view in doc["bufferViews"]:
+        view["buffer"] = 1
+    doc["bufferViews"][0]["extensions"] = {"EXT_meshopt_compression": {"buffer": 0}}
+    (tmp_path / "plain.bin").write_bytes(data)
+    path = tmp_path / "packed.glb"
+    path.write_bytes(glb(doc, data))
+    return path
+
+
+def test_a_meshopt_file_with_a_fallback_buffer_is_read(tmp_path: Path) -> None:
+    check(read_gltf(meshopt_model(tmp_path, {"uri": "plain.bin"})))
+
+
+def test_a_meshopt_file_without_fallback_data_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ModelFileError, match="EXT_meshopt_compression"):
+        read_gltf(meshopt_model(tmp_path, {}))
+
+
 def test_refuses_gltf_1(tmp_path: Path) -> None:
     path = tmp_path / "old.gltf"
     path.write_text(json.dumps({"asset": {"version": "1.0"}}))

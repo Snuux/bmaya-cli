@@ -498,8 +498,17 @@ def import_gltf(params: dict[str, Any]) -> dict[str, Any]:
             hint="bmaya file import reads .ma, .mb, .fbx and .obj itself.",
         )
     gltf = _gltf.library()
+    from maya_glb_io import _gltf as library_gltf
     from maya_glb_io import importer
 
+    parsed = library_gltf.load(path)
+    meshopt = _gltf.meshopt_needed(parsed.doc, parsed.bin is not None)
+    if meshopt:
+        raise BridgeError(
+            f"{os.path.basename(path)} is compressed with {meshopt}, which bmaya cannot import.",
+            hint="Get the file without meshopt compression: export it again, or run gltfpack "
+            "on the source without -c or -cc. Then `bmaya file import` it.",
+        )
     if importer.uses_draco(path) and not importer.draco_ready():
         raise BridgeError(
             f"{os.path.basename(path)} is compressed with Draco, and the Draco decoder is not "

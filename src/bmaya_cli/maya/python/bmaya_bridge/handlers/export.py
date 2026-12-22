@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import maya.api.OpenMaya as om
@@ -9,7 +10,7 @@ import numpy as np
 from maya import cmds, mel
 
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _drivers, _gltf
+from bmaya_bridge.handlers import _drivers, _gltf, _state
 from bmaya_bridge.handlers._common import (
     bool_param,
     dag_path,
@@ -23,6 +24,7 @@ from bmaya_bridge.handlers._common import (
     rnd,
     scene_kept,
     select_only,
+    shapes_of,
     text_param,
 )
 from bmaya_bridge.handlers._shapes import mesh_transforms, preflight
@@ -31,6 +33,7 @@ from bmaya_bridge.handlers._timeline import clips, find_clip
 NODE_LIMIT = 30
 EXPECTED_LIMIT = 500
 FLAT_GAP = 1e-3
+MOVED_GAP_CM = 1e-3
 REFUSALS_SHOWN = 3
 
 # Units are not converted: FBXExportConvertUnitString has no effect in Maya 2027, and the
@@ -422,6 +425,18 @@ def export_fbx(params: dict[str, Any]) -> dict[str, Any]:
 
 GLTF_SUFFIXES = (".glb", ".gltf")
 TEXTURES_NAMED = 5
+# With the per-call keys, every option the library would otherwise read from the choices the
+# Maya user saved in its option window.
+GLTF_EXPORT_OPTIONS: dict[str, Any] = {
+    "scope": "selection",
+    "yUp": False,
+    "convertUnits": True,
+    "applyTransforms": False,
+    "exportSkin": True,
+    "exportMorphTargets": True,
+    "reduceKeys": True,
+    "normalMapStyle": "opengl",
+}
 
 
 def gltf_animations(params: dict[str, Any], path: str) -> list[tuple[str, float, float]]:
@@ -456,6 +471,91 @@ def gltf_animations(params: dict[str, Any], path: str) -> list[tuple[str, float,
     return [(clip or os.path.splitext(os.path.basename(path))[0], start, end)]
 
 
+def written_meshes(nodes: list[str]) -> list[str]:
+    """The mesh transforms a glTF of these nodes holds: theirs, and those the library adds
+    with the whole hierarchy of a joint outside them."""
+    roots = list(nodes)
+    while True:
+        meshes = mesh_transforms(roots)
+        joints = cmds.ls(skin_joints(meshes), long=True) or []
+        tops = dict.fromkeys("|" + joint.split("|")[1] for joint in joints)
+        added = [top for top in tops if top not in roots]
+        if not added:
+            return meshes
+        roots += added
+
+
+def written_deformers(shape: str) -> list[str]:
+    """The skinCluster and blendShape the library writes as a skin and morph targets: the
+    first of each in the history, the blendShape only when it stores target offsets."""
+    history = cmds.listHistory(shape) or []
+    found = (cmds.ls(history, type="skinCluster") or [])[:1]
+    for blend in (cmds.ls(history, type="blendShape") or [])[:1]:
+        groups = cmds.getAttr(f"{blend}.weight", multiIndices=True) or []
+        item = "inputTarget[0].inputTargetGroup[{}].inputTargetItem[6000].inputPointsTarget"
+        if any(cmds.getAttr(f"{blend}.{item.format(group)}") for group in groups):
+            found.append(blend)
+    return found
+
+
+def geometry_points(plug: str) -> np.ndarray:
+    selection = om.MSelectionList()
+    selection.add(plug)
+    return np.array(om.MFnMesh(selection.getPlug(0).asMObject()).getPoints())
+
+
+def moves_points(deformer: str, shape: str) -> bool:
+    shapes = cmds.ls(cmds.deformer(deformer, query=True, geometry=True), long=True)
+    if shape not in shapes:
+        return False
+    index = cmds.deformer(deformer, query=True, geometryIndices=True)[shapes.index(shape)]
+    before = geometry_points(f"{deformer}.input[{index}].inputGeometry")
+    after = geometry_points(f"{deformer}.outputGeometry[{index}]")
+    return not np.allclose(before, after, rtol=0.0, atol=MOVED_GAP_CM)
+
+
+def unheld_issue(mesh: str, deformer: str) -> str:
+    if cmds.nodeType(deformer) == "skinCluster":
+        joint = (cmds.skinCluster(deformer, query=True, influence=True) or ["ROOT"])[0]
+        remedy = f"`bmaya pose {joint} --bind`"
+    else:
+        remedy = f"set the weights of {deformer} to 0"
+    return (
+        f"mesh '{display_name(mesh)}': {deformer}.envelope is locked or driven, so the file "
+        f"holds the points as deformed now and a game deforms them again. To fix: {remedy}, "
+        "then export again"
+    )
+
+
+@contextlib.contextmanager
+def undeformed(nodes: list[str]) -> Iterator[list[str]]:
+    """A game applies a glTF's skin and morph targets to its points, and the library takes
+    the points as deformed: inside the `with`, the deformers it writes have envelope 0.
+    Yields issues for those that could not be held."""
+    held: dict[str, float] = {}
+    issues = []
+    for transform in written_meshes(nodes):
+        for shape in shapes_of(transform, "mesh"):
+            for deformer in written_deformers(shape):
+                plug = f"{deformer}.envelope"
+                try:
+                    _state.check(plug)
+                except BridgeError:
+                    if moves_points(deformer, shape):
+                        issues.append(unheld_issue(transform, deformer))
+                    continue
+                held[plug] = cmds.getAttr(plug)
+    try:
+        # A keyed envelope takes this too: its curve speaks again only when the time
+        # changes, and the library has read all the points by then.
+        for plug in held:
+            cmds.setAttr(plug, 0.0)
+        yield issues
+    finally:
+        for plug, value in held.items():
+            cmds.setAttr(plug, value)
+
+
 def gltf_name(node: str) -> str:
     """A node's name in a glTF file, the way the command line compares names."""
     return leaf(_gltf.written_name(node))
@@ -483,26 +583,24 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
         "take": animations[0][0] if animations else "",
         "bake": [frame(animations[0][1]), frame(animations[0][2])] if animations else [],
     }
-    expected = expectation(nodes, options, name=gltf_name, gltf=True)
-    expected["takes"] = [
-        {"name": name, "frames": [frame(first), frame(last)]} for name, first, last in animations
-    ]
     library_options: dict[str, Any] = {
+        **GLTF_EXPORT_OPTIONS,
         "format": "glb" if binary else "gltf",
         "embedTextures": binary,
         "copyTextures": not binary,
-        "convertUnits": True,
-        "applyTransforms": False,
-        "exportSkin": True,
-        "exportMorphTargets": True,
         "exportAnimation": bool(animations),
-        "reduceKeys": True,
         "clips": [{"name": name, "start": first, "end": last} for name, first, last in animations],
     }
     os.makedirs(os.path.dirname(path), exist_ok=True)
     before = file_stamp(path)
-    with scene_kept():
+    with scene_kept(), undeformed(nodes) as unheld:
+        # Measured here: hard and soft edges are read from the shape the library writes.
+        expected = expectation(nodes, options, name=gltf_name, gltf=True)
         written = exporter.export_nodes(nodes, path, options=library_options)
+    issues += unheld
+    expected["takes"] = [
+        {"name": name, "frames": [frame(first), frame(last)]} for name, first, last in animations
+    ]
     after = file_stamp(path)
     if after is None or after == before:
         raise BridgeError(
@@ -524,6 +622,7 @@ def export_gltf(params: dict[str, Any]) -> dict[str, Any]:
             "format": library_options["format"],
             "textures": "embedded" if binary else "copied next to the file",
             "unit": "m",
+            "normal_maps": library_options["normalMapStyle"],
             "animations": [name for name, _, _ in animations],
         },
         "nodes": listing([display_name(node) for node in nodes], NODE_LIMIT),
