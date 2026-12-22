@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from bmaya_cli.install import PACKAGED, default_maya_app_dir, installed_version
-from bmaya_cli.journal import pid_alive
+from bmaya_cli.processes import pid_alive
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,9 @@ MAYA_ENV = "BMAYA_MAYA"
 LOCK_SECONDS = 180.0
 STUCK_SECONDS = 3600.0
 LOCK_NAME = "launch.json"
+LOGS_KEPT = 30
+LAUNCH_LOG = re.compile(r"^launch-\d{8}-\d{6}\.log$")
+LAUNCHED_PID = re.compile(r"^bmaya started this Maya as pid (\d+)$", re.MULTILINE)
 VERSION = re.compile(r"maya(\d{4}(?:\.\d+)?)$", re.IGNORECASE)
 
 
@@ -232,7 +235,22 @@ class Launcher:
         log = logs / f"launch-{time.strftime('%Y%m%d-%H%M%S')}.log"
         with open(log, "w", encoding="utf-8") as output:
             process = spawn_detached(command, output)
+            output.write(f"bmaya started this Maya as pid {process.pid}\n")
+        prune_logs(logs)
         return Launch(process.pid, self.mode, log)
+
+
+def prune_logs(directory: Path, keep: int = LOGS_KEPT) -> None:
+    """Keeps the newest `keep` launch logs and those of a Maya that still runs."""
+    logs = sorted(path for path in directory.iterdir() if LAUNCH_LOG.match(path.name))
+    for path in logs[:-keep]:
+        launched = LAUNCHED_PID.search(path.read_text(encoding="utf-8", errors="replace"))
+        if launched and pid_alive(int(launched.group(1))):
+            continue
+        try:
+            path.unlink()
+        except OSError:
+            logger.info("could not delete %s", path)
 
 
 def headless_command(install: MayaInstall, scene: str = "") -> list[str]:

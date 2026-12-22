@@ -43,7 +43,7 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya wait [--wait N]` | Waits up to N seconds (default 100) for your command that outran its reply (exit code 3) and prints its result or error as that command would have; exit code 3 again while it still runs. `--wait N` on any command is how long that call waits for it before code 3, from 0 (start it and return) to as long as your tool call may run. |
 | `bmaya status` | The running Mayas as `sessions` lists them, and under `scene` what `file status` says for the one your commands talk to. Never starts a Maya. |
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
-| `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID]` | Starts a Maya, stops one that runs without a window. |
+| `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID] [--force] [--kill]` | Starts a Maya, stops one that runs without a window. `--kill` ends it at once when its command hangs; unsaved work is lost. |
 | `bmaya guide [TOPIC]` | Prints the manual for agents: the core without a topic; `look`, `code`, `model`, `uv`, `skin`, `bones`, `anim`, `export`, `sessions`, `blender` for one area; `all` for everything. |
 | `bmaya logs [--session PID] [--tail N] [--crashes] [--stats] [--code N]` | The command journal of a Maya, its crashes, `--stats` (every command counted with failures, median time, clients and top errors), or `--code N`, the whole script of the Nth latest `exec`. |
 | `bmaya install`, `uninstall`, `doctor`, `logs`, `demo` | Maya module, health check, command journal, demo. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |

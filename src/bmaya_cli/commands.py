@@ -12,8 +12,8 @@ from bmaya_cli import __version__, pngtext
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
 from bmaya_cli.contents import ModelFileError
 from bmaya_cli.identity import client_label, sanitize
-from bmaya_cli.journal import pid_alive
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
+from bmaya_cli.processes import pid_alive
 from bmaya_cli.sessions import MayaStarting, Session, SessionError, SessionManager, bmaya_home
 from bmaya_cli.state import StateStore
 
@@ -873,6 +873,9 @@ def cmd_stop(args: argparse.Namespace) -> int:
     manager = manager_for(args, autostart=False)
     if args.id:
         manager.override = args.id.strip()
+    if args.kill:
+        emit(manager.kill(args.force, STOP_WAIT))
+        return EXIT_OK
     session, reply = manager.call_session("stop", {"force": args.force})
     deadline = time.monotonic() + STOP_WAIT
     pid = int(session.id)

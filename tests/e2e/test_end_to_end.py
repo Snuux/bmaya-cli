@@ -21,10 +21,13 @@ BRIDGE_SCRIPT = Path(__file__).with_name("bridge_process.py")
 
 
 class BridgeProcess:
-    def __init__(self, home: Path, scene: str, timeout: float) -> None:
+    def __init__(self, home: Path, scene: str, timeout: float, headless: bool) -> None:
         env = {**os.environ, "BMAYA_HOME": str(home), "PYTHONPATH": str(BRIDGE_PATH)}
+        command = [sys.executable, str(BRIDGE_SCRIPT), "--scene", scene, "--timeout", str(timeout)]
+        if headless:
+            command.append("--headless")
         self.process = subprocess.Popen(
-            [sys.executable, str(BRIDGE_SCRIPT), "--scene", scene, "--timeout", str(timeout)],
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             env=env,
@@ -73,8 +76,10 @@ def home(tmp_path: Path) -> Path:
 def spawn(home: Path) -> Iterator[Spawn]:
     processes: list[BridgeProcess] = []
 
-    def start(scene: str = "C:/work/crate.ma", timeout: float = 5.0) -> BridgeProcess:
-        bridge = BridgeProcess(home, scene, timeout)
+    def start(
+        scene: str = "C:/work/crate.ma", timeout: float = 5.0, headless: bool = False
+    ) -> BridgeProcess:
+        bridge = BridgeProcess(home, scene, timeout, headless)
         processes.append(bridge)
         return bridge
 
@@ -258,3 +263,49 @@ def test_session_that_died_between_commands_is_reported_once(home: Path, spawn: 
     assert "The last command sent to it was get_scene_info." in lost.err
     again = bmaya(home, "scene")
     assert again.err.startswith("error: No Maya with the bmaya bridge is running.")
+
+
+def test_kill_ends_a_windowless_maya_whose_command_hangs(home: Path, spawn: Spawn) -> None:
+    bridge = spawn(scene="C:/work/old crate.ma", headless=True)
+    bmaya(home, "exec", "--wait", "0", "import time\ntime.sleep(600)")
+
+    own = bmaya(home, "stop", "--wait", "0")
+    assert own.code == 3
+    assert "behind your own command 'execute_maya_code'" in own.err
+    assert f"`bmaya stop --kill {bridge.id}`" in own.err
+    other = bmaya(home, "stop", "--wait", "0", client="agent-b")
+    assert "behind the command 'execute_maya_code' of client 'agent-a'" in other.err
+    refused = bmaya(home, "stop", "--kill", client="agent-b")
+    assert refused.code == 1
+    assert "Client 'agent-a' is running execute_maya_code" in refused.err
+    assert bridge.process.poll() is None
+
+    # Without a parent that waits for it, a killed process stays a zombie on POSIX.
+    threading.Thread(target=bridge.process.wait, daemon=True).start()
+    killed = bmaya(home, "stop", "--kill")
+    assert killed.json == {
+        "stopped": bridge.id,
+        "scene": "C:/work/old crate.ma",
+        "exited": True,
+        "killed": True,
+        "interrupted": "execute_maya_code",
+    }
+    bridge.process.wait(5)
+    assert not (home / "sessions" / f"{bridge.id}.json").exists()
+    assert find_crashes(home / "logs") == []
+    last = journal_of(home, bridge)[-1]
+    assert (last["event"], last["client"]) == ("killed", "agent-a")
+    assert last["command"] == "execute_maya_code"
+
+    lost = bmaya(home, "scene", client="agent-b")
+    assert f"Maya session {bridge.id} was ended by client 'agent-a'" in lost.err
+    assert "while it ran execute_maya_code" in lost.err
+    assert '`bmaya file open "C:/work/old crate.ma"`' in lost.err
+
+
+def test_kill_never_ends_a_maya_with_a_window(home: Path, spawn: Spawn) -> None:
+    bridge = spawn()
+    refused = bmaya(home, "stop", "--kill", "--force")
+    assert refused.code == 1
+    assert "has a window" in refused.err
+    assert bridge.process.poll() is None

@@ -26,7 +26,7 @@ bmaya use 7788
 
 Each command is a new process, so the choice is kept on disk, in `~/.bmaya/clients/<label>.json`, one file per client. Another agent has another label and can pick another Maya. `--session ID` overrides the choice for a single command.
 
-If the Maya you were using is gone, the next command fails once and says so: either the session "was stopped or closed", or it "exited or crashed", with the path of its journal. It is not silently replaced. The command after that uses another running Maya or starts a new empty one.
+If the Maya you were using is gone, the next command fails once and says so: the session "was stopped or closed", "was ended by client ..." with `bmaya stop --kill`, or it "exited or crashed", with the path of its journal. The message also names the scene that was open last and the `bmaya file open PATH` that opens it as last saved, or says that it was never saved. It is not silently replaced. The command after that uses another running Maya or starts a new empty one.
 
 Every command that talks to Maya pings each registered session and deletes the entries whose Maya is dead. A Maya that doesn't answer within 3 seconds is kept and shown as `busy`.
 
@@ -67,6 +67,18 @@ bmaya stop
 ```
 
 `stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--force`. It never closes a Maya that has a window; that one is yours to close. The result names the scene and says with `modified` whether unsaved changes were dropped.
+
+`stop` waits for the command Maya is running. When that command hangs, end the process instead:
+
+```bash
+bmaya stop --kill
+```
+
+```json
+{"stopped":"4120","scene":"C:/work/crate.ma","exited":true,"killed":true,"interrupted":"execute_maya_code"}
+```
+
+Unsaved work is lost. `--kill` never ends a Maya that has a window, with `--force` or without. It is refused when another client ran a command there in the last 10 minutes, or still runs one, and when no command is running, because `bmaya stop` is enough then and guards unsaved changes; `--force` overrides both. The journal gets a `killed` record with the client that did it, and `bmaya logs --crashes` does not list the session.
 
 | Variable | Meaning |
 |---|---|

@@ -3,16 +3,20 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from bmaya_cli.journal import (
+    append_record,
     command_stats,
     describe_pending,
     find_crashes,
     find_session_log,
     format_record,
     pending_command,
-    pid_alive,
+    read_records,
     session_logs,
 )
+from bmaya_cli.processes import elapsed_seconds, pid_alive
 
 from .conftest import CRASH_CODE, record, write_journal
 
@@ -32,6 +36,24 @@ def test_crashes_are_dead_sessions_without_bridge_stop(logs: Path) -> None:
     assert unfinished.pending["command"] == "execute_maya_code"
     assert unfinished.crash_tail[0] == "Fatal Python error: Segmentation fault"
     assert crashes[0].pending is None
+
+
+def test_a_killed_session_is_not_a_crash(logs: Path) -> None:
+    crashed = find_session_log(logs, 111)
+    assert crashed is not None
+    with open(crashed.path, "a", encoding="utf-8") as handle:
+        handle.write('{"t":"2026-11-12T10:00:00.000","event":"sta')
+    append_record(crashed.path, "killed", client="agent-a", command="undo")
+    assert [crash.log.pid for crash in find_crashes(logs)] == [444]
+    last = read_records(crashed.path)[-1]
+    assert format_record(last).endswith(" killed client=agent-a command=undo")
+
+
+@pytest.mark.parametrize(
+    ("printed", "seconds"), [("00:07", 7), ("01:02:03", 3723), ("2-00:00:01", 172801)]
+)
+def test_elapsed_time_of_ps_is_read(printed: str, seconds: int) -> None:
+    assert elapsed_seconds(printed) == seconds
 
 
 def test_pending_command_is_the_start_without_end() -> None:

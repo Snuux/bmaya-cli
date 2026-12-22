@@ -9,9 +9,10 @@
 - "Nothing was undone." The latest change in that Maya is not the caller's. The message names it. Maya's own startup scripts can leave such an entry while Maya is still loading; repeat with `--force`. See [Sharing one Maya](sessions.md#sharing-one-maya).
 - Undo is blocked by a label that looks like your own agent. The label changed between two calls. `bmaya sessions` shows the current one as `client`; set `BMAYA_CLIENT` to keep it fixed.
 - "Several Maya sessions are running." Run `bmaya sessions`, then `bmaya use ID`, or pass `--session ID`.
-- Exit code 3 with "did not reply in time" or "still running". Maya runs one command at a time on its main thread, and a call waits for it `--wait` seconds (default 100; `--wait 0` starts the command and returns at once). Usually a modal dialog is open (save prompt, plug-in warning, file dialog) or the operation is long. Close the dialog or wait; `bmaya sessions` shows `busy: true` meanwhile. The command keeps running and is not cancelled: do not send it again, run `bmaya wait`, which prints its result when it ends; repeat it while it exits with 3. "Still waiting behind another client's command" means another agent's long command holds Maya and yours has not started yet. Keep `bmaya exec` calls short.
+- Exit code 3 with "did not reply in time" or "still running". Maya runs one command at a time on its main thread, and a call waits for it `--wait` seconds (default 100; `--wait 0` starts the command and returns at once). Usually a modal dialog is open (save prompt, plug-in warning, file dialog) or the operation is long. Close the dialog or wait; `bmaya sessions` shows `busy: true` meanwhile. The command keeps running and is not cancelled: do not send it again, run `bmaya wait`, which prints its result when it ends; repeat it while it exits with 3. "Still waiting for Maya's main thread, behind ..." means yours has not started yet, and names the command that holds Maya and whose it is. A Maya without a window whose command hangs is ended with `bmaya stop --kill`. Keep `bmaya exec` calls short.
 - "The viewport has not been drawn yet." Maya is still starting or its window is minimized. Wait a few seconds or restore the window and retry.
-- "Maya session ... exited or crashed." See [Crash journal](#crash-journal). Unsaved work in that Maya is gone.
+- "Maya session ... exited or crashed." See [Crash journal](#crash-journal). Unsaved work in that Maya is gone; the message names its last scene and the command that opens it.
+- "Maya session ... was ended by client ...". That client ran `bmaya stop --kill` on it. Unsaved work in that Maya is gone.
 - `bmaya shot` fails. In a Maya with a window it needs a visible 3D viewport. Without a window it needs a GPU that Maya's hardware renderer can use. `bmaya` must run on the same machine as Maya, because it moves the PNG out of Maya's temp folder.
 - Other tools that drive the same Maya. The bridge uses a free port and its own folder under `~/.bmaya`, so it shouldn't collide with other Maya plug-ins. Two plug-ins that run commands in one Maya still share one undo queue; `bmaya undo` treats the other tool's steps like edits made in the Maya window.
 
@@ -26,12 +27,12 @@ State lives in `~/.bmaya/` (set `BMAYA_HOME` to move it):
   shots/                               screenshots taken without -o
   logs/<YYYYMMDD-HHMMSS>-<pid>.log     command journal, one JSON object per line
   logs/<same-name>.crash.log           faulthandler output
-  logs/launch-<time>.log               output of a Maya that bmaya started
+  logs/launch-<time>.log               output of a Maya that bmaya started (the 30 newest)
 ```
 
 One journal per Maya session. Each command writes a `start` line, flushed to disk before it runs, and an `end` line with duration and result. The 30 newest sessions are kept; parameters over 20 KB are truncated. The journal uses the bridge's internal command names: `execute_maya_code` is `bmaya exec`, `get_scene_info` is `bmaya scene`, and so on.
 
-In a crashed session the last `start` has no `end` and the file has no `bridge_stop`. That `start` is what Maya was doing. The `.crash.log` holds the native stack if Python could capture it.
+In a crashed session the last `start` has no `end` and the file has no `bridge_stop` and no `killed` (`bmaya stop --kill`). That `start` is what Maya was doing. The `.crash.log` holds the native stack if Python could capture it.
 
 List sessions that look crashed:
 

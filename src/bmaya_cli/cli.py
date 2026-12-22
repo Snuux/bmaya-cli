@@ -1621,11 +1621,28 @@ def build_parser() -> argparse.ArgumentParser:
         "changes or another client used that Maya in the last 10 minutes; save first, or pass\n"
         "--force. A scene only flagged modified (nothing `bmaya file status` compares\n"
         "changed) is not refused, and `note` in the result says so. A Maya with a window\n"
-        "is the user's and is never stopped from here.",
-        examples("bmaya file save scenes/barrel.ma", "bmaya stop", "bmaya stop 12345 --force"),
+        "is the user's and is never stopped from here.\n\n"
+        "`stop` waits its turn behind the command Maya is running. When that command hangs,\n"
+        "--kill ends the process at once: unsaved work is lost, `interrupted` names the\n"
+        "command that ran and `scene` the file that was open. It is refused when another\n"
+        "client used that Maya in the last 10 minutes, or no command is running (`bmaya stop`\n"
+        "is enough then), unless --force.",
+        examples(
+            "bmaya file save scenes/barrel.ma",
+            "bmaya stop",
+            "bmaya stop 12345 --force",
+            "bmaya stop --kill                          # its command hangs",
+        ),
     )
     stop.add_argument("id", nargs="?", default="", help="session id (default: your current Maya)")
-    stop.add_argument("--force", action="store_true", help="discard unsaved changes")
+    stop.add_argument(
+        "--force",
+        action="store_true",
+        help="discard unsaved changes, and stop although another client works there",
+    )
+    stop.add_argument(
+        "--kill", action="store_true", help="end the process now, without waiting for its command"
+    )
 
     add(
         "guide",

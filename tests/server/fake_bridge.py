@@ -64,6 +64,7 @@ class FakeBridge:
         self.silent = False
         self.clients = 0
         self.busy = False
+        self.headless = False
         self._port = port
         self._listener: socket.socket | None = None
         self._connections: list[socket.socket] = []
@@ -95,7 +96,7 @@ class FakeBridge:
                 pass
             conn.close()
 
-    def write_registry(self, home: Path, pid: int) -> Path:
+    def write_registry(self, home: Path, pid: int, started: str = "2026-11-12T10:00:00") -> Path:
         sessions = home / "sessions"
         sessions.mkdir(parents=True, exist_ok=True)
         path = sessions / f"{pid}.json"
@@ -107,7 +108,8 @@ class FakeBridge:
                     "token": self.token,
                     "maya_version": self.maya_version,
                     "scene": self.scene,
-                    "started": "2026-11-12T10:00:00",
+                    "started": started,
+                    "headless": self.headless,
                 }
             ),
             encoding="utf-8",
@@ -153,7 +155,7 @@ class FakeBridge:
                 "scene": self.scene,
                 "busy": self.busy,
                 "clients": self.clients,
-                "headless": False,
+                "headless": self.headless,
             }
             return {"id": request["id"], "ok": True, "result": result}
         handler = self.handlers.get(command)
