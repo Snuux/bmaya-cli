@@ -1147,7 +1147,7 @@ def test_guide_and_help_cover_every_command(capsys: Output) -> None:
     assert main(["guide"]) == 0
     core = capsys.readouterr().out
     assert core.startswith("# Driving Maya with bmaya")
-    assert len(core) < 10000
+    assert len(core) < 7000
     for topic in TOPICS:
         assert f"- `{topic}`:" in core
     assert main(["guide", "all"]) == 0

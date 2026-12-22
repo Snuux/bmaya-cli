@@ -1562,11 +1562,12 @@ def build_parser() -> argparse.ArgumentParser:
         "object space. -o draws the pairs (or --show overview). The pairs\n"
         "are kept on both meshes in the scene.\n\n"
         "Masks: --region names the only part of BASE that changes, --hold a part that stays\n"
-        "(vertices, edges, faces, a set of them, or a mesh); the change fades out over\n"
-        "--feather percent of BASE's diagonal along the surface (default 3, about 6 cm on\n"
-        "a body). Held vertices come back exactly and are drawn grey. --free names a part of\n"
-        "BASE that is not pulled to TARGET: it follows the surface around it, stretching with\n"
-        "it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
+        "(vertices, edges, faces, a set of them, or a mesh; commas between them, or repeat the\n"
+        "option); the change fades out over --feather percent of BASE's diagonal along the\n"
+        "surface (default 3, about 6 cm on a body). Held vertices come back exactly and are\n"
+        "drawn grey. --free names a part of BASE that is not pulled to TARGET: it follows the\n"
+        "surface around it, stretching with it, so TARGET's own detail there is not pressed\n"
+        "into it (an ear, a nostril).\n\n"
         "--symmetry changes left and right as one, so a symmetric BASE gives a symmetric result;\n"
         "BASE and the masks must be symmetric about BASE's own X axis (BASE to within a\n"
         "quarter of an edge), and a set point with a side needs its twin set, or it fails\n"
@@ -1581,7 +1582,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
             "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
             "bmaya wrap body body_fat --in-place --morph --keep shape --name fat",
-            "bmaya wrap body scan --free ear_faces --free nostril_faces",
+            'bmaya wrap body scan --free "body.f[10:40],body.f[52]" --free nostril_faces',
             "bmaya wrap body scan --symmetry --keep shape --name scan_sym",
         ),
     )
@@ -1603,17 +1604,15 @@ def build_parser() -> argparse.ArgumentParser:
         "--morph", action="store_true", help="TARGET is BASE with a few spots changed"
     )
     wrap.add_argument(
-        "--region", action="append", default=[], metavar="ITEMS", help="only this changes (repeat)"
+        "--region", action="append", default=[], metavar="A,B", help="only this changes"
     )
-    wrap.add_argument(
-        "--hold", action="append", default=[], metavar="ITEMS", help="this stays (repeat)"
-    )
+    wrap.add_argument("--hold", action="append", default=[], metavar="A,B", help="this stays")
     wrap.add_argument(
         "--free",
         action="append",
         default=[],
-        metavar="ITEMS",
-        help="this is not pulled to TARGET and rides along (repeat)",
+        metavar="A,B",
+        help="this is not pulled to TARGET and rides along",
     )
     wrap.add_argument(
         "--symmetry", action="store_true", help="left and right move as one; BASE must be symmetric"

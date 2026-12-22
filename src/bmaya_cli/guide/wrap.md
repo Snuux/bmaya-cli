@@ -4,7 +4,7 @@
 
 ## Install
 
-Install mwrap (https://github.com/Snuux/mwrap) as its README says, then `bmaya stop` and run the command again so Maya reads it. It needs scipy in Maya's Python. Without mwrap the command fails with a hint and changes nothing.
+mwrap is in alpha, for Maya 2027, and not published yet, so there is nothing to download. If you have its folder, its README describes the install (it needs scipy in Maya's Python); then restart Maya (`bmaya stop` ends one without a window). Without mwrap the command fails with a hint and changes nothing.
 
 ## The loop
 
@@ -17,7 +17,7 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 
 1. TARGET is placed first, BASE never moves. TARGET is turned upright, sized to BASE's height (times `--scale`), stood on BASE's floor and slid onto it. `fit` in the result gives the scale, rotation and offset used. A body that should be taller or shorter than BASE: `--scale 1.1`. A TARGET that already stands where it should (made from BASE, a scan aligned in Maya): `--in-place`.
 2. When front and back fit about as well, `fit.ambiguous_facing` is true and `hint` says so: look at the sheet, and if BASE faces the wrong way, run again with `--flip`.
-3. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`), or numbers only (`--keep none`). Each run is one undo step.
+3. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`; the target's name takes letters, digits and _), or numbers only (`--keep none`). Each run is one undo step.
 
 ## Reading the result
 
@@ -29,7 +29,7 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 - `quality.stretch_max`: the longest edge growth, as a ratio. Above 5 shows torn spots.
 - `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst value and a few vertex ids. `ok` is true when there are none.
 
-`-o FILE` draws BASE wrapped, each vertex coloured from blue (on TARGET) to red (1% away or more), with the problem patches numbered. `--views front,right,back` is the default; `--size` sets the sheet's longest side. `-o` goes with `--keep mesh` or `--keep shape`; with `--keep shape` the sheet shows BASE with the new target at full weight. Look at the hands, feet and face: a wrong fit hides there first.
+`-o FILE` draws BASE wrapped, each vertex coloured from blue (on TARGET) to red (1% away or more); a red dot with a number marks each patch of `problems`, in that order, and shows through the mesh; the legend names the kinds. `--views front,right,back` is the default; `--size` sets the sheet's longest side. `-o` goes with `--keep mesh` or `--keep shape`; with `--keep shape` the sheet shows BASE with the new target at full weight. Look at the hands, feet and face: a wrong fit hides there first.
 
 ## Points
 
@@ -44,7 +44,7 @@ bmaya wrap body tripo -o check.png                                       # wrap 
 ```
 
 - A SPEC is `VIEW:U,V` read off the overview (`front`, `back`, `left`, `right`, `top`, `bottom`; U left to right, V top to bottom), `crop:U,V` inside that point's crop on the pairs sheet, `vtx:ID` (a vertex of BASE for `--add`, of TARGET as numbered in the scene for `--set`), or `X,Y,Z` in BASE's object space. A ray that passes just beside a thin part moves onto it, and `notes` says so; a ray that misses fails with a hint.
-- `--add` puts a point on BASE; moving one drops its landing. mwrap proposes each missing landing from a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept NAME` (or `all`) keeps a proposal, `--propose` proposes every unset one again, `--remove` deletes points.
+- `--add` puts a point on BASE; moving one drops its landing. mwrap proposes each missing landing from a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
 - `--mirror` adds the twin of each point named `_l`/`_r` (or `left`/`right`) across BASE's X.
 - The pairs sheet draws 8 pairs, doubtful ones first; `--only a,b` picks them, `not_drawn` counts the rest.
 - Points cost time: a proposal is a full wrap.
@@ -60,11 +60,11 @@ PY
 bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png
 ```
 
-- `--region ITEMS`: only these change. `--hold ITEMS`: these stay. ITEMS are vertices, edges or faces of BASE, a set of them, or the mesh; repeat the option for more.
+- `--region ITEMS`: only these change. `--hold ITEMS`: these stay. ITEMS are vertices, edges or faces of BASE, a set of them, or the mesh. For more, put commas between them or repeat the option: `--hold "body.f[1:5],body.f[8:9]"`, in quotes because of the brackets. An index the mesh does not have is refused.
 - Held vertices come back exactly. The change fades in over `--feather` percent of BASE's diagonal along the surface (default 3, about 6 cm on a body), on a smooth curve, so there is no crease at either end of the band.
 - The sheet draws held vertices grey; `held_vertices` and `blended_vertices` count them. The quality numbers leave both out.
 
-`--free ITEMS` names parts of BASE (vertices, faces, a set of them, or a mesh; repeat for more) that are not pulled to TARGET: they follow the surface around them, so TARGET's own detail there (a dent, a closed mouth, noise) is not pressed into them. Pockets are found without it (see Limits); name what the wrap still crumples: an ear, a nostril, a part TARGET does not have. A free part is not rigid: where its surroundings change proportions, it stretches with them. `free_vertices` counts free vertices, the quality numbers leave them out, and the sheet still colours them by distance, so red there is expected.
+`--free ITEMS` names parts of BASE (ITEMS as above) that are not pulled to TARGET: they follow the surface around them, so TARGET's own detail there (a dent, a closed mouth, noise) is not pressed into them. Pockets are found without it (see Limits); name what the wrap still crumples: an ear, a nostril, a part TARGET does not have. A free part is not rigid: where its surroundings change proportions, it stretches with them. `free_vertices` counts free vertices, the quality numbers leave them out, and the sheet still colours them by distance, so red there is expected.
 
 ```bash
 bmaya wrap body scan --in-place --free ear_faces -o check.png
@@ -84,7 +84,7 @@ bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
 
 ## Presets
 
-`--preset fast` for a quick look, `normal` (default), `fine` for dense bases and small detail. A 2,100-vertex body onto a 300,000-triangle target takes about 25 seconds with `normal`, placing included.
+`--preset fast` for a quick look, `normal` (default), `fine` for dense bases and small detail. A 2,100-vertex body onto a 300,000-triangle target takes about 25 seconds with `normal`, placing included; several times longer while other programs keep the processor busy.
 
 ## Limits
 
