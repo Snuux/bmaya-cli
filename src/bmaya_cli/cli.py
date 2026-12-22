@@ -521,7 +521,9 @@ def build_parser() -> argparse.ArgumentParser:
         "              Other geometry is hidden while it draws (`hidden` counts it)\n"
         "All but shaded are drawn by bmaya itself, so they look the same with or without\n"
         "a Maya window and change nothing in the scene. Past about 10000 triangles per\n"
-        "400 px tile the edges are left out and `note` says so.\n\n"
+        "400 px tile the edges are left out and `note` says so. Past 3 million triangles\n"
+        "times views the default changes to shaded, with a `note`; a style you name is\n"
+        "refused instead.\n\n"
         "--section cuts the model with a plane across a world axis and adds a tile that\n"
         "looks at the cut: wall thickness, parts hidden inside, what pokes through.\n\n"
         "--compare OTHER draws the meshes beside OTHER (a mesh or group) in each view, and a\n"
@@ -563,7 +565,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--style",
         default="",
         choices=("parts", "silhouette", "xray", "materials", "weights", "influence", "shaded"),
-        help="how to draw (default parts)",
+        help="how to draw (default parts; shaded for very dense meshes)",
     )
     views.add_argument(
         "--joint", default="", metavar="J", help="the joint whose weights --style weights shows"

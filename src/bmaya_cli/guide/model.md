@@ -25,6 +25,7 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - The legend under the sheet names the first 12 meshes and `total` says how many there are; name a smaller group to see the rest.
 - `--style shaded --light soft` is Maya's own render, for materials and textures. It hides the other geometry while it draws, so it shows only the meshes you name (or the selection), like every style.
 - Past about 10000 triangles per 400 px tile the edges are left out and `note` says so. Name fewer meshes or views.
+- Past 3 million triangles times views (750000 triangles in the default four) `bmaya views NAME` draws `shaded` by itself: read `style` and `note`. A style you name is refused there instead.
 
 ## Commands
 
