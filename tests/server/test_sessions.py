@@ -23,6 +23,10 @@ def test_home_follows_environment(home: Path) -> None:
     assert bmaya_home() == home
 
 
+def test_a_test_that_does_not_ask_for_a_home_still_gets_its_own() -> None:
+    assert bmaya_home() != Path.home() / ".bmaya"
+
+
 def test_no_sessions_tells_agent_to_start_maya(manager: SessionManager) -> None:
     with pytest.raises(SessionError, match="No Maya") as info:
         manager.resolve()

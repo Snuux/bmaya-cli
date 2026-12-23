@@ -57,9 +57,3 @@ def logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         handle.write('{"t": "2026-11-12T08:00:01", "event": "sta')
     (logs / "server-555.log").write_text("not a journal\n", encoding="utf-8")
     return logs
-
-
-@pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("BMAYA_HOME", str(tmp_path))
-    return tmp_path
