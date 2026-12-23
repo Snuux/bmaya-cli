@@ -10,12 +10,6 @@ BridgeFactory = Callable[..., FakeBridge]
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("BMAYA_HOME", str(tmp_path))
-    return tmp_path
-
-
-@pytest.fixture
 def make_bridge() -> Iterator[BridgeFactory]:
     bridges: list[FakeBridge] = []
 

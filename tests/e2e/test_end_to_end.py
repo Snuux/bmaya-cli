@@ -68,11 +68,6 @@ class Run:
 
 
 @pytest.fixture
-def home(tmp_path: Path) -> Path:
-    return tmp_path
-
-
-@pytest.fixture
 def spawn(home: Path) -> Iterator[Spawn]:
     processes: list[BridgeProcess] = []
 

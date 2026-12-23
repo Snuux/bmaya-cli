@@ -87,12 +87,6 @@ def read_journal(path: Path) -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setenv("BMAYA_HOME", str(tmp_path))
-    return tmp_path
-
-
-@pytest.fixture
 def journal(home: Path) -> Iterator[Journal]:
     journal = Journal(home / "logs", crash_log=False)
     yield journal
