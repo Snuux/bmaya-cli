@@ -130,12 +130,11 @@ def work(
 ) -> None:
     """Runs in a process of its own: says when the case is ready, then sends its numbers."""
     case = CASES[name]() if entry is None else load(folder, entry)
-    limits = limits_of(case)
-    if case.answer is not None:
-        wrong = failures(score(case, case.answer), limits)
-        if wrong:
-            pipe.send(f"BAD LIMIT: the right answer fails {', '.join(wrong)}")
-            return
+    own = None if case.answer is None else score(case, case.answer)
+    limits = limits_of(case, own)
+    if own is not None and (wrong := failures(own, limits)):
+        pipe.send(f"BAD LIMIT: the right answer fails {', '.join(wrong)}")
+        return
     pipe.send("ready")
 
     started = time.perf_counter()

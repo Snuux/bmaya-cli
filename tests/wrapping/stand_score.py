@@ -150,10 +150,10 @@ OVER_ANSWER = {"grow99": 1.25, "grow_max": 1.5, "uneven": 1.25}
 """A big new volume has to stretch the mesh: these may always go so many times over the answer's."""
 
 
-def limits_of(case: Case) -> dict[str, float]:
+def limits_of(case: Case, own: dict[str, float] | None) -> dict[str, float]:
+    """The limits of the case's job; `own` are the numbers of its right answer, if it has one."""
     limits = dict(LIMITS[case.job])
-    if case.answer is not None:
-        own = score(case, case.answer)
+    if own is not None:
         for name, times in OVER_ANSWER.items():
             limits[name] = max(limits[name], times * own[name])
     return limits
