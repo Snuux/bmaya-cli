@@ -99,7 +99,7 @@ bmaya views crate --style checker -o checker.png
 bmaya views body --style checker --row "" --row elbow_l.rz=90 --fit elbow_l -o elbow.png
 ```
 
-The whole texture is split into `cells` by `cells` squares, one count for all meshes on the sheet, so a mesh with less texture for its size shows at once. The count is a power of two from 4 to 256 that makes the usual cell about 1/14 of the model's longest side. The legend and `checker` in the result say what a cell is:
+The whole texture is split into `cells` by `cells` squares, one count for all meshes on the sheet, so a mesh with less texture for its size shows at once. The count is a power of two from 1, the whole texture in a cell, to 256 that makes the usual cell about 1/14 of the model's longest side. The legend and `checker` in the result say what a cell is:
 
 | Field | Meaning |
 |---|---|

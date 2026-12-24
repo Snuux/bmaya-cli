@@ -88,13 +88,15 @@ def check_checker_scale() -> str:
     however much of the texture it uses."""
     counts = {}
     try:
-        for index, (side, share) in enumerate(((10, 1), (10, 0.5), (10, 0.05), (2000, 1), (10, 9))):
+        for index, (side, share) in enumerate(
+            ((10, 1), (10, 0.5), (10, 0.05), (2000, 1), (10, 9), (10, 40))
+        ):
             made = card(f"scale_card{index}", side)
             cmds.polyEditUV(made + ".map[*]", scaleU=share, scaleV=share)
             found = checker(made, max_size=400)[0]["checker"]
             assert np.isclose(found["cell"], side / share / found["cells"], rtol=1e-3), found
             counts[side, share] = found["cells"]
-        assert list(counts.values()) == [16, 32, 256, 16, 4], counts
+        assert list(counts.values()) == [16, 32, 256, 16, 2, 1], counts
         return f"cells for side and share of the texture: {counts}"
     finally:
         cmds.delete(cmds.ls("scale_card*", type="transform"))

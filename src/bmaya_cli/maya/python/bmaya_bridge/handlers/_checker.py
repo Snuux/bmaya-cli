@@ -16,7 +16,6 @@ from bmaya_bridge.handlers.uv import Layout, read_layout, shell_of_faces, uv_set
 from bmaya_bridge.projection import View
 
 TEXTURE_PIXELS = 1024
-FEWEST_CELLS = 4
 MOST_CELLS = 256
 # The usual cell is about this share of the model's longest side.
 CELLS_ACROSS = 14
@@ -149,7 +148,7 @@ def measure(
     least, usual, largest = lengths[order][places].tolist()
 
     wanted = 2 ** round(math.log2(CELLS_ACROSS * usual / longest))
-    across = max(FEWEST_CELLS, min(MOST_CELLS, wanted))
+    across = max(1, min(MOST_CELLS, wanted))
     side = per_unit / across
     return Cells(across, usual * side, least * side, largest * side)
 
@@ -334,9 +333,11 @@ def legend_of(unwraps: list[Unwrap], names: list[str], cells: Cells | None) -> l
             rnd(side, places(side)) for side in (cells.usual, cells.least, cells.largest)
         )
         spread = f" ({least} to {largest})" if least != largest else ""
+        share = f"{TEXTURE_PIXELS // cells.across} px of {TEXTURE_PIXELS}"
+        if cells.across == 1:
+            share = "the whole texture"
         remarks += [
-            f"1 cell = {TEXTURE_PIXELS // cells.across} px of a {TEXTURE_PIXELS} texture",
-            f"= {usual} {unit} on the model{spread}",
+            f"1 cell = {share} = {usual} {unit}{spread}",
             "F: up is +V, reversed if mirrored",
         ]
     if without_cells(unwraps):
