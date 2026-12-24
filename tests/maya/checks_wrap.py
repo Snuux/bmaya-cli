@@ -1,8 +1,9 @@
-"""`bmaya wrap` through the real mwrap: a sphere wrapped onto an egg."""
+"""`bmaya wrap`: a sphere wrapped onto an egg."""
 
 from __future__ import annotations
 
 import contextlib
+import json
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -16,18 +17,6 @@ BASE = "wrap_base"
 TARGET = "wrap_scan"
 PAIR = {"base": BASE, "target": TARGET, "preset": "fast"}
 IN_PLACE = {**PAIR, "in_place": True}
-
-
-def mwrap_missing() -> str:
-    """Why mwrap cannot be used here, or "" when it can."""
-    from bmaya_bridge.errors import BridgeError
-    from bmaya_bridge.handlers import wrap
-
-    try:
-        wrap.mwrap_commands()
-    except BridgeError as exc:
-        return exc.message
-    return ""
 
 
 def shape(name: str) -> om.MFnMesh:
@@ -68,9 +57,6 @@ def meshes() -> Iterator[None]:
 
 
 def check_wrap_mesh() -> str:
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     with meshes():
         rest, goal = points(BASE), points(TARGET)
         reply = call("wrap_mesh", **IN_PLACE)
@@ -96,9 +82,6 @@ def check_wrap_mesh() -> str:
 
 
 def check_wrap_shape() -> str:
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     with meshes():
         rest = points(BASE)
         reply = call("wrap_mesh", **IN_PLACE, keep="shape", name="egg", image=True)
@@ -120,9 +103,6 @@ def check_wrap_shape() -> str:
 
 
 def check_wrap_masks() -> str:
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     with meshes():
         rest = points(BASE)
         first, second = f"{BASE}.f[0:47]", f"{BASE}.f[60:70]"
@@ -145,9 +125,6 @@ def check_wrap_masks() -> str:
 
 
 def check_wrap_hints() -> str:
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     with meshes():
         for option, item, says in (
             ("free", f"{BASE}.f[", "not a component"),
@@ -198,9 +175,6 @@ def check_wrap_hints() -> str:
 
 
 def check_wrap_points() -> str:
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     with meshes():
         added = call("wrap_points", **IN_PLACE, add=["ear_l=front:0.8,0.4"], mirror=True)
         rows = {row["name"]: row for row in added["points"]}
@@ -223,11 +197,11 @@ def check_wrap_points() -> str:
 
 
 def check_wrap_labels() -> str:
-    from bmaya_bridge.handlers import wrap
+    from bmaya_bridge.handlers import _wrapsheet
 
     spots: list[tuple[np.ndarray, str]] = []
     for at, text in ((0.0, "#1"), (0.5, "#2"), (5.0, "#3")):
-        wrap.add_spot(spots, np.array([at, 0.0, 0.0]), text, 1.0)
+        _wrapsheet.add_spot(spots, np.array([at, 0.0, 0.0]), text, 1.0)
     assert [text for _, text in spots] == ["#1 #2", "#3"], spots
     return "problems in one place share a label"
 
@@ -236,9 +210,6 @@ def check_wrap_points_sheet() -> str:
     """The camera of a tile is set in the scene's unit, the plan is in centimetres."""
     from bmaya_bridge.handlers import _images
 
-    missing = mwrap_missing()
-    if missing:
-        return f"skipped, {missing}"
     unit = cmds.currentUnit(query=True, linear=True)
     sheets = []
     with meshes():
@@ -260,36 +231,77 @@ def check_wrap_points_sheet() -> str:
     return f"{light:.0%} of the overview is mesh, the same in centimetres and metres"
 
 
-def check_wrap_without_mwrap() -> str:
-    def imported() -> dict[str, object]:
-        return {name: mod for name, mod in sys.modules.items() if name.split(".")[0] == "mwrap"}
+@contextlib.contextmanager
+def blocked(package: str, reload: str = "") -> Iterator[None]:
+    """Importing `package` fails; modules under `reload` are imported anew and put back after."""
 
-    def without(module: str, contains: str) -> None:
-        kept = imported()
-        blocked = {name: sys.modules.get(name) for name in (module,)}
-        for name in kept:
+    def loaded() -> dict[str, object]:
+        roots = [root for root in (package, reload) if root]
+        return {
+            name: module
+            for name, module in sys.modules.items()
+            if any(name == root or name.startswith(f"{root}.") for root in roots)
+        }
+
+    kept = loaded()
+    for name in kept:
+        del sys.modules[name]
+    sys.modules[package] = None
+    try:
+        yield
+    finally:
+        for name in loaded():
             del sys.modules[name]
-        sys.modules[module] = None
-        try:
-            for command in ("wrap_mesh", "wrap_points"):
-                expect_error(command, contains, **IN_PLACE)
-        finally:
-            del sys.modules[module]
-            for name in imported():
-                del sys.modules[name]
-            sys.modules.update({name: mod for name, mod in blocked.items() if mod is not None})
-            sys.modules.update(kept)
+        sys.modules.update(kept)
+        for name, module in kept.items():
+            parent, _, child = name.rpartition(".")
+            if parent in sys.modules:
+                setattr(sys.modules[parent], child, module)
 
+
+def check_wrap_without_scipy() -> str:
     with meshes():
         nodes, rest = cmds.ls(), points(BASE)
-        installed = not mwrap_missing()
-        without("mwrap", "https://github.com/Snuux/mwrap")
-        if installed:
-            without("scipy", "pip install --no-deps")
+        with blocked("scipy", reload="bmaya_bridge.wrapping"):
+            for command in ("wrap_mesh", "wrap_points"):
+                failed = expect_error(command, "Run `bmaya install`", **IN_PLACE)
+                assert "needs scipy" in str(failed), failed
         assert cmds.ls() == nodes and np.array_equal(points(BASE), rest)
-    return "refused with the way to install, nothing changed" + (
-        "" if installed else "; the missing package skipped, no mwrap here"
-    )
+    return "refused with the way to install, nothing changed"
+
+
+def check_wrap_without_mwrap() -> str:
+    with meshes(), blocked("mwrap"):
+        assert call("wrap_points", **IN_PLACE, add=["ear_l=front:0.8,0.4"])["proposed"] == 1
+        assert call("wrap_mesh", **IN_PLACE)["ok"]
+    return "both commands work where mwrap cannot be imported"
+
+
+def check_wrap_old_points() -> str:
+    """Points as mwrap's version 1 stored them, written by hand."""
+    with meshes():
+        face = shape(BASE).getPolygonVertices(40)
+        vertices = [int(face[0]), int(face[1]), int(face[2])]
+        landing = [round(float(v), 6) for v in points(TARGET)[300]]
+        for node, entry in (
+            (BASE, {"vertices": vertices, "weights": [1.0, 0.0, 0.0]}),
+            (TARGET, {"at": landing, "set": True, "confidence": 1.0}),
+        ):
+            cmds.addAttr(node, longName="mwrapPoints", dataType="string")
+            text = json.dumps({"version": 1, "points": {"ear": entry}})
+            cmds.setAttr(f"{node}.mwrapPoints", text, type="string")
+
+        listed = call("wrap_points", **IN_PLACE)
+        [row] = listed["points"]
+        assert listed["set"] == 1 and row["name"] == "ear" and row["state"] == "set", listed
+        assert np.allclose(row["base"], points(BASE)[vertices[0]], atol=1e-2), row
+        assert np.allclose(row["target"], landing, atol=1e-2), row
+
+        reply = call("wrap_mesh", **IN_PLACE)
+        assert reply["points"] == {"used": 1, "on_base": 1}, reply
+        off = np.linalg.norm(points(reply["mesh"])[vertices[0]] - landing)
+        assert off < 0.5, off
+    return f"listed as set, used by the wrap, the point {off:.3f} cm from its landing"
 
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
@@ -300,5 +312,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_points", check_wrap_points),
     ("wrap problem labels", check_wrap_labels),
     ("wrap points sheet", check_wrap_points_sheet),
+    ("wrap without scipy", check_wrap_without_scipy),
     ("wrap without mwrap", check_wrap_without_mwrap),
+    ("wrap old points", check_wrap_old_points),
 ]

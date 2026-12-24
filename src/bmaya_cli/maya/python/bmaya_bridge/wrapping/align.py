@@ -81,11 +81,15 @@ def umeyama(source: Points, target: Points, with_scale: bool = True) -> Similari
     return Similarity(scale, rotation, mu_t - scale * rotation @ mu_s)
 
 
+class FlatTarget(ValueError):
+    """A target with no height cannot be sized to the base."""
+
+
 def stand(points: Points, base: Points, up: int, scale: float) -> Similarity:
     """Size `points` to `scale` times the base height, feet on the base floor, centered sideways."""
     height = float(np.ptp(points[:, up]))
     if height <= 0:
-        raise ValueError("the target has no height along the up axis")
+        raise FlatTarget("the target has no height along the up axis")
     s = scale * float(np.ptp(base[:, up])) / height
     lo = points.min(axis=0)
     hi = points.max(axis=0)
