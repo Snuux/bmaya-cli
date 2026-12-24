@@ -1,5 +1,6 @@
 # UVs and textures
 
+- `bmaya uv NAME --unwrap -o layout.png` makes a new layout: cut, unfolded, packed, checked. `--seams` says where to cut: `e:12,20-31`, `hard` edges, `auto`, or FILE.json; without it bmaya picks. `--set lightmap` makes a second set. It works on a skinned, posed mesh; `bmaya undo` takes it back.
 - `bmaya uv NAME` checks the layout: shells with texel density, coverage, overlaps, mirrored faces, stretch, padding between shells in texels, a `hash` of the layout, and the mesh's textures. Run it after any UV change. `overlap` is the share of the texture used twice, the same number `bmaya audit` gives; intended overlap (mirrored or stacked islands, atlas cards) is fine.
 - `fit` says whether each color texture (and any `--texture PNG`) was painted for this layout: `does not fit` means a texture painted for an older layout. Check it before saying a texture is right.
 - `-o layout.png` draws the layout over the textures: look at it after any UV change and before painting.
@@ -10,19 +11,13 @@
 ## Recipes
 
 ```python
-# unfold and pack with Unfold3D, or copy UVs from another mesh of the same shape
-cmds.loadPlugin("Unfold3D", quiet=True)
-cmds.polyAutoProjection("crate.f[*]", layoutMethod=1, percentageSpace=0.2)
-cmds.u3dUnfold("crate.map[*]", iterations=1, pack=False)
-cmds.u3dLayout("crate", resolution=256, shellSpacing=0.01, tileMargin=0.01)
+# copy UVs from another mesh of the same shape
 cmds.transferAttributes("high", "low", transferUVs=2, transferNormals=1, sampleSpace=0)
 cmds.delete("low", constructionHistory=True)
 ```
 
 ```python
-# project, pack, add a second set
-cmds.polyAutoProjection("crate.f[*]", layoutMethod=1, scaleMode=1, percentageSpace=0.2)
-cmds.polyUVSet("crate", create=True, uvSet="lightmap")
+# UV sets
 cmds.polyUVSet("crate", currentUVSet=True, uvSet="map1")
 result = cmds.polyUVSet("crate", query=True, allUVSets=True)
 ```

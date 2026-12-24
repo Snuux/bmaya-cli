@@ -968,7 +968,7 @@ def build_parser() -> argparse.ArgumentParser:
     uv = add(
         "uv",
         "cmd_uv",
-        "check a UV layout: shells, overlaps, stretch, padding, texture fit; bake maps",
+        "check or make a UV layout: shells, overlaps, stretch, texture fit; unwrap; bake maps",
         "Reports one mesh's UV layout (the current set, or --set): the shells with their UV\n"
         "and surface areas and texel density (texels per scene unit at --size, by default\n"
         "the size of the mesh's textures), how much of the texture is covered and how much\n"
@@ -984,7 +984,18 @@ def build_parser() -> argparse.ArgumentParser:
         "older layout shows as `does not fit`. It is a heuristic: a texture with few sharp\n"
         "edges reads `unclear`.\n\n"
         "-o draws the layout over each texture: shells tinted, overlapping faces red,\n"
-        "mirrored faces purple. --against compares with another mesh or a model file.\n"
+        "mirrored faces purple. --against compares with another mesh or a model file.\n\n"
+        "--unwrap makes a new layout in the current set (or --set, made when missing) and\n"
+        "reports it, with `unwrapped`: where the seams came from (`seams`), how many\n"
+        "`edges`, how many were `added`, the `islands`. --seams says where to cut:\n"
+        "  e:12,15,20-31  these edge numbers\n"
+        "  hard           the mesh's hard edges\n"
+        "  auto           seams Maya finds\n"
+        "  FILE.json      a list of edge numbers or [vertex, vertex] pairs\n"
+        "Without it: hard edges when they give a clean layout, else auto. Your seams stay\n"
+        "as they are; the shortest cuts are added where a piece could not lie flat without\n"
+        "tearing. A posed mesh is unfolded from its rest shape, and only the UV set\n"
+        "changes. One `bmaya undo` brings the old layout back.\n\n"
         "--bake position,normal writes the object-space position and normal of every texel\n"
         "into float32 .npy files (row 0 is the top of the texture) and a mask PNG, at the\n"
         "bind pose of a skinned mesh unless --pose current.",
@@ -993,6 +1004,9 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya uv hand_r -o layout.png",
             "bmaya uv hand_r --texture paint/hand_v2.png -o fit.png",
             "bmaya uv hand_r --against game/hand.fbx",
+            "bmaya uv crate --unwrap -o layout.png",
+            "bmaya uv mug --unwrap --seams e:12,15,20-31",
+            "bmaya uv crate --unwrap --set lightmap",
             "bmaya uv hand_r --bake position,normal --size 2048 -o maps",
         ),
     )
@@ -1022,6 +1036,13 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="MESH|FILE",
         help="compare with another mesh or a model file",
+    )
+    uv.add_argument("--unwrap", action="store_true", help="make a new layout and report it")
+    uv.add_argument(
+        "--seams",
+        default="",
+        metavar="SPEC",
+        help="with --unwrap: e:12,20-31, hard, auto or FILE.json",
     )
     uv.add_argument(
         "--bake", default="", metavar="MAPS", help="write position and/or normal maps to -o FOLDER"

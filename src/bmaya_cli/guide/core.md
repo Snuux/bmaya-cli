@@ -53,7 +53,7 @@ Use these instead of writing the same in `bmaya exec`.
 | rebuild, reduce or clean a whole mesh (remesh loses UVs and skin) | `remesh`, `reduce`, `cleanup` | model |
 | find edge loops, tubes, joint places | `topo NAME` | model |
 | make or check LODs | `lod NAME [--make]` | model |
-| check UVs and texture fit, bake maps | `uv NAME` | uv |
+| unwrap, check UVs, texture fit, bake maps | `uv NAME` | uv |
 | make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `textures` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
@@ -90,7 +90,7 @@ Use these instead of writing the same in `bmaya exec`.
 - `look`: hold values for one command, several poses on one sheet, zones, shot options
 - `code`: the `bm` helpers in `exec` (points, skin math, joints, materials by colour), the code of earlier calls
 - `model`: modeling loop, reading a `views` sheet, audit, diff, topo, remesh, reduce, cleanup, lod, recipes
-- `uv`: UV checks, texture fit, baking, UV recipes
+- `uv`: unwrapping, checks, texture fit, baking
 - `skin`: binding, weights, copy and mirror, transfer of blend shapes
 - `wrap`: a base mesh onto a scan or another body, points, masks
 - `bones`: skeletons, joint axes, bind pose, mirroring a side

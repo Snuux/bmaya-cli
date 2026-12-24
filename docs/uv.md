@@ -1,6 +1,6 @@
 # UVs and textures
 
-`bmaya uv` reads a mesh's UV layout in numbers, says whether a texture was painted for it, draws the layout over the textures, compares two layouts, and bakes the surface's position and normal into UV space. Agents used to dump UVs through OpenMaya and draw them with PIL to catch a texture painted for an older layout, hash UVs by hand to check that a layout did not change, and run Blender to bake positions into the layout.
+`bmaya uv` reads a mesh's UV layout in numbers, makes a new one, says whether a texture was painted for it, draws the layout over the textures, compares two layouts, and bakes the surface's position and normal into UV space. Agents used to dump UVs through OpenMaya and draw them with PIL to catch a texture painted for an older layout, hash UVs by hand to check that a layout did not change, and run Blender to bake positions into the layout.
 
 ## The report
 
@@ -22,6 +22,31 @@
 | `textures` | The file textures of the materials on this mesh (this instance of it): `node`, `path`, `slot` (`color`, `normal`, or the attribute they feed, also through a layered texture or a color correction), `size`, `color_space`, `found`, and `tiles` for a UDIM or other tiled path. |
 
 Issues: faces without UVs, overlapping shells (fine when intended: mirrored or stacked islands, atlas cards), shells less than 2 texels apart (mipmaps bleed), a normal map not read as Raw, textures not found, and textures that do not fit.
+
+## Making a layout
+
+`bmaya uv NAME --unwrap [--seams SPEC] [--set S] [--size N] [-o layout.png]` cuts the mesh along seams, unfolds the pieces with Maya's Unfold3D and packs them into the 0-1 square. The islands keep one texel density, lie face up and stand about 4 texels apart at `--size` (at 1024 when it is larger). The reply is the report above and `unwrapped`:
+
+| Key | Means |
+|---|---|
+| `seams` | Where the seams came from: `given`, `hard` or `auto`. |
+| `edges` | How many edges that is. |
+| `added` | Edges cut on top of them. |
+| `islands`, `seconds` | The pieces of the layout, and the time it took to make. |
+
+`--seams` takes:
+- `e:12,15,20-31`: edge numbers, both ends of a range included;
+- `FILE.json`: a list of edge numbers `[12, 15]` or of vertex pairs `[[0, 1], [1, 5]]`. Edges the mesh does not have are an error that names the first few;
+- `hard`: the mesh's hard edges, where the shading really breaks (locked normals mark every edge of an imported mesh hard);
+- `auto`: the seams Unfold3D finds; a ring is opened along its two shortest ways around.
+
+Without `--seams` it takes the hard edges when they give a clean layout: no island folded or badly stretched, and not a heap of crumbs. Otherwise `auto`.
+
+A piece lies flat without tearing only when it is a disc. A closed piece, a tube with two open ends or a handle gets the shortest cuts that make it one, whoever chose the seams. In an `auto` layout islands that come out folded or stretched more than about 1.5 times are also cut in two. Your own seams and `hard` are not added to for that: `issues` names a face in each island that lies on itself, faces that came out mirrored, and seam edges that open nothing because they reach no border or other seam.
+
+Only the UV set changes. A skinned or deformed mesh is unfolded from its rest shape, and the layout is written there, under the deformers, so shape, normals, weights and blend shape targets stay as they are and no nodes pile up. UV edits made by hand above the deformers in the same set are replaced. A mesh with modeling history keeps it and gets the layout as nodes on top of it. `--set` makes the set when it is missing and leaves the current one current. Instances of the mesh share the layout. One `bmaya undo` brings the old UVs back. A mesh of 50000 faces takes about 25 s.
+
+It refuses a mesh from a referenced file (the layout would be lost on save: unwrap it in its own file), faces with holes in them, a mesh made of double faces that share their edges (`bmaya cleanup` takes them apart), and a mesh whose faces were edited after it was skinned.
 
 ## Does a texture fit the layout?
 
