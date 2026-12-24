@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 CHANGES_SHOWN = 30
 COMMANDS_SHOWN = 20
+DISCARDED_NAMES = 10
 SAMPLED_OVER = 200_000
 SAMPLES = 20_000
 STARTUP_CAMERAS = frozenset({"persp", "top", "front", "side"})
@@ -518,17 +519,45 @@ def changes_since(base: Baseline) -> tuple[scenediff.Changes, dict[str, Node]]:
     return scenediff.compare(base.nodes, nodes, base.settings, settings()), nodes
 
 
+def current_baseline() -> Baseline | None:
+    scene = cmds.file(query=True, sceneName=True) or ""
+    base = BASELINE[0] if BASELINE else None
+    return base if base is not None and base.scene == scene else None
+
+
 def unchanged() -> bool:
     """True when the scene has a baseline and nothing `scene_status` compares differs.
     A mesh compared on a sample of its points and without UVs, or a node that could not be
     read, leaves an edit possible, so that is not unchanged."""
-    scene = cmds.file(query=True, sceneName=True) or ""
-    base = BASELINE[0] if BASELINE else None
-    if base is None or base.scene != scene:
+    base = current_baseline()
+    if base is None:
         return False
     found, nodes = changes_since(base)
     inexact = any(node.sig.get("sampled") or "unreadable" in node.sig for node in nodes.values())
     return not any(found) and not inexact
+
+
+def unsaved_summary() -> dict[str, Any]:
+    """What goes when the unsaved changes of the scene are dropped."""
+    scene = cmds.file(query=True, sceneName=True) or "untitled"
+    base = current_baseline()
+    if base is None:
+        return {"scene": scene, "compared": False}
+    found, _ = changes_since(base)
+    names = [entry["name"] for entry in found.added + found.deleted]
+    names += [entry["to"] for entry in found.renamed]
+    names += [entry["name"] for entry in found.changed]
+    summary: dict[str, Any] = {
+        "scene": scene,
+        "added": len(found.added),
+        "deleted": len(found.deleted),
+        "renamed": len(found.renamed),
+        "changed": len(found.changed),
+        "names": names[:DISCARDED_NAMES],
+    }
+    if found.settings:
+        summary["settings"] = found.settings
+    return summary
 
 
 def scene_status(params: dict[str, Any]) -> dict[str, Any]:
@@ -540,8 +569,8 @@ def scene_status(params: dict[str, Any]) -> dict[str, Any]:
             "saved": datetime.fromtimestamp(os.path.getmtime(scene)).isoformat(timespec="seconds"),
             "size": os.path.getsize(scene),
         }
-    base = BASELINE[0] if BASELINE else None
-    if base is None or base.scene != scene:
+    base = current_baseline()
+    if base is None:
         result["baseline"] = None
         result["note"] = (
             "no baseline for this scene: it was changed before the bridge could record it. "

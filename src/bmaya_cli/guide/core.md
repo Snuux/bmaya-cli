@@ -72,7 +72,7 @@ Use these instead of writing the same in `bmaya exec`.
 
 ## Rules
 
-- Never pass `--force` (to `file`, `undo`, `stop`) unless the user asked. If `undo` reports `blocked_by`, the step is another client's or the user's: stop and ask.
+- `--discard` (`stop`, `file new|open`) drops your own unsaved scene; `--force` only if the user asked. `undo` reports `blocked_by`: not your step, ask.
 - Run `bmaya file status` before saving over the user's file and when `modified` is set for a reason you do not know.
 - Keep each `exec` to one logical step. A call that raises is not rolled back: look at the scene before retrying.
 - Use long DAG paths (`|group|crate`) when a name might clash. Return counts and names through `result`, not point lists.

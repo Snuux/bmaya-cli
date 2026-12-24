@@ -116,3 +116,41 @@ def test_undo_chunk_is_named_after_the_client(make_bridge: Callable[..., BridgeS
     client.call("echo")
     client.close()
     assert undo.events == ["open bmaya codex-7: echo", "close bmaya codex-7: echo"]
+
+
+def test_who_worked_in_the_scene_is_kept_until_it_changes() -> None:
+    table = ClientTable(recent_seconds=0.0)
+    table.works_in_scene("")
+    table.works_in_scene("claude-1")
+    table.works_in_scene("codex-2")
+    assert table.others_in_scene("claude-1") == ["codex-2"]
+    table.scene_changed("claude-1", "scene_file")
+    assert table.others_in_scene("claude-1") == []
+    assert table.others_in_scene("codex-2") == []
+
+
+def test_a_command_that_opens_and_goes_on_keeps_its_client() -> None:
+    table = ClientTable()
+    table.works_in_scene("claude-1")
+    table.scene_changed("codex-2", "execute_maya_code")
+    assert table.others_in_scene("claude-1") == ["codex-2"]
+    assert table.others_in_scene("codex-2") == []
+    table.scene_changed("", "")
+    assert table.others_in_scene("claude-1") == []
+
+
+def test_a_command_counts_as_work_in_the_scene_once_it_runs(
+    make_bridge: Callable[..., BridgeServer],
+) -> None:
+    def who(params: dict[str, Any]) -> dict[str, Any]:
+        return {"others": clients.other_scene_clients()}
+
+    bridge = make_bridge({"who": who})
+    first = Client(bridge.port, bridge.token, name="first")
+    second = Client(bridge.port, bridge.token, name="second")
+    first.call("ping")
+    assert second.call("who")["result"] == {"others": []}
+    assert first.call("who")["result"] == {"others": ["second"]}
+    first.close()
+    second.close()
+    assert clients.other_scene_clients() == []

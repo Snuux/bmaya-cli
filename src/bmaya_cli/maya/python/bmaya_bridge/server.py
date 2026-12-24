@@ -564,6 +564,11 @@ def _note_scene(event: str) -> None:
     bridge = _bridge
     if bridge is not None and bridge.running:
         bridge.set_scene(_scene_name(), event)
+        job = bridge.dispatcher.running
+        if job is None:
+            bridge.clients.scene_changed("", "")
+        else:
+            bridge.clients.scene_changed(job.client, job.command)
 
 
 def _on_scene_new(*_: object) -> None:

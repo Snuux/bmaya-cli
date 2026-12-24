@@ -53,6 +53,7 @@ class ClientTable:
         self.recent_seconds = recent_seconds
         self._lock = threading.Lock()
         self._last_command: dict[str, float] = {}
+        self._in_scene: set[str] = set()
 
     def touch(self, label: str) -> None:
         if not label:
@@ -75,6 +76,22 @@ class ClientTable:
             ]
         recent = [(other, age) for other, age in ages if age <= self.recent_seconds]
         return sorted(recent, key=lambda item: item[1])
+
+    def works_in_scene(self, label: str) -> None:
+        if not label:
+            return
+        with self._lock:
+            self._in_scene.add(label)
+
+    def scene_changed(self, client: str, command: str) -> None:
+        """The scene was opened, made new or saved while `client` ran `command`. After
+        `bmaya file` nobody has worked in it; another command may go on editing it."""
+        with self._lock:
+            self._in_scene = {client} if client and command != "scene_file" else set()
+
+    def others_in_scene(self, label: str) -> list[str]:
+        with self._lock:
+            return sorted(self._in_scene - {label})
 
 
 _acting_client = ""
@@ -102,3 +119,10 @@ def other_recent_clients() -> list[tuple[str, float]]:
     if _acting_table is None or not _acting_client:
         return []
     return _acting_table.others_recent(_acting_client)
+
+
+def other_scene_clients() -> list[str]:
+    """Other clients that ran a command since the scene was opened, made new or saved."""
+    if _acting_table is None:
+        return []
+    return _acting_table.others_in_scene(_acting_client)

@@ -325,28 +325,47 @@ def require_existing(path: str, action: str) -> str:
     return path
 
 
-def refuse_unsaved(action: str, force: bool) -> str:
-    """Refuses to drop unsaved changes. In a Maya without a window, where nobody edits in the
-    UI, a scene only flagged modified goes, with a note; in the user's Maya it is refused,
-    since `file status` does not compare every kind of edit."""
+def refuse_unsaved(action: str, force: bool, discard: bool) -> dict[str, Any]:
+    """Refuses to drop unsaved changes, else returns what the reply adds about them. In a
+    Maya without a window, where nobody edits in the UI, a scene only flagged modified goes;
+    in the user's Maya it is refused, since `file status` does not compare every kind of
+    edit."""
     if force or not cmds.file(query=True, modified=True):
-        return ""
-    if cmds.about(batch=True) and status.unchanged():
-        return (
-            "the scene was flagged modified, but nothing `bmaya file status` compares had "
-            "changed, so it was not refused"
+        return {}
+    batch = cmds.about(batch=True)
+    if batch and status.unchanged():
+        return {
+            "note": "the scene was flagged modified, but nothing `bmaya file status` compares "
+            "had changed, so it was not refused"
+        }
+    others = clients.other_scene_clients()
+    if discard:
+        if not batch:
+            raise BridgeError(
+                f"This Maya has a window and its scene is the user's, so '{action}' with "
+                "--discard was refused.",
+                hint="Save with `bmaya file save`, or ask the user.",
+            )
+        if others:
+            raise BridgeError(
+                f"Client '{others[0]}' ran a command in this Maya since the scene was opened, "
+                f"made new or saved, so '{action}' with --discard was refused: the unsaved "
+                "changes may be theirs.",
+                hint="`bmaya file status` lists them. Save with `bmaya file save`, or ask "
+                "the user.",
+            )
+        return {"discarded": status.unsaved_summary()}
+    if batch and not others:
+        hint = "Save with `bmaya file save`, or drop them with --discard."
+    else:
+        hint = (
+            "Save first with `bmaya file save`, or ask the user: --force discards them and "
+            "needs their word."
         )
     raise BridgeError(
         f"The current scene has unsaved changes, so '{action}' was refused.",
-        hint="`bmaya file status` lists them. Save first with `bmaya file save`, or repeat "
-        "with --force to discard them.",
+        hint="`bmaya file status` lists them. " + hint,
     )
-
-
-def noted(result: dict[str, Any], note: str) -> dict[str, Any]:
-    if note:
-        result["note"] = note
-    return result
 
 
 def file_type(path: str, allowed: tuple[str, ...]) -> str:
@@ -416,20 +435,21 @@ def scene_file(params: dict[str, Any]) -> dict[str, Any]:
     action = text_param(params, "action").lower()
     path = text_param(params, "path")
     force = bool_param(params, "force")
+    discard = bool_param(params, "discard")
 
     if action == "new":
         refuse_shared(action, force)
-        note = refuse_unsaved(action, force)
+        extra = refuse_unsaved(action, force, discard)
         cmds.file(new=True, force=True)
-        return noted(scene_state(), note)
+        return {**scene_state(), **extra}
 
     if action == "open":
         path = require_existing(path, action)
         file_type(path, (".ma", ".mb"))
         refuse_shared(action, force)
-        note = refuse_unsaved(action, force)
+        extra = refuse_unsaved(action, force, discard)
         cmds.file(path, open=True, force=True, ignoreVersion=True)
-        return noted(scene_state(), note)
+        return {**scene_state(), **extra}
 
     if action == "save":
         if path:
@@ -542,10 +562,10 @@ def stop(params: dict[str, Any]) -> dict[str, Any]:
             hint="Ask the user to close it. `bmaya stop` only ends a Maya without a window.",
         )
     refuse_shared("stop", force)
-    note = refuse_unsaved("stop", force)
+    extra = refuse_unsaved("stop", force, bool_param(params, "discard"))
     state = scene_state()
     lifecycle.request_exit()
-    return noted({"stopped": True, **state}, note)
+    return {"stopped": True, **state, **extra}
 
 
 def undo_owner(blocker: str, entry: str) -> str:

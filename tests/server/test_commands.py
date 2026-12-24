@@ -196,14 +196,17 @@ def test_relative_paths_are_resolved_where_the_command_runs(
         "action": "save",
         "path": f"{here}/scenes/a.ma",
         "force": False,
+        "discard": False,
         "namespace": "",
     }
     assert run(capsys, "file", "new", "--force")[1]["got"] == {
         "action": "new",
         "path": "",
         "force": True,
+        "discard": False,
         "namespace": "",
     }
+    assert run(capsys, "file", "new", "--discard")[1]["got"]["discard"] is True
     imported = run(capsys, "file", "import", "in/hero.fbx", "--namespace", "src")[1]["got"]
     assert (imported["path"], imported["namespace"]) == (f"{here}/in/hero.fbx", "src")
     for argv in (["save", "--namespace", "src"], ["import", "a.glb", "--namespace", "src"]):
@@ -1158,12 +1161,46 @@ def test_stop_ends_the_maya_and_forgets_it(
     code, out, _ = run(capsys, "stop", "--force")
     assert code == 0
     assert out == {"stopped": "111", "scene": "untitled", "modified": True, "exited": True}
-    assert bridge.requests[-1]["params"] == {"force": True}
+    assert bridge.requests[-1]["params"] == {"force": True, "discard": False}
     assert json.loads((home / "clients" / "tester.json").read_text(encoding="utf-8")) == {
         "current": None,
         "last_used": None,
         "last_command": {},
     }
+
+
+def test_stop_passes_discard_on(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = {"scene": "untitled", "compared": False}
+    reply = {"stopped": True, "scene": "untitled", "modified": True, "discarded": gone}
+    bridge = one_maya(home, make_bridge, {"stop": lambda params: reply})
+    monkeypatch.setattr(commands, "pid_alive", lambda pid: False)
+    code, out, _ = run(capsys, "stop", "111", "--discard")
+    assert code == 0 and out["discarded"] == gone
+    assert bridge.requests[-1]["params"] == {"force": False, "discard": True}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["stop", "--discard", "--force"],
+        ["stop", "--discard", "--kill"],
+        ["file", "new", "--discard", "--force"],
+        ["file", "status", "--discard"],
+    ],
+)
+def test_discard_takes_no_second_way_out(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, argv: list[str]
+) -> None:
+    bridge = one_maya(home, make_bridge, {"stop": lambda params: {}})
+    try:
+        code = main(argv)
+    except SystemExit as exit_:
+        code = exit_.code
+    assert code == commands.EXIT_USAGE
+    assert "--discard" in capsys.readouterr().err
+    assert not [request for request in bridge.requests if request["command"] != "ping"]
 
 
 def test_stop_refusal_is_passed_on(home: Path, make_bridge: BridgeFactory, capsys: Output) -> None:

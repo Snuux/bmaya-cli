@@ -1601,10 +1601,13 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_file",
         "new, open, save or import a scene file; status says what changed since the save",
         "new and open replace the scene. They are refused when the scene has unsaved changes,\n"
-        "and when another client used this Maya in the last 10 minutes. --force overrides\n"
-        "both; use it only when the user asked for it. In a Maya without a window, a scene\n"
-        "only flagged modified (nothing `file status` compares changed) is not refused,\n"
-        "and `note` in the result says so.\n"
+        "and when another client used this Maya in the last 10 minutes. --discard drops the\n"
+        "unsaved changes of a scene only you worked in: it works in a Maya without a window\n"
+        "where no other client ran a command since the scene was opened, made new or saved,\n"
+        "and `discarded` in the result says what went. --force overrides every refusal; use\n"
+        "it only when the user asked for it. In a Maya without a window, a scene only flagged\n"
+        "modified (nothing `file status` compares changed) is not refused, and `note` in the\n"
+        "result says so.\n"
         "save without a path saves the current file; with a path it saves as .ma or .mb.\n"
         "import adds a .ma, .mb, .fbx or .obj file to the scene and lists its top nodes in\n"
         "`imported`. --namespace NS puts every node it brings under NS: (NS1 when the scene\n"
@@ -1629,11 +1632,22 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya file import downloads/hero.fbx --namespace src",
             "bmaya file import downloads/robot.glb",
             "bmaya file new",
+            "bmaya file new --discard          # drop your own unsaved scene",
         ),
     )
     file.add_argument("action", choices=["new", "open", "save", "import", "status"])
     file.add_argument("path", nargs="?", default="", help="scene or model file")
-    file.add_argument("--force", action="store_true", help="discard unsaved changes")
+    unsaved = file.add_mutually_exclusive_group()
+    unsaved.add_argument(
+        "--discard",
+        action="store_true",
+        help="new, open: drop the unsaved changes of a scene only you worked in",
+    )
+    unsaved.add_argument(
+        "--force",
+        action="store_true",
+        help="new, open: discard unsaved changes and ignore other clients (ask the user first)",
+    )
     file.add_argument(
         "--namespace", default="", metavar="NS", help="import: put the new nodes under NS:"
     )
@@ -1854,10 +1868,13 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_stop",
         "stop a Maya that runs without a window",
         "Ends a Maya that runs without a window. It is refused when the scene has unsaved\n"
-        "changes or another client used that Maya in the last 10 minutes; save first, or pass\n"
-        "--force. A scene only flagged modified (nothing `bmaya file status` compares\n"
-        "changed) is not refused, and `note` in the result says so. A Maya with a window\n"
-        "is the user's and is never stopped from here.\n\n"
+        "changes or another client used that Maya in the last 10 minutes. Save first, or pass\n"
+        "--discard to drop the changes of a scene only you worked in: no other client ran a\n"
+        "command since it was opened, made new or saved, and `discarded` in the result says\n"
+        "what went. --force overrides every refusal; use it only when the user asked for it.\n"
+        "A scene only flagged modified (nothing `bmaya file status` compares changed) is not\n"
+        "refused, and `note` in the result says so. A Maya with a window is the user's and\n"
+        "is never stopped from here.\n\n"
         "`stop` waits its turn behind the command Maya is running. When that command hangs,\n"
         "--kill ends the process at once: unsaved work is lost, `interrupted` names the\n"
         "command that ran and `scene` the file that was open. It is refused when another\n"
@@ -1866,15 +1883,23 @@ def build_parser() -> argparse.ArgumentParser:
         examples(
             "bmaya file save scenes/barrel.ma",
             "bmaya stop",
-            "bmaya stop 12345 --force",
+            "bmaya stop --discard                       # drop your own unsaved scene",
+            "bmaya stop 12345 --force                   # only when the user asked",
             "bmaya stop --kill                          # its command hangs",
         ),
     )
     stop.add_argument("id", nargs="?", default="", help="session id (default: your current Maya)")
-    stop.add_argument(
+    unsaved = stop.add_mutually_exclusive_group()
+    unsaved.add_argument(
+        "--discard",
+        action="store_true",
+        help="drop the unsaved changes of a scene only you worked in",
+    )
+    unsaved.add_argument(
         "--force",
         action="store_true",
-        help="discard unsaved changes, and stop although another client works there",
+        help="discard unsaved changes, and stop although another client works there "
+        "(ask the user first)",
     )
     stop.add_argument(
         "--kill", action="store_true", help="end the process now, without waiting for its command"

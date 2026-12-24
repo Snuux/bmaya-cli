@@ -47,6 +47,10 @@ Listings have `items`, `shown` and `total` (30 shown). The snapshot lives in the
 
 A snapshot takes 0.03 s on the Zombie hand scene and 0.23 s on an 18.7 MB scene with 20 skinned characters; the bridge takes one at every save. Values are read at the frame the snapshot was taken at, so moving the time slider is no change. A save that leaves the scene modified (an autosave) keeps the old snapshot.
 
+## Dropping the changes
+
+`bmaya stop`, `bmaya file new` and `bmaya file open` refuse a scene with unsaved changes. With `--discard` they drop them, when only the caller worked in the scene of a Maya without a window, and the result's `discarded` gives the counts and names of this comparison ([rules](sessions.md#dropping-your-own-unsaved-scene)).
+
 ## Seeing a change
 
 - `bmaya diff NAME -o moved.png` after `bmaya diff NAME --mark` draws the mesh from several sides with each vertex colored by how far it moved, blue for not at all to red for the most. Colors follow the square root of each move's share of the longest, so small moves still show; the legend gives 1/25, 1/4 and all of the longest move in scene units.

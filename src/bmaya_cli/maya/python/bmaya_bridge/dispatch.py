@@ -199,6 +199,7 @@ class Dispatcher:
         details = ""
         try:
             self.journal.start(job.request_id, job.client, job.command, job.params, job.uses)
+            self.clients.works_in_scene(job.client)
             with clients.acting(job.client, self.clients):
                 if job.undo_chunk:
                     with self._undo_chunk(clients.chunk_name(job.client, job.command)):
