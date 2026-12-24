@@ -191,9 +191,11 @@ def check_wrap_points() -> str:
         cmds.redo()
         assert call("wrap_mesh", **IN_PLACE, keep="none")["points"]["used"] == 2
 
+        drawing = {**IN_PLACE, "only": "nose", "image": True}
+        expect_error("wrap_points", "lists the points", **drawing)
         left = call("wrap_points", **IN_PLACE, remove="ear_l, ear_r")
         assert left["points"] == [] and "No points yet" in left["hint"], left
-    return "add with its mirror, set, accept, one undo, remove"
+    return "add with its mirror, set, accept, one undo, an unknown name, remove"
 
 
 def check_wrap_labels() -> str:

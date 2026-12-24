@@ -511,6 +511,10 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             summary["seconds"] = round(seconds, 2)
         if session.notes:
             summary["notes"] = session.notes
+        only = names(params, "only")
+        for name in only:
+            if name not in session.pairs.base:
+                raise session.unknown(f"There is no point '{name}' to draw.")
         if show:
             plan = _wrapsheet.plan_sheet(
                 show if rows else "overview",
@@ -519,7 +523,7 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
                 placement,
                 base,
                 target,
-                names(params, "only"),
+                only,
                 session.size,
             )
 
