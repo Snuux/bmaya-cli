@@ -109,6 +109,38 @@ def test_the_method_is_chosen_by_how_much_the_part_grows(fine: Mesh) -> None:
     assert layout(slight, layout="even")["method"] == "even"
 
 
+def test_a_target_that_is_a_little_off_everywhere_does_not_join_the_part(
+    base: Mesh, fine: Mesh
+) -> None:
+    below = np.clip((np.cos(EDGE + 0.1) - fine.points[:, 2:]) / 0.1, 0, 1)
+    waves = np.sin(9 * fine.points).sum(axis=1, keepdims=True) / 3
+    rough = Surface(fine.moved(bulged(fine.points, SIZE) + fine.points * (0.015 * below * waves)))
+    laid = lay_changed(base, rough)
+    numbers = measure(base, laid.points, rough, None, laid.moved).metrics
+
+    assert laid.parts == 1 and laid.growth > 3
+    assert numbers["uncovered"] < 2 and numbers["flipped"] == 0, numbers
+    far = base.points[:, 2] < -0.6
+    slid = np.linalg.norm(laid.points - base.points, axis=1)[far].max()
+    assert 0 < slid < 0.02, "far from the part the skin only settles on the target"
+
+
+def test_a_part_around_most_of_the_body_keeps_its_border(base: Mesh, fine: Mesh) -> None:
+    laid = lay_changed(base, Surface(fine.moved(bulged(fine.points, SIZE, 2.4))))
+    assert laid.parts == 1 and not laid.moved.all()
+
+
+def test_a_part_that_hardly_grows_goes_to_the_closest_points(base: Mesh, fine: Mesh) -> None:
+    down = np.clip((-fine.points[:, 2:] - np.cos(EDGE)) / (1 - np.cos(EDGE)), 0, 1)
+    target = fine.moved(bulged(fine.points, SIZE) * (1 + 0.1 * down))
+    done = engine.run(base, target, transform=Similarity.identity(), preset="fast", morph=True)
+    bottom = base.points[:, 2] < -0.9
+
+    assert done.extra["layout"]["method"] == "even" and done.extra["layout"]["parts"] == 1
+    assert "grows only" in done.extra["layout"]["not_even"]
+    assert Surface(target).closest(done.points[bottom]).distances.max() < 0.01
+
+
 def test_a_single_held_vertex_inside_the_part_stays(base: Mesh, target: Surface) -> None:
     keep = base.points[:, 2] < np.cos(EDGE + 0.2)
     lone = int(np.argmin(np.abs(np.arccos(np.clip(base.points[:, 2], -1, 1)) - EDGE - 0.02)))

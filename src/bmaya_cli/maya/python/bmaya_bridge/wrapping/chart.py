@@ -88,7 +88,7 @@ class Ground:
 
     def under(self, points: Points, normals: Points) -> Hits:
         """The closest points that face the same way, all on the shell most of them lie on."""
-        hits = _facing_hits(self.surface, points, normals)
+        hits = facing_hits(self.surface, points, normals)
         near = np.isfinite(hits.distances)
         if not near.any():
             return hits
@@ -97,7 +97,7 @@ class Ground:
             return hits
         own = np.flatnonzero(self.shell == shell)
         alone = Surface(Mesh(self.surface.mesh.points, self.surface.mesh.triangles[own]))
-        hits = _facing_hits(alone, points, normals)
+        hits = facing_hits(alone, points, normals)
         return replace(hits, triangles=own[hits.triangles])
 
     def cut(
@@ -134,7 +134,7 @@ class Ground:
         return Piece(Mesh(points, faces), cut.border, cut.place)
 
 
-def _facing_hits(surface: Surface, points: Points, normals: Points) -> Hits:
+def facing_hits(surface: Surface, points: Points, normals: Points) -> Hits:
     """The closest points that face the same way, infinitely far where there are none."""
     count = len(points)
     out = Hits(
@@ -370,7 +370,7 @@ class _Flat:
 
     def under(self, points: Points, normals: Points) -> tuple[Points, NDArray[np.float64]]:
         """Where on the disc the closest surface facing the same way is, and how far off."""
-        return self._places(_facing_hits(self._surface, points, normals))
+        return self._places(facing_hits(self._surface, points, normals))
 
     def _places(self, hits: Hits) -> tuple[Points, NDArray[np.float64]]:
         corners = self._mesh.triangles[hits.triangles]

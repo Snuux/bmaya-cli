@@ -12,8 +12,9 @@ from scipy.sparse.csgraph import connected_components, dijkstra
 from bmaya_bridge.wrapping.cutting import border_loops, euler, split_fans
 from bmaya_bridge.wrapping.mesh import Faces, Index, Mesh, Points, adjacency, face_areas
 
-MARGIN = 0.35
-"""How far around a changed patch the skin may slide, as a share of the patch's radius."""
+MARGINS = (0.35, 0.2, 0.1, 0.0)
+"""How far around a changed patch the skin may slide, as a share of the patch's radius: the first
+that leaves the part one border. Around a big belly the widest would meet behind the back."""
 SMALLEST = 12
 """A changed patch with fewer vertices is no part of its own."""
 
@@ -46,7 +47,7 @@ def moving(
     allowed: NDArray[np.bool_],
     mirror: Index | None = None,
 ) -> NDArray[np.bool_]:
-    """The changed patches with some skin around them and the still islands inside them.
+    """The changed patches with some skin around them.
 
     `allowed` are the vertices that may move at all; patches of a few vertices are left out.
     With `mirror`, each vertex's twin, both twins move or none.
@@ -57,25 +58,24 @@ def moving(
     area = np.bincount(base.triangles.ravel(), corner_areas, len(base.points))
 
     out = np.zeros(len(base.points), dtype=bool)
-    for patch in _patches(links, changed & allowed):
+    for patch in patches(links, changed & allowed):
         if len(patch) < SMALLEST:
             continue
-        reach = MARGIN * float(np.sqrt(area[patch].sum() / np.pi))
-        away = dijkstra(lengths, directed=False, indices=patch, min_only=True, limit=reach)
-        out |= np.isfinite(away)
-    out &= allowed
-
-    _, shell = connected_components(links, directed=False)
-    still = _patches(links, ~out)
-    largest: dict[int, int] = {}
-    for patch in still:
-        whole = int(shell[patch[0]])
-        largest[whole] = max(largest.get(whole, 0), len(patch))
-    for patch in still:
-        around = links[patch].indices
-        island = len(patch) < largest[int(shell[patch[0]])] and out[around].any()
-        if island and allowed[patch].all():
-            out[patch] = True
+        radius = float(np.sqrt(area[patch].sum() / np.pi))
+        away = dijkstra(
+            lengths, directed=False, indices=patch, min_only=True, limit=MARGINS[0] * radius
+        )
+        choices = []
+        for margin in MARGINS:
+            part = (away <= margin * radius) & allowed
+            part = _with_enclosed(base.triangles, part, allowed, None)
+            choices.append(part)
+            triangles = base.triangles[part[base.triangles].any(axis=1)]
+            if len(border_loops(split_fans(triangles)[0])) == 1:
+                break
+        else:
+            part = choices[0]
+        out |= part
     return _with_enclosed(base.triangles, out, allowed, mirror)
 
 
@@ -101,7 +101,7 @@ def _with_enclosed(
         out = out | more
 
 
-def _patches(links: sp.csr_matrix, chosen: NDArray[np.bool_]) -> list[Index]:
+def patches(links: sp.csr_matrix, chosen: NDArray[np.bool_]) -> list[Index]:
     """The connected groups among the chosen vertices."""
     ids = np.flatnonzero(chosen)
     if not len(ids):
@@ -112,8 +112,9 @@ def _patches(links: sp.csr_matrix, chosen: NDArray[np.bool_]) -> list[Index]:
     return np.split(ids[order], ends)
 
 
-def parts_of(base: Mesh, normals: Points, movable: NDArray[np.bool_]) -> list[Part]:
-    """The connected pieces around the movable vertices, each a disc with a still border."""
+def skins(base: Mesh, movable: NDArray[np.bool_]) -> list[tuple[Faces, Index]]:
+    """The connected pieces around the movable vertices, largest first: triangles over their
+    own vertex numbers and the base vertex behind each number."""
     touched = base.triangles[movable[base.triangles].any(axis=1)]
     if not len(touched):
         return []
@@ -123,15 +124,22 @@ def parts_of(base: Mesh, normals: Points, movable: NDArray[np.bool_]) -> list[Pa
         (np.ones(len(links)), (links[:, 0], links[:, 1])), shape=(len(source), len(source))
     )
     count, label = connected_components(graph, directed=False)
-    parts = []
+    out = []
     for one in range(count):
         used, triangles = np.unique(local[label[local[:, 0]] == one], return_inverse=True)
-        mesh = Mesh(base.points[source[used]], triangles.reshape(-1, 3).astype(np.int64))
-        moves = movable[source[used]]
-        loop = _only_loop(mesh.triangles, moves)
-        still = np.setdiff1d(np.flatnonzero(~moves), loop)
-        parts.append(Part(source[used], mesh, normals[source[used]], loop, still))
-    return parts
+        out.append((triangles.reshape(-1, 3).astype(np.int64), source[used]))
+    return sorted(out, key=lambda skin: -len(skin[1]))
+
+
+def part_of(
+    base: Mesh, normals: Points, movable: NDArray[np.bool_], skin: tuple[Faces, Index]
+) -> Part:
+    """The piece as a disc with a still border; ChartError when it is none."""
+    triangles, source = skin
+    moves = movable[source]
+    loop = _only_loop(triangles, moves)
+    still = np.setdiff1d(np.flatnonzero(~moves), loop)
+    return Part(source, Mesh(base.points[source], triangles), normals[source], loop, still)
 
 
 def _only_loop(triangles: Faces, movable: NDArray[np.bool_]) -> Index:

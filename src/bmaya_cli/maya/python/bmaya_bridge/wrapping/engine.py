@@ -145,7 +145,7 @@ def run(
     kept = masks is not None and masks.keep is not None and bool(masks.keep.any())
     evened = refusal = None
     if layout == "even" or (layout == "auto" and (morph or kept)):
-        least_growth = 0.0 if layout == "even" else GROWTH
+        least_growth = None if layout == "even" else GROWTH
         try:
             evened = lay_changed(base, surface, placed_marks, masks, least_growth)
         except ChartError as exc:
@@ -155,23 +155,29 @@ def run(
 
     if evened is not None:
         points = evened.points
-        pulled = evened.moved.copy()
+        pulled = evened.moved | evened.left
+        if evened.left.any():
+            near = wrap(base, surface, None, masks, preset, progress, report, morph=True)
+            points[evened.left] = near[evened.left]
+        refusal = evened.refusal
         how = {
             "method": "even",
             "parts": evened.parts,
-            "vertices": int(pulled.sum()),
+            "vertices": int(evened.moved.sum()),
             "growth": round(evened.growth, 2),
         }
     else:
         points = wrap(base, surface, placed_marks, masks, preset, progress, report, morph)
         pulled = np.ones(len(base.points), dtype=bool)
-        if report.pockets is not None:
-            pulled &= ~report.pockets
         how = {"method": "nearest"}
-        if refusal is not None:
-            how.update(not_even=str(refusal), advice=refusal.advice)
+    if refusal is not None:
+        how.update(not_even=str(refusal), advice=refusal.advice)
+    free = np.zeros(len(base.points), dtype=bool)
+    if report.pockets is not None:
+        free |= report.pockets
     if masks is not None and masks.free is not None:
-        pulled &= ~masks.free
+        free |= masks.free
+    pulled &= ~free
     if not kept:
         hold = np.zeros(len(base.points))
     elif evened is not None:
@@ -179,7 +185,7 @@ def run(
     else:
         hold = held(base, masks)
     quality = measure(base, points, surface, placed_marks, pulled & (hold == 0))
-    extra: dict[str, Any] = {"layout": how, "free_vertices": int((~pulled).sum())}
+    extra: dict[str, Any] = {"layout": how, "free_vertices": int(free.sum())}
     if hold.any():
         extra["held_vertices"] = int((hold == 1).sum())
         extra["blended_vertices"] = int(((hold > 0) & (hold < 1)).sum())

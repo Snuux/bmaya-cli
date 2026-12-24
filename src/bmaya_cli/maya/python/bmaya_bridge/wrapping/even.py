@@ -11,24 +11,46 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import NDArray
 
-from bmaya_bridge.wrapping.chart import POINT_OFF, Ground, Pins, lay, piece_under
-from bmaya_bridge.wrapping.mesh import Mesh, Points, vertex_normals
-from bmaya_bridge.wrapping.parts import ChartError, Part, moving, parts_of
+from bmaya_bridge.wrapping.chart import (
+    POINT_OFF,
+    Ground,
+    Piece,
+    Pins,
+    facing_hits,
+    lay,
+    piece_under,
+)
+from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, face_normals, vertex_normals
+from bmaya_bridge.wrapping.parts import (
+    ChartError,
+    Part,
+    moving,
+    part_of,
+    patches,
+    skins,
+)
 from bmaya_bridge.wrapping.solver import Marks, Masks, mirrored_moves, where_settled
 from bmaya_bridge.wrapping.surface import Surface
 
 GROWTH = 1.25
 """From this growth of its area on, a changed part is laid evenly without being asked."""
+SLIGHT = 0.005
+"""A patch no farther than this from the target, in base diagonals (1 cm on a body), has not
+grown: it is where the target's own triangles cut corners."""
 
 
 @dataclass(frozen=True)
 class Evened:
     points: Points
     moved: NDArray[np.bool_]
-    """The base vertices of the parts that were laid again."""
+    """The base vertices that were laid on the target here."""
+    left: NDArray[np.bool_]
+    """Changed vertices not laid here: their parts do not suit or hardly grow."""
     parts: int
     growth: float
-    """The largest growth in area among the parts."""
+    """The largest growth in area among the laid parts."""
+    refusal: ChartError | None
+    """Why the largest of the parts in `left` was not laid."""
 
 
 def lay_changed(
@@ -36,19 +58,19 @@ def lay_changed(
     surface: Surface,
     marks: Marks | None = None,
     masks: Masks | None = None,
-    least_growth: float = 0.0,
+    least_growth: float | None = None,
 ) -> Evened:
     """New positions of the base's vertices. Base and target must share a frame.
 
-    Raises ChartError when a changed part does not suit, or when none grows `least_growth`
-    times in area.
+    Every changed part is laid, or ChartError says which does not suit. With `least_growth`
+    only parts that suit and grow so many times in area are; ChartError when none does.
     """
     masks = masks or Masks()
     unit = base.diagonal
     allowed = np.ones(len(base.points), dtype=bool) if masks.keep is None else ~masks.keep
-    under, sure = where_settled(base, surface)
-    changed = sure < 1
-    movable = moving(base, changed, allowed, masks.mirror)
+    normals = vertex_normals(base)
+    changed, grown = _changes(base, surface, allowed)
+    movable = moving(base, grown, allowed, masks.mirror)
     if masks.free is not None and (movable & masks.free).any():
         raise ChartError(
             f"{int((movable & masks.free).sum())} free vertices lie in the part that changes",
@@ -61,28 +83,86 @@ def lay_changed(
             "Check that the target is the changed model and --region holds the change.",
         )
 
-    parts = parts_of(base, vertex_normals(base), movable)
-    pins = [_pins_of(part, marks) for part in parts]
-    _refuse_loose_marks(base, marks, movable, POINT_OFF * unit)
+    slight = changed & ~movable
+    if masks.free is not None:
+        slight &= ~masks.free
+    out = _settle(base, surface, normals, slight)
+
+    rest = base.moved(out)
     ground = Ground(surface)
-    pieces = [piece_under(part, ground, unit) for part in parts]
-    growth = max(piece.growth(part) for part, piece in zip(parts, pieces, strict=True))
-    if growth < least_growth:
+    moved = np.zeros(len(base.points), dtype=bool)
+    left = moved.copy()
+    growths: list[float] = []
+    refusal: ChartError | None = None
+    for skin in skins(base, movable):
+        own = skin[1][movable[skin[1]]]
+        try:
+            part = part_of(rest, normals, movable, skin)
+            piece = piece_under(part, ground, unit)
+            growth = _growth(part, piece, least_growth)
+            laid = lay(part, piece, unit, masks.feather * unit, _pins_of(part, marks))
+        except ChartError as exc:
+            if least_growth is None:
+                raise
+            refusal = refusal or exc
+            left[own] = True
+            continue
+        out[part.source] = laid
+        moved[own] = True
+        growths.append(growth)
+    if not growths:
+        assert refusal is not None
+        raise refusal
+    _refuse_loose_marks(base, marks, moved, POINT_OFF * unit)
+    if masks.mirror is not None and (moved != moved[masks.mirror]).any():
+        raise ChartError(
+            "only one of the two sides can be laid evenly",
+            "Name both sides in --region, or leave --symmetry out.",
+        )
+
+    if masks.mirror is not None:
+        out = mirrored_moves(base.points, out, masks)
+    return Evened(out, moved | slight, left, len(growths), max(growths), refusal)
+
+
+def _changes(
+    base: Mesh, surface: Surface, allowed: NDArray[np.bool_]
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """The vertices off the target, and those among them whose patch left it for good."""
+    under, sure = where_settled(base, surface)
+    changed = (sure < 1) & allowed
+    off = np.linalg.norm(under - base.points, axis=1)
+    grown = np.zeros(len(off), dtype=bool)
+    for patch in patches(adjacency(base), changed):
+        grown[patch] = off[patch].max() > SLIGHT * base.diagonal
+    return changed, grown
+
+
+def _growth(part: Part, piece: Piece, least: float | None) -> float:
+    growth = piece.growth(part)
+    if least is not None and growth < least:
         raise ChartError(
             f"the changed part grows only {growth:.2f} times in area",
             "Closest points follow its detail better. `--layout even` spreads it anyway.",
         )
+    return growth
 
+
+def _settle(base: Mesh, surface: Surface, normals: Points, chosen: NDArray[np.bool_]) -> Points:
+    """The chosen vertices on the closest target that faces their way, unless a face turns over."""
     out = base.points.copy()
-    specks = changed & allowed & ~movable & (sure > 0)
-    if masks.free is not None:
-        specks &= ~masks.free
-    out[specks] = under[specks]
-    for part, piece, pinned in zip(parts, pieces, pins, strict=True):
-        out[part.source] = lay(part, piece, unit, masks.feather * unit, pinned)
-    if masks.mirror is not None:
-        out = mirrored_moves(base.points, out, masks)
-    return Evened(out, movable, len(parts), growth)
+    ids = np.flatnonzero(chosen)
+    hits = facing_hits(surface, base.points[ids], normals[ids])
+    near = hits.distances <= SLIGHT * base.diagonal
+    out[ids[near]] = hits.points[near]
+    before = face_normals(base)
+    while True:
+        after = face_normals(base.moved(out))
+        over = base.triangles[np.einsum("ij,ij->i", before, after) < 0]
+        back = np.unique(over[(out[over] != base.points[over]).any(axis=2)])
+        if not len(back):
+            return out
+        out[back] = base.points[back]
 
 
 def _pins_of(part: Part, marks: Marks | None) -> Pins | None:
