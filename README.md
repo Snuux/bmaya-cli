@@ -35,9 +35,17 @@ That is enough for a Maya without a window. To also use a Maya you open yourself
 bmaya install
 ```
 
+Tell your AI agents about it:
+
+```bash
+bmaya install --agents
+```
+
+This puts a short [skill](https://agentskills.io) where Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode and [others](docs/agent-skill.md) look for one, so an agent reaches for `bmaya` when you mention Maya.
+
 For `.glb` and `.gltf` export and import, also run `bmaya install --gltf`. It adds the optional [maya-glb-io](docs/export.md#gltf) library; everything else works without it. `bmaya install --draco` also adds the decoder for Draco-compressed files.
 
-`bmaya doctor` checks the result. To update: `git pull`, `uv tool install --reinstall ./bmaya-cli`, `bmaya install`, restart Maya.
+`bmaya doctor` checks the result. To update: `git pull`, `uv tool install --reinstall ./bmaya-cli`, `bmaya install`, restart Maya. That `bmaya install` also updates the skill of your agents.
 
 ## Quick start
 
@@ -112,6 +120,7 @@ The bridge listens on `127.0.0.1` only, on a random port, and every request carr
 ## Uninstall
 
 ```bash
+bmaya uninstall --agents
 bmaya uninstall
 uv tool uninstall bmaya-cli
 ```
