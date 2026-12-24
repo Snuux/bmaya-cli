@@ -155,6 +155,14 @@ class Masks:
     mirror: Index | None = None
     mirror_axis: int = 0
 
+    def __post_init__(self) -> None:
+        for name in ("keep", "free"):
+            named = getattr(self, name)
+            if self.mirror is not None and named is not None:
+                assert np.array_equal(named, named[self.mirror]), (
+                    f"mirror needs {name} to name both twins"
+                )
+
 
 @dataclass
 class Report:
@@ -182,15 +190,6 @@ def wrap(
     then the vertices that already lie on it stay exactly where they are.
     """
     chosen = PRESETS[preset] if isinstance(preset, str) else preset
-    if masks is not None and masks.mirror is not None:
-        if masks.keep is not None:
-            assert np.array_equal(masks.keep, masks.keep[masks.mirror]), (
-                "mirror needs keep to name both twins"
-            )
-        if masks.free is not None:
-            assert np.array_equal(masks.free, masks.free[masks.mirror]), (
-                "mirror needs free to name both twins"
-            )
     masks = masks or Masks()
     n = len(base.points)
     center = 0.5 * (base.points.min(axis=0) + base.points.max(axis=0))
@@ -214,7 +213,7 @@ def wrap(
         pulled &= ~masks.free
     keep = masks.keep if masks.keep is not None and masks.keep.any() else None
     # marks may slide the skin along an unchanged surface, so with marks nothing is held in place
-    settled = _settled(work, target) if morph and (goal is None or not len(goal)) else None
+    settled = where_settled(work, target) if morph and (goal is None or not len(goal)) else None
 
     steps = sum(len(s.stiffness) for s in chosen.stages) * chosen.iterations + len(chosen.detail)
     steps += int(goal is not None and len(goal) > 0)
@@ -292,11 +291,16 @@ def wrap(
         hold = held(base, masks)[:, None]
         result = hold * base.points + (1 - hold) * result
     if masks.mirror is not None:
-        flip = np.ones(3)
-        flip[masks.mirror_axis] = -1.0
-        move = result - base.points
-        result = base.points + 0.5 * (move + move[masks.mirror] * flip)
+        result = mirrored_moves(base.points, result, masks)
     return np.asarray(result)
+
+
+def mirrored_moves(before: Points, after: Points, masks: Masks) -> Points:
+    """Both twins of every pair moved by the mean of their two moves."""
+    flip = np.ones(3)
+    flip[masks.mirror_axis] = -1.0
+    move = after - before
+    return np.asarray(before + 0.5 * (move + move[masks.mirror] * flip))
 
 
 def held(base: Mesh, masks: Masks) -> NDArray[np.float64]:
@@ -729,7 +733,7 @@ def _snap(
     return out
 
 
-def _settled(mesh: Mesh, target: Surface) -> Settled:
+def where_settled(mesh: Mesh, target: Surface) -> Settled:
     """Where each base vertex already lies on the target at rest, and how sure that is (0-1).
 
     A morph made from the base leaves most of it in place. Pinning those vertices

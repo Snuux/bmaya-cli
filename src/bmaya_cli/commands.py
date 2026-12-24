@@ -930,6 +930,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "free": args.free,
         "symmetry": args.symmetry,
         "feather": args.feather,
+        "layout": args.layout,
         "image": bool(args.output),
         "views": args.views,
         "max_size": args.size,
@@ -955,11 +956,12 @@ def wrap_points(args: argparse.Namespace) -> int:
         args.free,
         args.symmetry,
         args.feather is not None,
+        args.layout != "auto",
     )
     if args.keep != "mesh" or any(wrap_only):
         raise usage(
-            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry and --feather "
-            "go with a wrap, not with the point options.",
+            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry, --feather "
+            "and --layout go with a wrap, not with the point options.",
             f"{pair} --points -o pairs.png",
         )
     if (args.show or args.only) and not args.output:

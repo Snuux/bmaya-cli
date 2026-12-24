@@ -172,7 +172,7 @@ Remeshing replaces the topology, so UVs, vertex colors and skin weights do not s
 
 ## Wrapping a base mesh
 
-`bmaya wrap BASE TARGET -o check.png` puts a mesh with good topology onto a scan, a sculpt or a generated body. The base keeps its vertex order and UVs, both originals stay as they are, and the result is a new mesh or, with `--keep shape`, a blend shape target on the base. The sheet colours each vertex by its distance to the target and marks the spots to look at. Named points (`--points`) pin the wrap where the poses differ; `--region`, `--hold` and `--free` limit what changes. `bmaya guide wrap` has the whole loop.
+`bmaya wrap BASE TARGET -o check.png` puts a mesh with good topology onto a scan, a sculpt or a generated body. The base keeps its vertex order and UVs, both originals stay as they are, and the result is a new mesh or, with `--keep shape`, a blend shape target on the base. The sheet colours each vertex by its distance to the target and marks the spots to look at. Named points (`--points`) pin the wrap where the poses differ; `--region`, `--hold` and `--free` limit what changes. A named part that grows a lot, like a belly or a chest, is spread evenly over its new volume. `bmaya guide wrap` has the whole loop.
 
 It needs scipy, which `bmaya install` brings. Without it the command says so and changes nothing.
 

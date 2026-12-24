@@ -24,7 +24,7 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 Distances are in percent of BASE's bounding box diagonal, so the numbers mean the same at any scene scale (on a 183 cm body 1% is about 2 cm).
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
-- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still slide around a bulge, leaving it bare: the distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Mark points there.
+- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still slide around a bulge, leaving it bare: the distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Mark points there; for a part that grew, see below.
 - `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few at fingertips and toes are common; dozens mean a bad fit.
 - `quality.stretch_max`: the longest edge growth, as a ratio. Above 5 shows torn spots.
 - `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst value and a few vertex ids. `ok` is true when there are none.
@@ -76,11 +76,26 @@ bmaya wrap body scan --in-place --free ear_faces -o check.png
 bmaya wrap body scan --symmetry --keep shape --name scan_sym -o check.png
 ```
 
-A TARGET sculpted from BASE itself (a morph, a blend shape taken out, BASE with a bigger belly) goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. No region to paint. Set points turn it off, since they say the skin moves.
+A TARGET sculpted from BASE itself (a morph, a blend shape taken out, BASE with a bigger belly) goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. No region to paint. Set points turn it off, since they say the skin moves; a part laid evenly (below) takes both.
 
 ```bash
 bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
 ```
+
+## A part with a big new volume
+
+Following closest points leaves a big belly, chest or hump bare: BASE's vertices stop at its foot. So with `--morph`, `--region` or `--hold`, a part whose area grows 1.25 times or more is laid another way: that part of BASE and the matching piece of TARGET are flattened onto one map, and the vertices spread over it. They stay on the surface, rings around the top stay rings, and it takes seconds.
+
+```bash
+bmaya wrap body belly_big --in-place --morph --keep shape --name belly -o check.png     # the change is found
+bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png    # you name it
+```
+
+- `layout` in the reply: `method` (`even` or `nearest`), for `even` also `parts`, `vertices` and `growth` (the largest growth in area). When a part did not suit, `not_even` says why and `advice` what to do.
+- A part suits when it has one outline, lies on TARGET along that outline, and is neither a whole closed piece nor a ring around a limb. `--layout even` insists: it fails with the reason instead of falling back. `--layout nearest` always follows closest points.
+- Set points inside the part land exactly and bring the skin around them along: a nipple or a navel goes where you put it. Without points the top of BASE's part goes about to the middle of the volume, not to its tip.
+- The mesh stretches as much as the skin grows: a chest 5 times larger has quads about twice as long. Add loops to BASE first if that is too coarse.
+- `--preset` changes nothing here.
 
 ## Presets
 
