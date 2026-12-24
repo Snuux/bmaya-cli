@@ -13,7 +13,7 @@ from maya import cmds
 
 from bmaya_bridge import softrender
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _breaks, _sampling, _state, _zebra
+from bmaya_bridge.handlers import _breaks, _pixels, _sampling, _state
 from bmaya_bridge.handlers._common import (
     bool_param,
     listing,
@@ -77,9 +77,9 @@ class Sweep(NamedTuple):
 
 def refuse_misuse(params: dict[str, Any], style: str) -> None:
     section = text_param(params, "section")
-    if section and style == "zebra":
+    if section and style in _pixels.STYLES:
         raise BridgeError(
-            "--section does not go with --style zebra.",
+            f"--section does not go with --style {style}.",
             hint=f"bmaya views NAME --style xray --section {section}",
         )
     if not bool_param(params, "shapes"):
@@ -329,7 +329,7 @@ def seen(point: Vec, normal: Vec, depth: np.ndarray, bias: float, view: View) ->
         return False
 
     eye = np.array([0.0, 0.0, 1.0]) if view.ortho else -np.array(camera)
-    faces = np.array(normal) @ _zebra.rotation(view) @ eye > 0
+    faces = np.array(normal) @ _pixels.rotation(view) @ eye > 0
     return bool(faces and nearness + bias >= depth[int(y), int(x)])
 
 
