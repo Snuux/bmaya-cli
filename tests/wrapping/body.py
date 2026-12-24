@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 
 Points = NDArray[np.float64]
 Sdf = Callable[[Points], Points]
+Quads = list[list[int]]
 
 # (start, end, radius, blend) in meters, Y up, facing +Z; mirrored across X where x != 0.
 CAPSULES = [
@@ -42,14 +43,14 @@ FINGER_RADIUS = 0.015
 EYES = [((0.04, 1.71, 0.09), 0.026)]
 
 
-def _capsule(p: Points, a: tuple[float, ...], b: tuple[float, ...], r: float) -> Points:
+def capsule(p: Points, a: tuple[float, ...], b: tuple[float, ...], r: float) -> Points:
     a_ = np.asarray(a, dtype=np.float64)
     ab = np.asarray(b, dtype=np.float64) - a_
     t = np.clip(((p - a_) @ ab) / (ab @ ab), 0.0, 1.0)
     return np.asarray(np.linalg.norm(p - a_ - t[:, None] * ab, axis=1) - r)
 
 
-def _smin(a: Points, b: Points, k: float) -> Points:
+def smin(a: Points, b: Points, k: float) -> Points:
     h = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
     return np.asarray(b * (1 - h) + a * h - k * h * (1 - h))
 
@@ -61,12 +62,12 @@ def _mirrored(a: tuple[float, ...]) -> tuple[float, ...]:
 def body_sdf(p: Points) -> Points:
     d = np.full(len(p), 10.0)
     for a, b, r, k in CAPSULES:
-        d = _smin(d, _capsule(p, a, b, r), k)
+        d = smin(d, capsule(p, a, b, r), k)
         if a[0] != 0 or b[0] != 0:
-            d = _smin(d, _capsule(p, _mirrored(a), _mirrored(b), r), k)
+            d = smin(d, capsule(p, _mirrored(a), _mirrored(b), r), k)
     for a, b in FINGERS:
         for side in (a, b), (_mirrored(a), _mirrored(b)):
-            d = _smin(d, _capsule(p, side[0], side[1], FINGER_RADIUS), 0.006)
+            d = smin(d, capsule(p, side[0], side[1], FINGER_RADIUS), 0.006)
     for center, r in EYES:
         for c in center, _mirrored(center):
             hole = np.linalg.norm(p - np.asarray(c), axis=1) - r
@@ -92,10 +93,11 @@ def _on_grid(sdf: Sdf, cell: float, low: Points, shape: NDArray[np.int64]) -> Po
     return f
 
 
-def surface_nets(
-    sdf: Sdf, cell: float, low: Points, high: Points
-) -> tuple[Points, list[list[int]]]:
-    """Quads over the zero level of `sdf`, one vertex per cell the surface crosses."""
+def surface_nets(sdf: Sdf, cell: float, low: Points, high: Points) -> tuple[Points, Quads]:
+    """Quads over the zero level of `sdf`, facing out, one vertex per cell the surface crosses.
+
+    Where the box from `low` to `high` cuts the surface, it has an open border.
+    """
     shape = np.ceil((high - low) / cell).astype(int) + 1
     f = _on_grid(sdf, cell, low, shape)
 
@@ -125,7 +127,7 @@ def surface_nets(
 
     lookup = np.full(shape - 1, -1, dtype=np.int64)
     lookup[tuple(cells.T)] = np.arange(len(cells))
-    quads: list[list[int]] = []
+    quads: Quads = []
     for axis in range(3):
         u, v = [a for a in range(3) if a != axis]
         idx = np.indices(shape).reshape(3, -1).T
@@ -138,7 +140,7 @@ def surface_nets(
         b_in = f[tuple((idx + step).T)] < 0
         cross = a_in != b_in
         idx = idx[cross]
-        outward = a_in[cross]
+        outward = a_in[cross] == (axis != 1)
         du = np.zeros(3, dtype=int)
         du[u] = 1
         dv = np.zeros(3, dtype=int)
@@ -150,28 +152,15 @@ def surface_nets(
     return points, quads
 
 
-def orient_outward(sdf: Sdf, points: Points, quads: list[list[int]]) -> list[list[int]]:
-    q = np.asarray(quads)
-    center = points[q].mean(axis=1)
-    normal = np.cross(points[q[:, 2]] - points[q[:, 0]], points[q[:, 3]] - points[q[:, 1]])
-    eps = 1e-4
-    grad = np.stack(
-        [sdf(center + eps * np.eye(3)[i]) - sdf(center - eps * np.eye(3)[i]) for i in range(3)],
-        axis=1,
-    )
-    flip = np.einsum("ij,ij->i", normal, grad) < 0
-    q[flip] = q[flip][:, ::-1]
-    return q.tolist()
+BODY_LOW = np.array([-0.85, -0.05, -0.2])
+BODY_HIGH = np.array([0.85, 1.88, 0.25])
 
 
-def body_quads(cell: float) -> tuple[Points, list[list[int]]]:
-    low = np.array([-0.85, -0.05, -0.2])
-    high = np.array([0.85, 1.88, 0.25])
-    points, quads = surface_nets(body_sdf, cell, low, high)
-    return points, orient_outward(body_sdf, points, quads)
+def body_quads(cell: float) -> tuple[Points, Quads]:
+    return surface_nets(body_sdf, cell, BODY_LOW, BODY_HIGH)
 
 
-def quads_to_mesh(points: Points, quads: list[list[int]]) -> Mesh:
+def quads_to_mesh(points: Points, quads: Quads) -> Mesh:
     flat = [i for q in quads for i in q]
     return Mesh.of(points, triangulate_polygons([4] * len(quads), flat))
 
@@ -193,7 +182,7 @@ def warp(p: Points, legs: float = 0.15, belly: float = 0.3, shoulders: float = 0
 SHOULDER = np.array([0.18, 1.4, 0.0])
 
 
-def _smooth(x: Points) -> Points:
+def smooth(x: Points) -> Points:
     t = np.clip(x, 0.0, 1.0)
     return np.asarray(t * t * (3 - 2 * t))
 
@@ -211,7 +200,7 @@ def lower_arms(p: Points, degrees: float) -> Points:
     axis = np.array([0.46, -0.47]) / np.hypot(0.46, 0.47)
     along = rel @ axis
     across = np.abs(rel[:, 0] * axis[1] - rel[:, 1] * axis[0])
-    share = _smooth((along - 0.02) / 0.08) * _smooth((0.14 - across) / 0.03)
+    share = smooth((along - 0.02) / 0.08) * smooth((0.14 - across) / 0.03)
     angle = -np.radians(degrees) * share
     c, s = np.cos(angle), np.sin(angle)
     out = p.copy()
@@ -257,7 +246,7 @@ def curl_fingers(p: Points, degrees: float) -> Points:
 @dataclass(frozen=True)
 class Case:
     base: Mesh
-    base_quads: list[list[int]]
+    base_quads: Quads
     target: Mesh
     answer: Points
     fingers: NDArray[np.bool_]

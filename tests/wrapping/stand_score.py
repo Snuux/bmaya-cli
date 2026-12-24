@@ -28,6 +28,8 @@ Mask = NDArray[np.bool_]
 COVER_SAMPLES = 40000
 FOLD_DOT = -0.8
 """Two neighbouring triangles whose normals are over 143 degrees apart lie on each other."""
+TINY_EDGE = 0.2
+"""Shorter edges count as this share of the median one: growing to a normal length is no spike."""
 
 
 @dataclass(frozen=True)
@@ -84,26 +86,76 @@ GAP = 1.0
 """The target is bare where the result is farther away than this: 2 cm on a body, 2 mm on a hand."""
 
 COMMON = {
-    "dist95": 0.4,
-    "dist_max": 1.0,
-    "bare": 1.0,
-    "turned": 1.0,
-    "folds": 1.0,
-    "held": 0.0,
-    "asym": 0.2,
+    "dist95": 0.4,  # 7 mm on a body, 1.4 mm on a head: the shape reads as the target's
+    "dist_max": 1.0,  # one vertex as far off as this already shows as a dent
+    "bare": 1.0,  # a hundredth of the shape left out is a fingertip or a crease, not a part
+    "turned": 0.5,  # a right answer on a real head has 0.4; more than this is a crumpled spot
+    "folds": 0.2,  # a few edges in thousands, where the mesh doubles back and the target does not
+    "rest": 0.3,  # what the job leaves alone may slide by half a centimeter on a body
+    "held": 0.0,  # a held vertex does not move at all
+    "asym": 10.0,  # in percent of the result's median edge; the target's triangles alone give 3
+    "grow99": 2.0,  # at twice its length an edge shows as a facet and the texture smears
+    "grow_max": 5.0,  # a single edge this long is a spike
+    "uneven": 3.0,  # past this the loose and the crowded skin differ at a glance
 }
 LIMITS: dict[str, dict[str, float]] = {
-    "volume": COMMON | {"seconds": 10.0, "err": 25.0, "err95": 35.0},
+    "volume": COMMON
+    | {
+        "seconds": 10.0,  # a body part; an even layout by a script of its own takes 1.4
+        "turned": 1.0,  # the crease under a hanging sac: the hand-made layout has 0.5
+        "folds": 1.0,  # the same crease: the hand-made layout has 0.5
+        "err": 25.0,  # nothing says how skin slides round a ball; more moves its tip off the top
+        "err95": 35.0,  # the same at the worst spots, an edge and a half of the stretched mesh
+    },
+    "body": COMMON
+    | {
+        "seconds": 40.0,  # with 10 000 vertices; an agent's call waits 100 s in all
+        "err": 20.0,  # an elbow stays at the elbow: a fifth of 12 cm longer legs is one edge
+        "err95": 35.0,  # a hand may not slide up its arm
+    },
+    "piece": COMMON
+    | {
+        "seconds": 15.0,  # a part has a few thousand vertices
+        "err": 25.0,  # the cut end may slide along the neck or the wrist, features may not
+        "err95": 40.0,
+    },
+    "head": COMMON
+    | {
+        "seconds": 30.0,  # with 9 000 vertices
+        "err": 20.0,  # 2 mm on a face: lids and lips stay on the lids and lips of the target
+        "err95": 35.0,
+    },
+    "hands": COMMON
+    | {
+        "seconds": 15.0,
+        "err": 15.0,  # 3 mm: a third of a finger's radius, a knuckle stays a knuckle
+        "err95": 25.0,  # past this a fingertip sits in the middle of the finger
+    },
+    "hair": COMMON
+    | {
+        "seconds": 20.0,
+        "turned": 1.0,  # locks are thin, the nearest spot is often on the lock behind
+        "err": 25.0,  # a lock stays on its own lock
+        "err95": 40.0,
+    },
+    "clothes": COMMON
+    | {
+        "seconds": 20.0,
+        "turned": 1.0,  # the same between the two sides of one cloth
+        "err": 25.0,  # the hem stays at the hem, cloth may slide sideways by half a pleat
+        "err95": 40.0,
+    },
 }
 OVER_ANSWER = {"grow99": 1.25, "grow_max": 1.5, "uneven": 1.25}
-"""How far a mesh has to stretch differs by case: these may go so many times over the answer's."""
+"""A big new volume has to stretch the mesh: these may always go so many times over the answer's."""
 
 
 def limits_of(case: Case) -> dict[str, float]:
     limits = dict(LIMITS[case.job])
     if case.answer is not None:
         own = score(case, case.answer)
-        limits |= {name: own[name] * times for name, times in OVER_ANSWER.items()}
+        for name, times in OVER_ANSWER.items():
+            limits[name] = max(limits[name], times * own[name])
     return limits
 
 
@@ -124,14 +176,16 @@ def score(case: Case, result: Points) -> dict[str, float]:
     if case.loose is not None:
         mine &= ~case.loose[base.triangles].any(axis=1)
     normals = face_normals(wrapped)
-    out["turned"] = 100.0 * _turned(case.target, wrapped, normals, mine)
-    out["folds"] = 100.0 * _folds(base, normals, mine)
+    astray = _astray(case.target, wrapped, normals, mine)
+    out["turned"] = 100.0 * float(astray[mine].mean())
+    out["folds"] = 100.0 * _folds(base, normals, mine, astray)
 
     sides = case.sides
     sides = sides[changing[sides].all(axis=1)]
     rest = np.linalg.norm(case.points[sides[:, 0]] - case.points[sides[:, 1]], axis=1)
     now = np.linalg.norm(result[sides[:, 0]] - result[sides[:, 1]], axis=1)
-    growth = now / np.maximum(rest, 1e-9 * base.diagonal)
+    tiny = TINY_EDGE * np.median(rest)
+    growth = np.maximum(now, tiny) / np.maximum(rest, tiny)
     low, high = np.quantile(growth, [0.05, 0.95])
     out["grow99"] = float(np.quantile(growth, 0.99))
     out["grow_max"] = float(growth.max())
@@ -150,8 +204,8 @@ def score(case: Case, result: Points) -> dict[str, float]:
     if case.symmetric:
         twin, found = mirror_twins(base)
         move = result - case.points
-        apart = np.linalg.norm(move[twin] * [-1.0, 1.0, 1.0] - move, axis=1) / unit
-        out["asym"] = float(np.quantile(apart[found & changing], 0.95))
+        apart = np.linalg.norm(move[twin] * [-1.0, 1.0, 1.0] - move, axis=1)
+        out["asym"] = 100.0 * float(np.quantile(apart[found & changing], 0.95) / np.median(now))
     return out
 
 
@@ -174,22 +228,30 @@ def _bare(case: Case, wrapped: Mesh, unit: float) -> float:
     return 100.0 * float((away > gap).mean())
 
 
-def _turned(target: Mesh, wrapped: Mesh, normals: Points, mine: Mask) -> float:
-    """Share of the faces that look into the target.
+def _astray(target: Mesh, wrapped: Mesh, normals: Points, mine: Mask) -> Mask:
+    """The faces out of `mine` that look into the target.
 
     A face counts only when nothing of the target around it looks its way: in a deep crease the
     nearest spot may belong to the other side.
     """
-    samples, facing, _ = sample_surface(target, COVER_SAMPLES)
     middles = wrapped.points[wrapped.triangles[mine]].mean(axis=1)
+    areas = face_areas(wrapped)[mine]
+    under = face_normals(target)[Surface(target).closest(middles).triangles]
+    samples, facing, _ = sample_surface(target, COVER_SAMPLES)
     away, near = cKDTree(samples).query(middles, 32, workers=-1)
-    around = away <= away[:, :1] + 0.5 * np.sqrt(face_areas(wrapped)[mine])[:, None]
+    around = away <= away[:, :1] + 0.5 * np.sqrt(areas)[:, None]
     along = np.einsum("ikj,ij->ik", facing[near], normals[mine]) > 0
-    return float((~(along & around).any(axis=1)).mean())
+    out = np.zeros(len(mine), dtype=bool)
+    out[mine] = np.einsum("ij,ij->i", under, normals[mine]) <= 0
+    out[mine] &= ~(along & around).any(axis=1)
+    return out
 
 
-def _folds(base: Mesh, normals: Points, mine: Mask) -> float:
-    """Share of the inner edges over which the result doubles back and the base does not."""
+def _folds(base: Mesh, normals: Points, mine: Mask, astray: Mask) -> float:
+    """Share of the inner edges over which the result doubles back and nobody asked it to.
+
+    The base may have the crease already, or the target: then both faces look its way.
+    """
     t = base.triangles
     pairs = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
     owner = np.tile(np.arange(len(t)), 3)
@@ -202,7 +264,8 @@ def _folds(base: Mesh, normals: Points, mine: Mask) -> float:
     rest = face_normals(base)
     turn = np.einsum("ij,ij->i", normals[first], normals[second])
     turn_before = np.einsum("ij,ij->i", rest[first], rest[second])
-    return float(((turn < FOLD_DOT) & (turn_before >= FOLD_DOT)).mean())
+    doubled = (turn < FOLD_DOT) & (turn_before >= FOLD_DOT)
+    return float((doubled & (astray[first] | astray[second])).mean())
 
 
 def failures(numbers: dict[str, float], limits: dict[str, float]) -> list[str]:

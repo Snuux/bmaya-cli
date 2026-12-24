@@ -1,0 +1,122 @@
+"""A hand with four fingers and a thumb, and a head with sockets, nose, ears and a mouth pocket.
+
+Signed distances to mesh with `body.surface_nets`, and the known maps that change them.
+Meters, Y up. The hand's fingers point up and its palm faces +Z; the head faces +Z.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from wrapping.body import Points, capsule, smin, smooth
+
+# (knuckle, tip, radius); the thumb is the last one.
+FINGERS = [
+    ((-0.036, -0.004, 0.0), (-0.055, 0.058, 0.0), 0.0075),
+    ((-0.012, 0.0, 0.0), (-0.018, 0.078, 0.0), 0.0085),
+    ((0.012, 0.0, 0.0), (0.018, 0.086, 0.0), 0.0085),
+    ((0.036, -0.004, 0.0), (0.054, 0.074, 0.0), 0.0085),
+    ((0.05, -0.05, 0.004), (0.095, -0.005, 0.008), 0.0095),
+]
+WRIST = ((0.0, -0.1, 0.0), (0.0, -0.3, 0.0), 0.024)
+BEND_FROM = 0.012
+"""Where past the knuckle a finger starts to bend, clear of the skin between the fingers."""
+
+
+def hand_sdf(p: Points) -> Points:
+    d = capsule(p, *WRIST)
+    for knuckle, _, _ in FINGERS[:4]:
+        d = smin(d, capsule(p, (0.3 * knuckle[0], -0.09, 0.0), knuckle, 0.0125), 0.012)
+    d = smin(d, capsule(p, (0.012, -0.09, 0.0), FINGERS[4][0], 0.013), 0.012)
+    for knuckle, tip, radius in FINGERS:
+        d = smin(d, capsule(p, knuckle, tip, radius), 0.004)
+    return d
+
+
+def arm_sdf(p: Points) -> Points:
+    """The hand on its arm, and the arm on a torso."""
+    d = smin(hand_sdf(p), capsule(p, (0.0, -0.2, 0.0), (0.0, -0.7, 0.0), 0.036), 0.03)
+    return smin(d, capsule(p, (-0.06, -0.8, 0.0), (0.06, -0.8, 0.0), 0.12), 0.05)
+
+
+def curl(p: Points, degrees: tuple[float, ...]) -> Points:
+    """Roll every finger onto a circle toward the palm, by its own angle from root to tip."""
+    away = np.stack([capsule(p, *finger) for finger in FINGERS])
+    nearest = away.argmin(axis=0)
+    out = p.copy()
+    for i, (knuckle, tip, _) in enumerate(FINGERS):
+        axis = np.asarray(tip) - np.asarray(knuckle)
+        length = np.linalg.norm(axis) - BEND_FROM
+        axis = axis / np.linalg.norm(axis)
+        up = np.array([0.0, 0.0, 1.0]) - axis[2] * axis
+        up /= np.linalg.norm(up)
+
+        rel = p - knuckle
+        along = rel @ axis - BEND_FROM
+        mine = (nearest == i) & (along > 0)
+        height = rel[mine] @ up
+        across = rel[mine] - np.outer(along[mine] + BEND_FROM, axis) - np.outer(height, up)
+        kappa = np.radians(degrees[i]) / length
+        turn = kappa * along[mine]
+        radius = 1.0 / kappa - height
+        forward = BEND_FROM + radius * np.sin(turn)
+        raised = 1.0 / kappa - radius * np.cos(turn)
+        out[mine] = knuckle + across + np.outer(forward, axis) + np.outer(raised, up)
+    return out
+
+
+MOUTH_Y = -0.045
+MOUTH_HALF = 0.024
+
+
+def head_sdf(p: Points, mouth: bool = True) -> Points:
+    x = np.abs(p[:, 0])
+    q = np.stack([x, p[:, 1], p[:, 2]], axis=1)
+    d = capsule(q, (0.0, 0.055, -0.03), (0.0, 0.05, 0.0), 0.08)
+    d = smin(d, capsule(q, (0.0, -0.01, 0.02), (0.0, -0.05, 0.03), 0.055), 0.04)
+    d = smin(d, capsule(q, (0.0, -0.085, 0.055), (0.012, -0.083, 0.052), 0.02), 0.03)
+    d = smin(d, capsule(q, (0.0, -0.06, -0.03), (0.0, -0.4, -0.05), 0.05), 0.03)
+    d = smin(d, capsule(q, (0.0, 0.02, 0.078), (0.0, -0.012, 0.097), 0.01), 0.012)
+    d = smin(d, capsule(q, (0.082, 0.03, -0.03), (0.076, -0.008, -0.02), 0.01), 0.006)
+    d = np.maximum(d, 0.017 - np.linalg.norm(q - [0.032, 0.022, 0.079], axis=1))
+    if mouth:
+        d = np.maximum(d, -_mouth_sdf(q))
+    return d
+
+
+def bust_sdf(p: Points) -> Points:
+    """The head on its shoulders and torso."""
+    d = smin(head_sdf(p), capsule(p, (-0.18, -0.26, -0.05), (0.18, -0.26, -0.05), 0.06), 0.05)
+    return smin(d, capsule(p, (0.0, -0.36, -0.04), (0.0, -0.6, -0.04), 0.13), 0.06)
+
+
+def _mouth_sdf(q: Points) -> Points:
+    """The pocket behind the lips and the slit that leads to it."""
+    pocket = capsule(q, (0.0, MOUTH_Y, 0.045), (0.014, MOUTH_Y, 0.04), 0.014)
+    slit = np.maximum(q[:, 0] - MOUTH_HALF, np.abs(q[:, 1] - MOUTH_Y) - 0.0045)
+    return np.minimum(pocket, np.maximum(slit, 0.045 - q[:, 2]))
+
+
+def open_mouth(p: Points, drop: float) -> Points:
+    """The lower lip and the jaw go down by `drop`; the corners of the mouth stretch."""
+    front = smooth((p[:, 2] + 0.03) / 0.06)
+    # between the lips only air stretches; past the corners the cheek takes the whole move
+    height = 0.008 + 0.06 * smooth((np.abs(p[:, 0]) - 0.012) / 0.016)
+    lower = smooth((MOUTH_Y + 0.5 * height - p[:, 1]) / height)
+    neck = smooth((p[:, 1] + 0.17) / 0.06)
+    out = p.copy()
+    out[:, 1] -= drop * front * lower * neck
+    return out
+
+
+def other_head(p: Points) -> Points:
+    """A longer skull, a wider jaw, a bigger nose and eyes set farther apart."""
+    x, y, z = p.T
+    jaw = smooth((0.01 - y) / 0.05) * smooth((y + 0.15) / 0.06)
+    top = smooth((y - 0.04) / 0.06)
+    eyes = np.exp(-(((y - 0.022) / 0.03) ** 2) - ((z - 0.075) / 0.04) ** 2)
+    nose = np.exp(-((x / 0.018) ** 2) - ((y + 0.005) / 0.025) ** 2 - ((z - 0.1) / 0.03) ** 2)
+    wide = x * (1.0 + 0.25 * jaw - 0.08 * top + 0.12 * eyes)
+    high = y + 0.15 * np.maximum(y - 0.05, 0.0) ** 2 / 0.05 - 0.004 * nose
+    deep = z * (1.0 + 0.06 * jaw) + 0.014 * nose
+    return np.stack([wide, high, deep], axis=1)

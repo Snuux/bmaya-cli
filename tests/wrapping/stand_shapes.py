@@ -7,14 +7,34 @@ known map; the same map on the base vertices is the answer.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.solver import Marks
 
-from wrapping.stand_score import Case
-
-Quads = list[list[int]]
+from wrapping.body import (
+    BODY_HIGH,
+    BODY_LOW,
+    Quads,
+    Sdf,
+    body_sdf,
+    lower_arms,
+    smooth,
+    surface_nets,
+    warp,
+)
+from wrapping.heads_and_hands import (
+    FINGERS,
+    arm_sdf,
+    bust_sdf,
+    curl,
+    hand_sdf,
+    head_sdf,
+    open_mouth,
+    other_head,
+)
+from wrapping.stand_score import Case, Mask
 
 
 def split(points: Points, quads: Quads, seed: int = 0) -> Mesh:
@@ -149,4 +169,224 @@ def bulges() -> Case:
     return _on_a_torso("bulges", sac)
 
 
-CASES: dict[str, Callable[[], Case]] = {"belly": belly, "bulges": bulges}
+def _bent(
+    name: str,
+    job: str,
+    sdf: Sdf,
+    box: tuple[object, object],
+    cells: tuple[float, float],
+    bend: Callable[[Points], Points],
+    target_box: tuple[object, object] | None = None,
+    target_sdf: Sdf | None = None,
+    **options: object,
+) -> Case:
+    """The surface in a box as the base; the target comes from a finer grid and is bent."""
+    low, high = np.asarray(box)
+    points, quads = surface_nets(sdf, cells[0], low, high)
+    low, high = np.asarray(target_box or box)
+    fine, fine_quads = surface_nets(target_sdf or sdf, cells[1], low, high)
+    return _case(name, job, points, quads, split(bend(fine), fine_quads), bend(points), **options)
+
+
+BODY = (BODY_LOW, BODY_HIGH)
+
+
+def body() -> Case:
+    def bend(p: Points) -> Points:
+        return warp(p, legs=0.12, belly=0.45, shoulders=0.12)
+
+    return _bent("body", "body", body_sdf, BODY, (0.017, 0.0115), bend, symmetric=True)
+
+
+def body_pose() -> Case:
+    """The arms hang lower than the base's; an agent has put points on the arms and hands."""
+
+    def bend(p: Points) -> Points:
+        return warp(lower_arms(p, 30.0), legs=0.05, belly=0.3)
+
+    case = _bent("body_pose", "body", body_sdf, BODY, (0.017, 0.0115), bend)
+    side = np.array([-1.0, 1.0, 1.0])
+    spots = [(0.4, 1.2, 0.05), (0.58, 1.0, 0.04), (0.71, 0.84, 0.0), (0.18, 1.45, 0.0)]
+    spots += [(0.1, 0.0, 0.1), (0.1, 0.5, 0.06)]
+    return marked(case, np.concatenate([np.array(spots), np.array(spots) * side]))
+
+
+def marked(case: Case, spots: Points) -> Case:
+    """The same case with points: the vertices nearest to `spots`, sent to their right places."""
+    assert case.answer is not None
+    ids = np.array([np.linalg.norm(case.points - spot, axis=1).argmin() for spot in spots])
+    return replace(case, marks=Marks.at_vertices(ids, case.answer[ids]))
+
+
+HAND = ((-0.09, -0.15, -0.045), (0.13, 0.12, 0.05))
+
+
+def hand() -> Case:
+    """Every finger bent a little, each by its own angle."""
+
+    def bend(p: Points) -> Points:
+        return curl(p, (50.0, 35.0, 20.0, 40.0, 25.0))
+
+    return _bent("hand", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
+
+
+def hand_grip() -> Case:
+    """A strong bend, too far for a guess: with points in the middle and on the tip of a finger."""
+
+    def bend(p: Points) -> Points:
+        return curl(p, (110.0, 95.0, 80.0, 60.0, 40.0))
+
+    case = _bent("hand_grip", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
+    spots = [np.array(k) + t * (np.array(e) - k) for k, e, _ in FINGERS for t in (0.0, 0.5, 1.1)]
+    return marked(case, np.array(spots))
+
+
+def hand_of_body() -> Case:
+    """A hand alone; the target is a bigger, slightly bent one that still has its arm and torso."""
+
+    def bend(p: Points) -> Points:
+        grown = 1.0 + 0.15 * smooth((p[:, 1:2] + 0.12) / 0.05)
+        return curl(p, (25.0, 20.0, 15.0, 10.0, 15.0)) * grown
+
+    whole = ((-0.2, -0.95, -0.16), (0.2, 0.12, 0.16))
+    return _bent("hand_of_body", "piece", hand_sdf, HAND, (0.0045, 0.004), bend, whole, arm_sdf)
+
+
+HEAD = ((-0.12, -0.17, -0.14), (0.12, 0.17, 0.14))
+
+
+def _inside_mouth(p: Points) -> Mask:
+    return head_sdf(p, mouth=False) < -0.0015
+
+
+def head() -> Case:
+    """Other proportions and the mouth wide open; the base's mouth is open by a slit."""
+
+    def bend(p: Points) -> Points:
+        return other_head(open_mouth(p, 0.022))
+
+    case = _bent("head", "head", head_sdf, HEAD, (0.005, 0.0032), bend)
+    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+
+
+def head_shut() -> Case:
+    """The same proportions on a head whose mouth is closed, the way a scan has it."""
+
+    def shut(p: Points) -> Points:
+        return head_sdf(p, mouth=False)
+
+    case = _bent("head_shut", "head", head_sdf, HEAD, (0.005, 0.0032), other_head, target_sdf=shut)
+    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+
+
+def head_of_body() -> Case:
+    """A head alone; the target has other proportions and still sits on shoulders and a torso."""
+    whole = ((-0.3, -0.75, -0.22), (0.3, 0.17, 0.14))
+    case = _bent(
+        "head_of_body", "piece", head_sdf, HEAD, (0.006, 0.0045), other_head, whole, bust_sdf
+    )
+    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+
+
+def _cloth(t: Points, turn: Points, top: float, hem: float, length: float) -> Points:
+    """A cone from the top (t = 0) to the hem (t = 1), flatter front to back."""
+    radius = top + (hem - top) * t**1.3
+    return np.stack([radius * np.sin(turn), -length * t, 0.8 * radius * np.cos(turn)], axis=1)
+
+
+def _pleats(p: Points, t: Points, turn: Points, count: int, depth: float) -> Points:
+    """Waves round the cone, deeper toward the hem."""
+    wave = 1.0 + depth * t * np.cos(count * turn)
+    return p * np.stack([wave, np.ones_like(wave), wave], axis=1)
+
+
+def skirt() -> Case:
+    """Two layers joined at the hem, open at the waist; the target is longer, wider and pleated."""
+
+    def layers(grid: Points, bent: bool) -> Points:
+        turn = np.arctan2(grid[:, 0], grid[:, 2])
+        t = 1.0 - np.abs(2.0 * grid[:, 1] - 1.0)
+        gap = np.where(grid[:, 1] > 0.5, 0.0, 0.006 * np.minimum(1.0, 8.0 * (1.0 - t)))
+        if not bent:
+            return _cloth(t, turn, 0.13 - gap, 0.2 - gap, 0.35)
+        return _pleats(_cloth(t, turn, 0.14 - gap, 0.27 - gap, 0.5), t, turn, 9, 0.12)
+
+    grid, quads = tube(72, 48)
+    fine, fine_quads = tube(230, 150, shift=0.3)
+    target = split(layers(fine, True), fine_quads)
+    base, answer = layers(grid, False), layers(grid, True)
+    return _case("skirt", "clothes", base, quads, target, answer, symmetric=True)
+
+
+def cape() -> Case:
+    """One sheet with a border all round, on the back; the target is longer and pleated."""
+
+    def sheet(grid: Points, bent: bool) -> Points:
+        turn = np.pi + 0.62 * np.arctan2(grid[:, 0], grid[:, 2])
+        t = 1.0 - grid[:, 1]
+        if not bent:
+            return _cloth(t, turn, 0.17, 0.24, 0.6)
+        return _pleats(_cloth(t, turn, 0.18, 0.34, 0.85), t, turn, 11, 0.1)
+
+    grid, quads = tube(56, 36, close=False)
+    fine, fine_quads = tube(170, 110, close=False)
+    target = split(sheet(fine, True), fine_quads)
+    base, answer = sheet(grid, False), sheet(grid, True)
+    return _case("cape", "clothes", base, quads, target, answer, symmetric=True)
+
+
+def _locks(sides: int, rows: int, shift: float) -> tuple[Points, Quads]:
+    """A cap on the skull and two rows of flat tapering locks that hang from it."""
+    grid, quads = tube(4 * sides, 2 * sides, shift=shift)
+    high = 0.5 * np.pi * (0.02 + 0.93 * grid[:, 1])
+    ring = 0.1 * np.cos(high)
+    parts = [np.stack([ring * grid[:, 0], 0.1 * np.sin(high), ring * grid[:, 2]], axis=1)]
+    faces = [np.asarray(quads)]
+    for row, (count, radius, length) in enumerate(((17, 0.1, 0.2), (13, 0.088, 0.26))):
+        for turn in np.linspace(0.6, 2 * np.pi - 0.6, count):
+            grid, quads = tube(sides, rows, shift=shift)
+            t = 1.0 - grid[:, 1]
+            thin = np.sqrt(1.0 - 0.94 * t**2)
+            across = (0.016 - 0.003 * row) * thin * grid[:, 0]
+            out = radius + 0.02 * np.sin(np.pi * t) + 0.005 * thin * grid[:, 2]
+            s, c = np.sin(turn), np.cos(turn)
+            lock = [out * s + across * c, 0.01 - length * t, out * c - across * s]
+            faces.append(np.asarray(quads) + sum(len(part) for part in parts))
+            parts.append(np.stack(lock, axis=1))
+    return np.concatenate(parts), np.concatenate(faces).tolist()
+
+
+def hair() -> Case:
+    """A cap and thirty separate locks; the target's are longer, wavy and stand off more."""
+
+    def bend(p: Points) -> Points:
+        down = np.maximum(0.02 - p[:, 1], 0.0)
+        out = p.copy()
+        out[:, [0, 2]] *= (1.05 + 1.2 * down)[:, None]
+        out[:, 0] += 0.35 * down * np.sin(22.0 * down)
+        out[:, 1] = np.where(p[:, 1] > 0, 1.12 * p[:, 1], p[:, 1]) - 0.4 * down
+        return out
+
+    points, quads = _locks(8, 12, 0.0)
+    fine, fine_quads = _locks(18, 40, 0.3)
+    return _case("hair", "hair", points, quads, split(bend(fine), fine_quads), bend(points))
+
+
+CASES: dict[str, Callable[[], Case]] = {
+    case.__name__: case
+    for case in (
+        belly,
+        bulges,
+        body,
+        body_pose,
+        hand_of_body,
+        head_of_body,
+        head,
+        head_shut,
+        hand,
+        hand_grip,
+        hair,
+        skirt,
+        cape,
+    )
+}

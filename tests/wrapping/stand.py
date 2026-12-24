@@ -15,7 +15,7 @@ import os
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -54,7 +54,7 @@ WORSE_FLOOR = {
     "err95": 5.0,
     "rest": 0.05,
     "held": 0.0,
-    "asym": 0.02,
+    "asym": 2.0,
 }
 """And at least by this much, so a change nobody can see is not reported."""
 
@@ -240,10 +240,12 @@ def main() -> int:
     for path in set(files.values()):
         saved[path] = json.loads(path.read_text(encoding="utf8")) if path.exists() else {}
 
+    started = time.perf_counter()
     print(f"{'case':22}{'job':8}{''.join(f'{name:>9}' for name in COLUMNS)}", flush=True)
     outcomes = []
     with ThreadPoolExecutor(max(1, min(args.jobs, MOST_JOBS))) as pool:
-        for outcome in pool.map(lambda name: run(name, jobs[name], folder, args.points), wanted):
+        runs = [pool.submit(run, name, jobs[name], folder, args.points) for name in wanted]
+        for outcome in (done.result() for done in as_completed(runs)):
             before = saved[files[outcome.name]].get(outcome.name, {})
             outcome.worse = worsened(outcome.numbers, before)
             outcomes.append(outcome)
@@ -259,7 +261,8 @@ def main() -> int:
 
     failed = [o for o in outcomes if o.failed or o.trouble]
     worse = [o for o in outcomes if o.worse]
-    print(f"{len(outcomes) - len(failed)} passed, {len(failed)} failed, {len(worse)} got worse")
+    counts = f"{len(outcomes) - len(failed)} passed, {len(failed)} failed, {len(worse)} got worse"
+    print(f"{counts}; {time.perf_counter() - started:.0f} s in all")
     return int(bool(failed or worse))
 
 
