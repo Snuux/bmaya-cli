@@ -24,6 +24,7 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 | `weights` | One joint's skin weights (`--joint J`), blue for none to red for all. See [skin weights](skin.md). |
 | `influence` | A color per joint, blended where joints share a vertex. |
 | `zebra` | Reflection stripes, to see how a surface catches a highlight. See [below](#zebra-stripes). |
+| `checker` | Squares on the UVs, to see how a texture will lie. See [below](#uv-checker). |
 | `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|day\|scene` as in `bmaya shot`. |
 
 All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer: it hides every other mesh, curve and surface while it draws (`hidden` in the result counts them; one whose visibility is locked or driven stays), framed on the named nodes. Lights stay as they are. With no names and no selection it draws the scene as it is.
@@ -77,6 +78,37 @@ A place is listed when it is off by 2 degrees or more and by 3 times what is usu
 - `unchecked`: `shape` and `why`: the weight is locked or driven, moves no vertex, or the 25 seconds for checking ran out.
 
 `bmaya guide model` has the code to mend a vertex on a mesh and on a blend shape target.
+
+### UV checker
+
+`--style checker` draws a checkerboard on the current UV set of every mesh, so you see how a texture will lie before there is one. Materials and the scene are not touched.
+
+| In the picture | On the texture |
+|---|---|
+| Squares, all alike | An even texture. |
+| Long or slanted cells | The texture is stretched there. |
+| Bigger cells | Fewer texture pixels for the same surface. |
+| A color | One UV island. Islands beside each other differ. |
+| An F | Its top points along +V. It reads backwards where the UVs are mirrored. |
+| A red line | A seam: the faces on its two sides have other UVs there. Borders of the mesh are not seams. |
+| Even grey | No UVs. |
+| An island in one tone | All its UVs lie in a point or a line, as for a palette of plain colors. |
+
+```bash
+bmaya views crate --style checker -o checker.png
+bmaya views body --style checker --row "" --row elbow_l.rz=90 --fit elbow_l -o elbow.png
+```
+
+The whole texture is split into `cells` by `cells` squares, one count for all meshes on the sheet, so a mesh with less texture for its size shows at once. The count is a power of two from 1, the whole texture in a cell, to 256 that makes the usual cell about 1/14 of the model's longest side. The legend and `checker` in the result say what a cell is:
+
+| Field | Meaning |
+|---|---|
+| `cells`, `px` | Cells across the texture, and the pixels of one on a 1024 texture. |
+| `cell` | The side of the usual cell on the model, in scene units. |
+| `from`, `to` | The same at the 5% of the surface with the smallest cells and the 5% with the biggest. |
+| `islands`, `seams` | How many UV islands there are, and how many edges are seams. |
+
+`no_uv` lists the meshes without UVs, with a count of `faces` when only some lack them, and `flipped` the meshes with mirrored islands; a negative scale mirrors the texture too. Both are there only when they are not empty. UVs that are cut but still meet count as joined, and a mirrored part is an island of its own, so `islands` can differ from the shells `bmaya uv` counts. `--section`, `--compare` and `--light` are refused, and edges are not drawn.
 
 ## Comparing shapes
 

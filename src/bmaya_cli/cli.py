@@ -567,6 +567,8 @@ def build_parser() -> argparse.ArgumentParser:
         "              unskinned meshes are grey\n"
         "  influence   a color per joint, blended where joints share a vertex\n"
         "  zebra       reflection stripes, to see how a surface catches a highlight\n"
+        "  checker     squares on the UVs, to see how a texture will lie: a color per UV\n"
+        "              island, red lines on the seams\n"
         "  shaded      Maya's own render with materials and textures; takes --light.\n"
         "              Other geometry is hidden while it draws (`hidden` counts it)\n"
         "All but shaded are drawn by bmaya itself, so they look the same with or without\n"
@@ -589,6 +591,13 @@ def build_parser() -> argparse.ArgumentParser:
         "for the base form and one for each of the worst shapes. `shapes` names the broken\n"
         "ones, those without a row (`not_drawn`) and those it could not check, with the\n"
         "reason (`unchecked`). The weights go back afterwards.\n\n"
+        "The checker follows the current UV set of each mesh and needs no material. Even squares\n"
+        "mean an even texture: long ones are stretched, bigger ones get fewer pixels. The F\n"
+        "stands up along +V and reads backwards where the UVs are mirrored. `checker` in the\n"
+        "result has `cells` (how many cross the texture, picked for the size of the model), what\n"
+        "one is in pixels of a 1024 texture (`px`) and on the model (`cell`, most of them\n"
+        "`from` - `to`), `islands` and `seams`. Faces without UVs are grey and listed in `no_uv`,\n"
+        "meshes with mirrored islands in `flipped`. It takes no --section or --compare.\n\n"
         "--section cuts the model with a plane across a world axis and adds a tile that\n"
         "looks at the cut: wall thickness, parts hidden inside, what pokes through.\n\n"
         "--compare OTHER draws the meshes beside OTHER (a mesh or group) in each view, and a\n"
@@ -616,6 +625,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
             "bmaya views head --style zebra --views front,right,persp -o zebra.png",
             "bmaya views head --style zebra --shapes -o shapes.png   # every blend shape",
+            "bmaya views crate --style checker -o checker.png   # how a texture will lie",
             "bmaya views crate --compare crate_old --style silhouette -o both.png",
             "bmaya views hand --compare mark --views front,right -o edit.png",
             'bmaya views body --row "" --row thigh_l.rx=90 --row "thigh_l.rx=90 knee_l.rz=120"',
@@ -639,6 +649,7 @@ def build_parser() -> argparse.ArgumentParser:
             "weights",
             "influence",
             "zebra",
+            "checker",
             "shaded",
         ),
         help="how to draw (default parts; shaded for very dense meshes)",

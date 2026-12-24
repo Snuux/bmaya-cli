@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from bmaya_bridge.handlers._zebra import unit
+from bmaya_bridge.handlers._pixels import unit
 
 # Corner normals further apart than this make a hard edge.
 HARD_DEG = 1.0
