@@ -562,41 +562,90 @@ def read_seams(spec: str) -> str | list[Any]:
 
 
 def unwrap(args: argparse.Namespace) -> int:
+    name = args.names[0]
     if args.bake or args.texture or args.against:
         raise usage(
             "--unwrap takes no --bake, --texture or --against.",
-            f"Unwrap first, then check in a second call: bmaya uv {args.name}",
+            f"Unwrap first, then check in a second call: bmaya uv {name}",
+        )
+    if args.scale:
+        raise usage(
+            "--scale goes with --pack: before the unwrap no shell has a number.",
+            f"Unwrap first, then: bmaya uv {name} --pack --scale 3=2",
         )
     params = {
-        "name": args.name,
+        "name": name,
         "seams": read_seams(args.seams),
         "uv_set": args.uv_set,
         "size": args.size,
+        "padding": args.padding,
+        "upright": args.upright,
         "image": bool(args.output),
     }
     return forward_image(args, "unwrap_uv", params)
 
 
-def cmd_uv(args: argparse.Namespace) -> int:
+def pack(args: argparse.Namespace) -> int:
+    names = " ".join(args.names)
+    if args.unwrap or args.bake or args.texture or args.against:
+        raise usage(
+            "--pack takes no --unwrap, --bake, --texture or --against.",
+            f"One thing a call: bmaya uv {names} --pack (--unwrap packs by itself).",
+        )
+    params = {
+        "names": ",".join(args.names),
+        "uv_set": args.uv_set,
+        "size": args.size,
+        "padding": args.padding,
+        "scale": args.scale,
+        "upright": args.upright,
+        "image": bool(args.output),
+    }
+    return forward_image(args, "pack_uv", params)
+
+
+def refuse_stray_uv_options(args: argparse.Namespace) -> None:
+    name = args.names[0]
+    if len(args.names) > 1 and not args.pack:
+        raise usage(
+            "Several meshes only go with --pack.",
+            f"bmaya uv {' '.join(args.names)} --pack puts them into one square; a report, "
+            "--unwrap and --bake take one mesh a call.",
+        )
     if args.seams and not args.unwrap:
-        raise usage("--seams goes with --unwrap.", f"bmaya uv {args.name} --unwrap --seams auto")
+        raise usage("--seams goes with --unwrap.", f"bmaya uv {name} --unwrap --seams auto")
     if args.pose and not args.bake:
-        raise usage("--pose goes with --bake.", f"bmaya uv {args.name} --bake position -o maps")
+        raise usage("--pose goes with --bake.", f"bmaya uv {name} --bake position -o maps")
+    packing = args.padding is not None or args.scale or args.upright
+    if packing and not (args.pack or args.unwrap):
+        raise usage(
+            "--padding, --scale and --upright go with --pack.",
+            f"bmaya uv {name} --pack --padding 8",
+        )
+    if args.padding is not None and not 0 < args.padding < math.inf:
+        raise usage("--padding is a number of texels, more than 0.", "--padding 4")
+
+
+def cmd_uv(args: argparse.Namespace) -> int:
+    refuse_stray_uv_options(args)
+    if args.pack:
+        return pack(args)
     if args.unwrap:
         return unwrap(args)
+    name = args.names[0]
     if args.bake:
         if not args.output:
             raise usage(
                 "--bake writes into a folder: name it with -o.",
-                f"bmaya uv {args.name} --bake position,normal -o maps",
+                f"bmaya uv {name} --bake position,normal -o maps",
             )
         if args.texture or args.against:
             raise usage(
                 "--bake takes no --texture or --against.",
-                f"bmaya uv {args.name} --bake position -o maps",
+                f"bmaya uv {name} --bake position -o maps",
             )
         params = {
-            "name": args.name,
+            "name": name,
             "maps": args.bake,
             "size": args.size,
             "uv_set": args.uv_set,
@@ -605,7 +654,7 @@ def cmd_uv(args: argparse.Namespace) -> int:
         }
         return forward(args, "bake_uv", params)
     params: dict[str, Any] = {
-        "name": args.name,
+        "name": name,
         "uv_set": args.uv_set,
         "size": args.size,
         "textures": [absolute(path) for path in args.texture],
@@ -615,7 +664,7 @@ def cmd_uv(args: argparse.Namespace) -> int:
         if args.against.lower().endswith(MODEL_SUFFIXES):
             from bmaya_cli.modelfile import read_layout
 
-            params["against"] = read_layout(absolute(args.against), args.name, args.uv_set)
+            params["against"] = read_layout(absolute(args.against), name, args.uv_set)
         else:
             params["against_mesh"] = args.against
     return forward_image(args, "get_uv", params)

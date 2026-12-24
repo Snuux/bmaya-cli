@@ -13,6 +13,7 @@ from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _images, _offscreen
 from bmaya_bridge.handlers._common import (
     display_name,
+    float_param,
     int_param,
     listing,
     rnd,
@@ -25,6 +26,7 @@ from bmaya_bridge.handlers._common import (
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
 from bmaya_bridge.handlers._skin import clusters_of, dag_path, skin_fn
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
+from bmaya_bridge.uvcheck import Layout
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QImage
@@ -50,15 +52,22 @@ BORDER_INK = (34, 38, 48)
 INNER_INK = (34, 38, 48, 120)
 OVERLAP_INK = (230, 30, 30)
 FLIPPED_INK = (200, 0, 200)
+# In texels.
+SPECK = 0.01
 BAKE_MAPS = ("position", "normal")
 
 
-class Layout(NamedTuple):
-    uv_set: str
-    uvs: list[uvcheck.UV]
-    face_uvs: list[list[int]]
-    points: list[uvcheck.Vec]
-    face_points: list[list[int]]
+class Measured(NamedTuple):
+    """`shells` are in the order of their numbers. `between` and `edge` are the narrowest gaps
+    in texels, None when wider than was looked for."""
+
+    shells: list[uvcheck.Shell]
+    raster: uvcheck.Raster
+    coverage: float
+    overlap: float
+    flipped: set[int]
+    between: float | None
+    edge: float | None
 
 
 def uv_sets(shape: str) -> tuple[list[str], str]:
@@ -69,26 +78,40 @@ def uv_sets(shape: str) -> tuple[list[str], str]:
 
 def pick_set(shape: str, wanted: str) -> str:
     names, current = uv_sets(shape)
+    name = display_name(transform_of(shape))
     if not names:
-        name = display_name(transform_of(shape))
         raise BridgeError(
             f"'{name}' has no UVs.", hint=f"Unwrap it first: bmaya uv {name} --unwrap."
         )
     if wanted and wanted not in names:
         raise BridgeError(
-            f"No UV set named '{wanted}'.", hint="The mesh has: " + ", ".join(names) + "."
+            f"No UV set named '{wanted}' on '{name}'.",
+            hint="The mesh has: " + ", ".join(names) + ".",
         )
     return wanted or current
 
 
-def read_layout(shape: str, uv_set: str, points_from: om.MFnMesh | None = None) -> Layout:
-    """UVs corner by corner and the face points, in scene units of the mesh's own space."""
+def scene_size(shape: str) -> om.MMatrix:
+    """How the mesh is turned and scaled in the scene, without its place: Maya keeps points in
+    single precision, so far from the origin they would lose detail."""
+    matrix = om.MMatrix(dag_path(shape).inclusiveMatrix())
+    for column in range(3):
+        matrix.setElement(3, column, 0.0)
+    return matrix
+
+
+def read_layout(
+    shape: str, uv_set: str, points_from: om.MFnMesh | None = None, world: bool = False
+) -> Layout:
+    """UVs corner by corner and the face points in scene units, in the mesh's own space or as
+    large as the mesh stands in the scene."""
     mesh = om.MFnMesh(dag_path(shape))
     us, vs = mesh.getUVs(uv_set)
     face_uvs = split_by(*mesh.getAssignedUVs(uv_set))
     source = points_from or mesh
     factor = unit_per_cm()
-    points = [scaled((p.x, p.y, p.z), factor) for p in source.getPoints()]
+    matrix = scene_size(shape) if world else om.MMatrix()
+    points = [scaled((p.x, p.y, p.z), factor) for p in (at * matrix for at in source.getPoints())]
     face_points = [list(mesh.getPolygonVertices(face)) for face in range(mesh.numPolygons)]
     uvs = [(us[index], vs[index]) for index in range(len(us))]
     return Layout(uv_set, uvs, face_uvs, points, face_points)
@@ -277,8 +300,8 @@ def compare_layout(layout: Layout, other: dict[str, Any]) -> dict[str, Any]:
 
 def layout_tile(
     layout: Layout,
-    found: list[uvcheck.Shell],
-    flipped: set[int],
+    found: Measured,
+    colors: list[softrender.Color],
     overlaps: set[int],
     tile: int,
     texture: str,
@@ -294,8 +317,7 @@ def layout_tile(
             picture = read_image(texture)
             if not picture.isNull():
                 painter.drawImage(core.QRectF(0, 0, tile, tile), picture)
-        for index, shell in enumerate(found):
-            color = softrender.part_color(index)
+        for color, shell in zip(colors, found.shells, strict=True):
             fill = gui.QColor(*color, TINT_OVER_TEXTURE if texture else TINT_ALPHA)
             for face in shell.faces:
                 polygon = gui.QPolygonF(
@@ -324,7 +346,7 @@ def layout_tile(
                 ]
             )
         painter.setPen(gui.QPen(gui.QColor(*FLIPPED_INK), 1.6))
-        for face in flipped:
+        for face in found.flipped:
             painter.drawPolygon(
                 gui.QPolygonF(
                     [
@@ -369,8 +391,8 @@ def array_owner(layout: Layout, size: int) -> dict[int, list[int]]:
     return out
 
 
-def refuse_too_many(shape: str) -> None:
-    faces = om.MFnMesh(dag_path(shape)).numPolygons
+def refuse_too_many(*shapes: str) -> None:
+    faces = sum(om.MFnMesh(dag_path(shape)).numPolygons for shape in shapes)
     if faces > MOST_FACES:
         raise BridgeError(
             f"{faces} faces are more than a UV report reads in time ({MOST_FACES} at most).",
@@ -384,6 +406,34 @@ def texture_size(textures: list[dict[str, Any]]) -> int:
     return max((entry["size"][0] for entry in textures if entry.get("size")), default=DEFAULT_SIZE)
 
 
+def measured(layout: Layout, size: int, cap: float) -> Measured:
+    found = uvcheck.shells(layout.uvs, layout.face_uvs, layout.points, layout.face_points)
+    shell_of = shell_of_faces(found, len(layout.face_uvs))
+    canvas = min(size, FIT_SIZE)
+    raster = uvcheck.raster(layout.uvs, layout.face_uvs, shell_of, canvas)
+    covered = sum(1 for owner in raster.owner if owner >= 0)
+    shell_of_uv = {uv: shell_of[face] for face, ids in enumerate(layout.face_uvs) for uv in ids}
+    between, edge = uvcheck.padding(layout.uvs, layout.face_uvs, shell_of_uv, size, cap)
+    flipped = {
+        face
+        for face, ids in enumerate(layout.face_uvs)
+        if len(ids) >= 3 and uvcheck.signed_area([layout.uvs[uv] for uv in ids]) < -1e-12
+    }
+    overlap = uvcheck.overlap_share(layout.uvs, layout.face_uvs)
+    coverage = covered / float(canvas * canvas)
+    return Measured(found, raster, coverage, overlap, flipped, between, edge)
+
+
+def shell_densities(shells: list[uvcheck.Shell], size: int) -> dict[str, float | int]:
+    """The lowest and the highest, without specks: their UV area is mostly rounding."""
+    known = [
+        rnd(uvcheck.density(shell.uv_area, shell.area, size), 2)
+        for shell in shells
+        if shell.uv_area * size * size > SPECK
+    ]
+    return {"low": min(known, default=0), "high": max(known, default=0)}
+
+
 def get_uv(params: dict[str, Any]) -> dict[str, Any]:
     return uv_report(params)
 
@@ -394,22 +444,13 @@ def uv_report(params: dict[str, Any], points_from: om.MFnMesh | None = None) -> 
     uv_set = pick_set(shape, text_param(params, "uv_set"))
     names, current = uv_sets(shape)
     refuse_too_many(shape)
-    layout = read_layout(shape, uv_set, points_from)
+    layout = read_layout(shape, uv_set, points_from, world=True)
     textures = file_nodes(shape)
     given = [path for path in (params.get("textures") or []) if path]
     size = int_param(params, "size", 0, 16, 8192) or texture_size(textures)
-    found = uvcheck.shells(layout.uvs, layout.face_uvs, layout.points, layout.face_points)
-    shell_of = shell_of_faces(found, len(layout.face_uvs))
-    raster = uvcheck.raster(layout.uvs, layout.face_uvs, shell_of, min(size, FIT_SIZE))
-    canvas = min(size, FIT_SIZE)
-    covered = sum(1 for owner in raster.owner if owner >= 0)
-    shell_of_uv = {uv: shell_of[face] for face, ids in enumerate(layout.face_uvs) for uv in ids}
-    between, edge = uvcheck.padding(layout.uvs, layout.face_uvs, shell_of_uv, size)
-    flipped = {
-        face
-        for face, ids in enumerate(layout.face_uvs)
-        if len(ids) >= 3 and uvcheck.signed_area([layout.uvs[uv] for uv in ids]) < -1e-12
-    }
+    cap = max(uvcheck.PADDING_CAP, 2.0 * (float_param(params, "padding") or 0.0))
+    found = measured(layout, size, cap)
+    between = found.between
     without = sum(1 for ids in layout.face_uvs if not ids)
     us = [uv[0] for uv in layout.uvs] or [0.0]
     vs = [uv[1] for uv in layout.uvs] or [0.0]
@@ -422,9 +463,8 @@ def uv_report(params: dict[str, Any], points_from: om.MFnMesh | None = None) -> 
             "density": rnd(uvcheck.density(shell.uv_area, shell.area, size), 2),
             "box": rnd_list(shell.box, 4),
         }
-        for index, shell in enumerate(found)
+        for index, shell in sorted(enumerate(found.shells), key=lambda item: -item[1].uv_area)
     ]
-    densities = [entry["density"] for entry in shells_out if entry["density"] > 0]
     result: dict[str, Any] = {
         "name": display_name(transform_of(shape)),
         "sets": [{"name": set_name, "current": set_name == current} for set_name in names],
@@ -434,19 +474,18 @@ def uv_report(params: dict[str, Any], points_from: om.MFnMesh | None = None) -> 
         "range": {"u": [rnd(min(us)), rnd(max(us))], "v": [rnd(min(vs)), rnd(max(vs))]},
         "size": size,
         "shells": listing(shells_out, SHELLS_SHOWN),
-        "coverage": rnd(covered / float(canvas * canvas), 4),
-        "overlap": uvcheck.overlap_share(layout.uvs, layout.face_uvs),
-        "flipped": len(flipped),
+        "coverage": rnd(found.coverage, 4),
+        "overlap": found.overlap,
+        "flipped": len(found.flipped),
         "density": {
-            "low": rnd(min(densities), 2) if densities else 0,
-            "high": rnd(max(densities), 2) if densities else 0,
+            **shell_densities(found.shells, size),
             "unit": cmds.currentUnit(query=True, linear=True),
         },
         "stretch": stretch_report(layout),
         "padding": {
             "between": rnd(between, 2) if between is not None else None,
-            "edge": rnd(edge, 2) if edge is not None else None,
-            "checked_up_to": rnd(uvcheck.PADDING_CAP),
+            "edge": rnd(found.edge, 2) if found.edge is not None else None,
+            "checked_up_to": rnd(cap),
         },
         "hash": uvcheck.fingerprint(layout.uvs, layout.face_uvs),
         "textures": listing(textures, TEXTURES_SHOWN),
@@ -521,16 +560,14 @@ def uv_report(params: dict[str, Any], points_from: om.MFnMesh | None = None) -> 
         )
     result["issues"] = issues
     if params.get("image"):
-        draw(result, layout, found, flipped, raster, given, textures, params)
+        draw(result, layout, found, given, textures, params)
     return result
 
 
 def draw(
     result: dict[str, Any],
     layout: Layout,
-    found: list[uvcheck.Shell],
-    flipped: set[int],
-    raster: uvcheck.Raster,
+    found: Measured,
     given: list[str],
     textures: list[dict[str, Any]],
     params: dict[str, Any],
@@ -540,14 +577,15 @@ def draw(
     count = max(1, len(pictures))
     columns = count if count <= 2 else 2
     tile = longest // columns
-    overlaps = overlap_faces(raster, layout, int(math.sqrt(len(raster.owner))))
+    overlaps = overlap_faces(found.raster, layout, int(math.sqrt(len(found.raster.owner))))
     tiles = []
     fits = {entry["path"]: entry for entry in result.get("fit", {}).get("items", [])}
     for path in pictures or [""]:
         label = os.path.basename(path) if path else f"{result['name']} {layout.uv_set}"
         if path in fits and fits[path].get("lift") is not None:
             label += f": {fits[path]['verdict']} (lift {fits[path]['lift']})"
-        tiles.append((label, layout_tile(layout, found, flipped, overlaps, tile, path)))
+        colors = [softrender.part_color(index) for index in range(len(found.shells))]
+        tiles.append((label, layout_tile(layout, found, colors, overlaps, tile, path)))
     path = _images.new_image_path("uv")
     width, height = _images.compose_sheet(tiles, columns, (tile, tile), path)
     result.update({"path": path, "width": width, "height": height})

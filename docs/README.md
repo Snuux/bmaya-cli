@@ -4,7 +4,7 @@
 - [Sessions, sharing one Maya, start and stop](sessions.md): several Mayas, who owns which undo step, environment variables, screenshots without a window.
 - [Modeling](modeling.md): view sheets and their styles, sections, comparing shapes, audit numbers, diff, remesh, reduce, cleanup, checking and making LODs.
 - [Scene changes](scene.md): `file status`, what a snapshot compares, pictures of a change.
-- [UVs and textures](uv.md): the layout report, unwrapping, texture fit, the layout picture, comparing layouts, baking position and normal maps.
+- [UVs and textures](uv.md): the layout report, unwrapping, packing, texture fit, the layout picture, comparing layouts, baking position and normal maps.
 - [Topology](topology.md): edge loops around tubes, runs of loops, joint places, the loops picture.
 - [Skin weights](skin.md): the skin report, weights files, copy, mirror, prune, weight pictures.
 - [Skeletons and mirroring](skeleton.md): the bones report, comparing with a game file, new axes, bind pose, rebinding, mirroring a skinned mesh.

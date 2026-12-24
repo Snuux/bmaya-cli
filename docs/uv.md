@@ -1,23 +1,23 @@
 # UVs and textures
 
-`bmaya uv` reads a mesh's UV layout in numbers, makes a new one, says whether a texture was painted for it, draws the layout over the textures, compares two layouts, and bakes the surface's position and normal into UV space. Agents used to dump UVs through OpenMaya and draw them with PIL to catch a texture painted for an older layout, hash UVs by hand to check that a layout did not change, and run Blender to bake positions into the layout.
+`bmaya uv` reads a mesh's UV layout in numbers, makes a new one, packs the shells of one or several meshes into one square, says whether a texture was painted for it, draws the layout over the textures, compares two layouts, and bakes the surface's position and normal into UV space. Agents used to dump UVs through OpenMaya and draw them with PIL to catch a texture painted for an older layout, hash UVs by hand to check that a layout did not change, and run Blender to bake positions into the layout.
 
 ## The report
 
-`bmaya uv NAME [--set S] [--size N]` works on one mesh and its current UV set (or `--set`), up to 250000 faces (about 70 microseconds a face; a denser mesh would not answer in time).
+`bmaya uv NAME [--set S] [--size N]` reports one mesh and its current UV set (or `--set`), up to 250000 faces (about 70 microseconds a face; a denser mesh would not answer in time).
 
 | Key | Means |
 |---|---|
 | `sets`, `set` | The UV sets, which is current, and the one read. |
 | `uvs`, `faces`, `range` | Counts, and the u and v range. `faces_without_uvs` when some faces have none. |
 | `size` | The texture size the texel numbers use: `--size`, else the largest texture of the mesh, else 1024. |
-| `shells` | Each shell (faces joined through shared UVs) with its `faces`, `uv_area` (share of the 0-1 square), `area` (on the surface, scene units squared), `density` (texels per scene unit at `size`) and `box`, largest first. |
+| `shells` | Each shell (faces joined through shared UVs) with its `id`, `faces`, `uv_area` (share of the 0-1 square), `area` (on the surface as the mesh stands in the scene, its scale included, in scene units squared), `density` (texels per scene unit at `size`) and `box`, largest first. The `id` stays the same when UVs move, as long as the shells keep their faces. |
 | `coverage` | Share of the 0-1 square the layout covers. |
 | `overlap` | Share of the square used more than once: shells on top of each other, or a shell folding over itself. A texel under ten stacked shells counts once. Every UV tile is counted, so tiles side by side (UDIM) do not overlap and the share can pass 1. Always measured at 1024 texels, whatever `--size` says; `bmaya audit` reports the same number. The picture shows the 0-1 square only. |
 | `flipped` | Faces mirrored in UV (their UVs wind the other way). Mirrored halves of a symmetric model are often meant to be. |
 | `density` | The lowest and highest shell density, and the unit. |
 | `stretch` | How evenly faces get texture: each face's texel density against the mesh's average, as a length ratio. `low` and `high` are the 5th and 95th percentile; `off` lists faces over 2 or under 0.5, the worst first. |
-| `padding` | The narrowest gap between two shells and between a shell and the edge of the square, in texels at `size`. `null` means wider than `checked_up_to` (16). |
+| `padding` | The narrowest gap between two shells and between a shell and the edge of the square, in texels at `size`. `null` means wider than `checked_up_to` (16, or twice the padding a pack was asked for). |
 | `hash` | Eight hex digits of the UVs corner by corner, rounded to 4 digits: the same layout gives the same hash. |
 | `textures` | The file textures of the materials on this mesh (this instance of it): `node`, `path`, `slot` (`color`, `normal`, or the attribute they feed, also through a layered texture or a color correction), `size`, `color_space`, `found`, and `tiles` for a UDIM or other tiled path. |
 
@@ -25,7 +25,7 @@ Issues: faces without UVs, overlapping shells (fine when intended: mirrored or s
 
 ## Making a layout
 
-`bmaya uv NAME --unwrap [--seams SPEC] [--set S] [--size N] [-o layout.png]` cuts the mesh along seams, unfolds the pieces with Maya's Unfold3D and packs them into the 0-1 square. The islands keep one texel density, lie face up and stand about 4 texels apart at `--size` (at 1024 when it is larger). The reply is the report above and `unwrapped`:
+`bmaya uv NAME --unwrap [--seams SPEC] [--set S] [--size N] [-o layout.png]` cuts the mesh along seams, unfolds the pieces with Maya's Unfold3D and packs them into the 0-1 square. The islands are packed as `--pack` does it (below; `--padding` and `--upright` work here too) and lie face up. When little of the square is covered, `note` says what holds the scale back. The reply is the report above and `unwrapped`:
 
 | Key | Means |
 |---|---|
@@ -47,6 +47,32 @@ A piece lies flat without tearing only when it is a disc. A closed piece, a tube
 Only the UV set changes. A skinned or deformed mesh is unfolded from its rest shape, and the layout is written there, under the deformers, so shape, normals, weights and blend shape targets stay as they are and no nodes pile up. UV edits made by hand above the deformers in the same set are replaced. A mesh with modeling history keeps it and gets the layout as nodes on top of it. `--set` makes the set when it is missing and leaves the current one current. Instances of the mesh share the layout. One `bmaya undo` brings the old UVs back. A mesh of 50000 faces takes about 25 s.
 
 It refuses a mesh from a referenced file (the layout would be lost on save: unwrap it in its own file), faces with holes in them, a mesh made of double faces that share their edges (`bmaya cleanup` takes them apart), and a mesh whose faces were edited after it was skinned.
+
+## Packing
+
+`bmaya uv NAME [NAME ...] --pack [--set S] [--size N] [--padding PX] [--scale WHAT=N ...] [--upright] [-o layout.png]` takes the shells that are there and lays them into the 0-1 square: after moving seams or UVs by hand, or to put several meshes on one texture. A group stands for the meshes under it.
+
+- Every shell gets the same texel density. It is measured on the rest shape at the size the mesh has in the scene: a mesh scaled twice as large gets twice the texels along its sides.
+- A shell is turned so that its long straight edges run along U or V, and after that only by quarter turns. A shell without such edges takes the turn with the smallest box. Mirrored shells stay mirrored.
+- `--padding PX` is the least gap between shells and to the edge of the square, in texels at `--size`. Without it: 4, on a texture over 1024 the same share of it (16 at 4096), and on one under 128 a thirty-second of its side.
+- `--scale WHAT=N` gives a part N times the length (N × N the area), and can be repeated: `head=1.5` a mesh or a group, `3=2` the shell with that `id` in the report, `head:3=2` a shell of one of several meshes. A shell named twice gets both factors.
+- `--upright` points the scene's up to the top of the texture in every shell that has an upper end. A shell that wraps several sides follows most of them. Shells seen from above or below keep the straight turn. It costs some coverage, because these shells are not turned.
+
+For one mesh the reply is the report above and `packed`; for several, `packed`, `overlap`, `issues` and `meshes`: the `set`, `shells`, `density` and `hash` of each. `packed` has:
+
+| Key | Means |
+|---|---|
+| `meshes`, `islands` | How many were packed. |
+| `density` | Texels per scene unit at `size`, before any `--scale`. |
+| `coverage` | Share of the square the shells cover. |
+| `padding` | The narrowest gap, measured on the result. |
+| `size`, `seconds` | The texture size the texels are counted in, and the time it took. |
+
+`issues` also says when shells lay on each other before and have places of their own now (mirrored or stacked halves are often meant to share), when shells have no area in UV, and what holds the scale back when little of the square is covered: a shell as long as the whole square, or the padding.
+
+Only the UV set changes, as with `--unwrap`. It refuses a mesh from a referenced file, faces with holes in them, a mesh whose faces were edited after it was skinned, and a mesh without UVs or with most of its shells squeezed to points and lines, as for a palette texture (unwrap that one first). All meshes are written or none: when one cannot take its layout, or the shells do not fit, every old layout stays. One `bmaya undo` takes the whole pack back. Instances count once. With `-o` several meshes are drawn in one square, a color per mesh.
+
+The packer is bmaya's own: Maya's `u3dLayout` does not hold the padding it is given (2.8 texels of 4 on some models). 200 shells take about 2 to 5 s.
 
 ## Does a texture fit the layout?
 

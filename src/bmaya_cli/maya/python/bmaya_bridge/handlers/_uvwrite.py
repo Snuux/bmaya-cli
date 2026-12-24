@@ -1,4 +1,4 @@
-"""A UV layout written into a mesh under its deformers, as one step `bmaya undo` takes back."""
+"""UV layouts written into meshes under their deformers, as one step `bmaya undo` takes back."""
 
 from __future__ import annotations
 
@@ -97,11 +97,30 @@ def base_of(shape: str, uv_set: str) -> Base:
         name = display_name(transform_of(shape))
         raise BridgeError(
             f"The faces of '{name}' changed after {deformers[0]} deformed it, so there is no "
-            "rest shape to unfold.",
+            "rest shape to work from.",
             hint="Move those edits under the deformers first: bmaya exec "
             f"\"cmds.bakePartialHistory('{name}', prePostDeformers=True)\".",
         )
     return Base("", entry, spent)
+
+
+def refuse_unfit(shape: str, name: str) -> None:
+    if cmds.referenceQuery(shape, isNodeReferenced=True):
+        raise BridgeError(
+            f"'{name}' is from a referenced file, and a new layout would be lost on save.",
+            hint="Make it in the mesh's own file; the reference brings the layout in.",
+        )
+    mesh = om.MFnMesh(dag_path(shape))
+    if not mesh.numPolygons:
+        raise BridgeError(
+            f"'{name}' has no faces to lay out.",
+            hint="`bmaya scene --type mesh` lists the meshes.",
+        )
+    if mesh.getHoles():
+        raise BridgeError(
+            f"'{name}' has faces with holes in them, which cannot be laid out.",
+            hint=f"Triangulate it first: bmaya exec \"cmds.polyTriangulate('{name}')\".",
+        )
 
 
 def component_list(kind: int, ids: list[int] | None, count: int) -> om.MObject:
@@ -119,7 +138,8 @@ def component_list(kind: int, ids: list[int] | None, count: int) -> om.MObject:
 
 
 class Rewrite:
-    """The new layout of one UV set, and the way back to the old one."""
+    """The new layout of one UV set, and the way back to the old one. A face without UVs has
+    no corners and stays without."""
 
     def __init__(
         self, shape: str, base: Base, uv_set: str, uvs: list[UV], corners: list[list[int]]
@@ -194,7 +214,11 @@ class Rewrite:
         entry = plug_of(self.base.entry)
         mesh = mesh_at(self.base.entry)
         faces = faces_of(mesh)
+        mapped = [face for face, ids in enumerate(self.corners) if ids]
+        bare = [face for face, ids in enumerate(self.corners) if not ids]
         kinds = ["polyPlanarProj", "polyMapCut", "polyTweakUV"]
+        if bare:
+            kinds.insert(0, "polyMapDel")
         if self.uv_set not in mesh.getUVSetNames():
             kinds.insert(0, "createUVSet")
         nodes = {kind: om.MFnDependencyNode(self.modifier.createNode(kind)) for kind in kinds}
@@ -209,14 +233,16 @@ class Rewrite:
             source = node.findPlug("outputGeometry" if made else "output", False)
         self.modifier.connect(source, entry)
 
+        if bare:
+            self.set_faces(nodes["polyMapDel"], bare, len(faces))
         project = nodes["polyPlanarProj"]
-        whole = component_list(om.MFn.kMeshPolygonComponent, None, len(faces))
-        self.modifier.newPlugValue(project.findPlug("inputComponents", False), whole)
+        self.set_faces(project, mapped if bare else None, len(faces))
         for axis in "UV":
             # At no size every UV lands on one spot, so the tweaks below do not depend on the
             # points: a later change of the history keeps the layout.
             self.modifier.newPlugValueDouble(project.findPlug("imageScale" + axis, False), 0.0)
-        opened = seams.cut_edges(faces, seams.edge_sides(faces), self.corners)
+        joined = [ids if self.corners[face] else [] for face, ids in enumerate(faces)]
+        opened = seams.cut_edges(joined, seams.edge_sides(joined), self.corners)
         cut_ids = [
             edge
             for edge in range(mesh.numEdges)
@@ -227,6 +253,10 @@ class Rewrite:
             self.modifier.newPlugValue(nodes["polyMapCut"].findPlug("inputComponents", False), cut)
         self.modifier.doIt()
         self.place(nodes["polyTweakUV"])
+
+    def set_faces(self, node: om.MFnDependencyNode, faces: list[int] | None, count: int) -> None:
+        value = component_list(om.MFn.kMeshPolygonComponent, faces, count)
+        self.modifier.newPlugValue(node.findPlug("inputComponents", False), value)
 
     def place(self, tweak: om.MFnDependencyNode) -> None:
         mesh = mesh_at(tweak.absoluteName().lstrip(":") + ".inputPolymesh")
@@ -251,28 +281,50 @@ class Rewrite:
 
     def shows(self) -> bool:
         """Whether the shown mesh has the new layout; nodes above can still change it."""
-        found = corner_uvs(om.MFnMesh(dag_path(self.shape)), self.uv_set)
-        wanted = [self.uvs[uv] for ids in self.corners for uv in ids]
+        mesh = om.MFnMesh(dag_path(self.shape))
+        found = corner_uvs(mesh, self.uv_set)
+        wanted: list[UV | None] = []
+        for face, ids in enumerate(self.corners):
+            wanted += [self.uvs[uv] for uv in ids] or [None] * mesh.polygonVertexCount(face)
         return len(found) == len(wanted) and all(
-            uv is not None and math.dist(uv, wanted[at]) < SAME for at, uv in enumerate(found)
+            uv == to or (uv and to and math.dist(uv, to) < SAME)
+            for uv, to in zip(found, wanted, strict=True)
         )
 
 
-def write_layout(
-    shape: str, base: Base, uv_set: str, uvs: list[UV], corners: list[list[int]]
-) -> None:
-    rewrite = Rewrite(shape, base, uv_set, uvs, corners)
-    rewrite.write()
-    shown = rewrite.shows()
-    rewrite.take_back()
-    if not shown:
-        name = display_name(transform_of(shape))
+def write_layouts(rewrites: list[Rewrite]) -> None:
+    """All of them, or none and an error; one step in Maya's undo queue."""
+
+    def take_back() -> None:
+        for rewrite in reversed(written):
+            rewrite.take_back()
+        written.clear()
+
+    def write() -> None:
+        try:
+            for rewrite in rewrites:
+                written.append(rewrite)
+                rewrite.write()
+        except Exception:
+            take_back()
+            raise
+
+    written: list[Rewrite] = []
+    clean = not cmds.file(query=True, modified=True)
+    write()
+    lost = [rewrite.shape for rewrite in rewrites if not rewrite.shows()]
+    take_back()
+    if lost:
+        if clean:
+            cmds.file(modified=False)
+        name = display_name(transform_of(lost[0]))
         raise BridgeError(
             f"The construction history of '{name}' changes its UVs after the place they are "
-            "written to, so the layout was not kept.",
+            "written to, so no layout was changed.",
             hint="Bake the history first: bmaya exec "
             f"\"cmds.bakePartialHistory('{name}', prePostDeformers=True)\".",
         )
-    run_undoable(undoable.Step(do=rewrite.write, undo=rewrite.take_back))
-    if base.spent:
-        cmds.delete([node_of(output) for output in base.spent])
+    run_undoable(undoable.Step(do=write, undo=take_back))
+    spent = {node_of(output) for rewrite in rewrites for output in rewrite.base.spent}
+    if spent:
+        cmds.delete(sorted(spent))

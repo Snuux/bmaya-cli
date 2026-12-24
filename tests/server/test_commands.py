@@ -863,13 +863,44 @@ def test_uv_unwrap_sends_the_seams(
 ) -> None:
     one_maya(home, make_bridge, echo("unwrap_uv"))
     plain = run(capsys, "uv", "crate", "--unwrap", "--set", "light")[1]["got"]
-    assert plain == {"name": "crate", "seams": "", "uv_set": "light", "size": 0, "image": False}
+    assert plain == {
+        "name": "crate",
+        "seams": "",
+        "uv_set": "light",
+        "size": 0,
+        "padding": None,
+        "upright": False,
+        "image": False,
+    }
     typed = run(capsys, "uv", "crate", "--unwrap", "--seams", "e:1,4-9")[1]["got"]
     assert typed["seams"] == "e:1,4-9"
     listed = tmp_path / "seams.json"
     listed.write_text("[[0, 1], [1, 5]]", encoding="utf-8-sig")
     filed = run(capsys, "uv", "crate", "--unwrap", "--seams", str(listed))[1]["got"]
     assert filed["seams"] == [[0, 1], [1, 5]]
+    roomy = run(capsys, "uv", "crate", "--unwrap", "--padding", "8", "--upright")[1]["got"]
+    assert (roomy["padding"], roomy["upright"]) == (8, True)
+
+
+def test_uv_pack_sends_the_meshes_and_factors(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("pack_uv"))
+    plain = run(capsys, "uv", "crate", "--pack")[1]["got"]
+    assert plain == {
+        "names": "crate",
+        "uv_set": "",
+        "size": 0,
+        "padding": None,
+        "scale": [],
+        "upright": False,
+        "image": False,
+    }
+    options = ["--scale", "head=1.5", "--scale", "body:3=2", "--padding", "0.5", "--upright"]
+    several = run(capsys, "uv", "head", "body", "--pack", *options)[1]["got"]
+    assert several["names"] == "head,body"
+    assert several["scale"] == ["head=1.5", "body:3=2"]
+    assert (several["padding"], several["upright"]) == (0.5, True)
 
 
 @pytest.mark.parametrize("text", [None, "[1, 2", '{"edges": [1]}'])
@@ -896,12 +927,26 @@ def test_uv_unwrap_refuses_a_bad_seams_file(
         ["uv", "crate", "--unwrap", "--texture", "a.png"],
         ["uv", "crate", "--unwrap", "--against", "crate_old"],
         ["uv", "crate", "--unwrap", "--pose", "bind"],
+        ["uv", "crate", "mug"],
+        ["uv", "crate", "mug", "--unwrap"],
+        ["uv", "crate", "--pack", "--unwrap"],
+        ["uv", "crate", "--pack", "--seams", "auto"],
+        ["uv", "crate", "--pack", "--bake", "position", "-o", "maps"],
+        ["uv", "crate", "--pack", "--texture", "a.png"],
+        ["uv", "crate", "--pack", "--against", "crate_old"],
+        ["uv", "crate", "--pack", "--padding", "0"],
+        ["uv", "crate", "--pack", "--padding", "nan"],
+        ["uv", "crate", "--unwrap", "--scale", "3=2"],
+        ["uv", "crate", "--padding", "8"],
+        ["uv", "crate", "--scale", "3=2"],
+        ["uv", "crate", "--upright"],
     ],
 )
 def test_uv_refuses_flags_that_do_not_go_together(
     home: Path, make_bridge: BridgeFactory, capsys: Output, argv: list[str]
 ) -> None:
-    bridge = one_maya(home, make_bridge, {**echo("get_uv"), **echo("bake_uv"), **echo("unwrap_uv")})
+    wire = ("get_uv", "bake_uv", "unwrap_uv", "pack_uv")
+    bridge = one_maya(home, make_bridge, {name: echo(name)[name] for name in wire})
     assert main(argv) == commands.EXIT_USAGE
     assert bridge.requests == []
     capsys.readouterr()

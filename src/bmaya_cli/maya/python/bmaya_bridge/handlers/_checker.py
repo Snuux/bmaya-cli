@@ -12,8 +12,9 @@ from maya import cmds
 from bmaya_bridge import softrender, uvcheck
 from bmaya_bridge.handlers import _pixels
 from bmaya_bridge.handlers._common import dag_path, few, hex_color, listing, rnd, split_by
-from bmaya_bridge.handlers.uv import Layout, read_layout, shell_of_faces, uv_sets
+from bmaya_bridge.handlers.uv import read_layout, shell_of_faces, uv_sets
 from bmaya_bridge.projection import View
+from bmaya_bridge.uvcheck import Layout
 
 TEXTURE_PIXELS = 1024
 MOST_CELLS = 256

@@ -968,7 +968,7 @@ def build_parser() -> argparse.ArgumentParser:
     uv = add(
         "uv",
         "cmd_uv",
-        "check or make a UV layout: shells, overlaps, stretch, texture fit; unwrap; bake maps",
+        "check or make a UV layout: shells, overlaps, texture fit; unwrap; pack; bake maps",
         "Reports one mesh's UV layout (the current set, or --set): the shells with their UV\n"
         "and surface areas and texel density (texels per scene unit at --size, by default\n"
         "the size of the mesh's textures), how much of the texture is covered and how much\n"
@@ -996,6 +996,16 @@ def build_parser() -> argparse.ArgumentParser:
         "as they are; the shortest cuts are added where a piece could not lie flat without\n"
         "tearing. A posed mesh is unfolded from its rest shape, and only the UV set\n"
         "changes. One `bmaya undo` brings the old layout back.\n\n"
+        "--pack lays the shells that are there, of one or several meshes, into one 0-1\n"
+        "square: one texel density for all, measured in the scene, no overlap, long\n"
+        "straight edges along U or V. All meshes are written or none. `packed` has the\n"
+        "density, the coverage and the padding it came to. With --pack or --unwrap:\n"
+        "  --padding PX   the least gap in texels at --size (default 4)\n"
+        "  --upright      the scene's up is up in every shell that has an up\n"
+        "With --pack only, more or less texture for a part, as a factor on length:\n"
+        "  --scale head=1.5   a mesh or a group\n"
+        "  --scale 3=2        the shell with this `id` in the report\n"
+        "  --scale head:3=2   that shell of one of several meshes\n\n"
         "--bake position,normal writes the object-space position and normal of every texel\n"
         "into float32 .npy files (row 0 is the top of the texture) and a mask PNG, at the\n"
         "bind pose of a skinned mesh unless --pose current.",
@@ -1007,10 +1017,12 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya uv crate --unwrap -o layout.png",
             "bmaya uv mug --unwrap --seams e:12,15,20-31",
             "bmaya uv crate --unwrap --set lightmap",
+            "bmaya uv head body --pack --scale head=1.5 -o layout.png",
+            "bmaya uv house --pack --size 2048 --padding 8 --upright",
             "bmaya uv hand_r --bake position,normal --size 2048 -o maps",
         ),
     )
-    uv.add_argument("name", help="the mesh")
+    uv.add_argument("names", nargs="+", metavar="NAME", help="the mesh; several with --pack")
     uv.add_argument(
         "-o",
         "--output",
@@ -1043,6 +1055,28 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="SPEC",
         help="with --unwrap: e:12,20-31, hard, auto or FILE.json",
+    )
+    uv.add_argument(
+        "--pack", action="store_true", help="lay the shells of the meshes into one 0-1 square"
+    )
+    uv.add_argument(
+        "--padding",
+        type=float,
+        default=None,
+        metavar="PX",
+        help="with --pack or --unwrap: the least gap in texels (default 4)",
+    )
+    uv.add_argument(
+        "--scale",
+        action="append",
+        default=[],
+        metavar="WHAT=N",
+        help="with --pack: a mesh, a shell number or MESH:SHELL gets N times the length",
+    )
+    uv.add_argument(
+        "--upright",
+        action="store_true",
+        help="with --pack or --unwrap: the model's top is the top of the shells",
     )
     uv.add_argument(
         "--bake", default="", metavar="MAPS", help="write position and/or normal maps to -o FOLDER"

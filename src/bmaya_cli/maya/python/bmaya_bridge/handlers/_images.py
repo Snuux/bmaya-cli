@@ -163,7 +163,9 @@ def legend_strip(parts: list[dict[str, Any]], width: int, tile: int) -> QImage:
     font.setPixelSize(max(12, tile // 48))
     metrics = gui.QFontMetrics(font)
     row = metrics.height() + 6
-    cell = max(metrics.horizontalAdvance(part["name"]) for part in parts) + 44
+    side = metrics.ascent()
+    widest = max(metrics.horizontalAdvance(part["name"]) for part in parts)
+    cell = side + 7 + widest + metrics.height()
     columns = max(1, (width - 2 * LABEL_GAP) // cell)
     lines = math.ceil(len(parts) / columns)
     strip = gui.QImage(width, lines * row + 18, gui.QImage.Format_RGB32)
@@ -178,7 +180,6 @@ def legend_strip(parts: list[dict[str, Any]], width: int, tile: int) -> QImage:
             x = LABEL_GAP + 4 + (index % columns) * cell
             y = 9 + (index // columns) * row
             if part["color"]:
-                side = metrics.ascent()
                 swatch = core.QRectF(x, y + (metrics.height() - side) / 2.0, side, side)
                 painter.setPen(core.Qt.NoPen)
                 painter.setBrush(gui.QColor(part["color"]))
