@@ -29,5 +29,6 @@ bmaya undo                      # take your last step back
 - Errors come on stderr as `error:` and `hint:`. Follow the hint.
 - Exit code 3: Maya is starting or still runs a command you sent. Never resend it; `bmaya wait` prints its result.
 - A Maya you started without a window is yours: at the end `bmaya file save PATH`, then `bmaya stop`. A Maya with a window is the user's.
+- A scene of your own that nobody needs: do not save it, drop it with `bmaya stop --discard`, or `bmaya file new --discard` to go on with an empty one.
 - Never pass `--force` unless the user asked. If `undo` reports `blocked_by`, stop and ask.
 - A dedicated command beats a script: check `bmaya guide`'s table before writing checks, loop walkers, skin math or export code in `exec`.
