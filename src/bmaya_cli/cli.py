@@ -551,6 +551,7 @@ def build_parser() -> argparse.ArgumentParser:
         "  weights     one joint's skin weights (--joint J), blue for none to red for all;\n"
         "              unskinned meshes are grey\n"
         "  influence   a color per joint, blended where joints share a vertex\n"
+        "  zebra       reflection stripes, to see how a surface catches a highlight\n"
         "  shaded      Maya's own render with materials and textures; takes --light.\n"
         "              Other geometry is hidden while it draws (`hidden` counts it)\n"
         "All but shaded are drawn by bmaya itself, so they look the same with or without\n"
@@ -558,6 +559,11 @@ def build_parser() -> argparse.ArgumentParser:
         "400 px tile the edges are left out and `note` says so. Past 3 million triangles\n"
         "times views the default changes to shaded, with a `note`; a style you name is\n"
         "refused instead.\n\n"
+        "Zebra stripes flow evenly over a smooth surface. A kink, a step or a pinched knot in\n"
+        "them is a dent or a crease. They crowd where the surface curves fast and widen where\n"
+        "it is flat; a jump exactly on an edge is a hard edge. They follow the normal of every\n"
+        "face corner, locked normals too, so they show what a game shades, except for normal\n"
+        "maps. Edges are not drawn over them, and they take no --section or --compare.\n\n"
         "--section cuts the model with a plane across a world axis and adds a tile that\n"
         "looks at the cut: wall thickness, parts hidden inside, what pokes through.\n\n"
         "--compare OTHER draws the meshes beside OTHER (a mesh or group) in each view, and a\n"
@@ -583,6 +589,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hero --style shaded --light soft -o look.png",
             "bmaya views hand_r --style weights --joint index_01_r -o weights.png",
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
+            "bmaya views head --style zebra --views front,right,persp -o zebra.png",
             "bmaya views crate --compare crate_old --style silhouette -o both.png",
             "bmaya views hand --compare mark --views front,right -o edit.png",
             'bmaya views body --row "" --row thigh_l.rx=90 --row "thigh_l.rx=90 knee_l.rz=120"',
@@ -598,7 +605,16 @@ def build_parser() -> argparse.ArgumentParser:
     views.add_argument(
         "--style",
         default="",
-        choices=("parts", "silhouette", "xray", "materials", "weights", "influence", "shaded"),
+        choices=(
+            "parts",
+            "silhouette",
+            "xray",
+            "materials",
+            "weights",
+            "influence",
+            "zebra",
+            "shaded",
+        ),
         help="how to draw (default parts; shaded for very dense meshes)",
     )
     views.add_argument(
