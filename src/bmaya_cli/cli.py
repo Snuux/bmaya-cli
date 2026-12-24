@@ -1742,7 +1742,7 @@ def build_parser() -> argparse.ArgumentParser:
     wrap = add(
         "wrap",
         "cmd_wrap",
-        "wrap a mesh onto another shape, keeping its topology (needs mwrap)",
+        "wrap a mesh onto another shape, keeping its topology",
         "Bends BASE onto the surface of TARGET, like ZWrap: BASE keeps its vertex order, UVs\n"
         "and topology; TARGET can be any mesh, a triangle soup from a generator included.\n"
         "TARGET is first turned upright, sized to the height of BASE (times --scale) and stood\n"
@@ -1750,11 +1750,10 @@ def build_parser() -> argparse.ArgumentParser:
         "(--keep mesh), a target on BASE's blend shape in front of its skin (--keep shape), or\n"
         "numbers only (--keep none). It reports the fit, the distance to TARGET in percent of\n"
         "BASE's size, flipped and stretched spots, and what to look at; -o draws BASE wrapped,\n"
-        "colored by distance, with the spots numbered. Needs the mwrap Maya module\n"
-        "(bmaya guide wrap). One undo step.\n\n"
+        "colored by distance, with the spots numbered. One undo step (bmaya guide wrap).\n\n"
         "Points pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
         "or any point option, edits the pairs instead of wrapping: --add puts a point on BASE,\n"
-        "mwrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
+        "a wrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
         "--accept keeps a proposal. Only set points pin the wrap. A SPEC is VIEW:U,V on the\n"
         "overview sheet (front, back, left, right, top, bottom; U left to right, V top to\n"
         "bottom, 0-1), crop:U,V inside the point's crop on the pairs sheet, vtx:ID (a vertex\n"

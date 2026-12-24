@@ -174,7 +174,7 @@ Remeshing replaces the topology, so UVs, vertex colors and skin weights do not s
 
 `bmaya wrap BASE TARGET -o check.png` puts a mesh with good topology onto a scan, a sculpt or a generated body. The base keeps its vertex order and UVs, both originals stay as they are, and the result is a new mesh or, with `--keep shape`, a blend shape target on the base. The sheet colours each vertex by its distance to the target and marks the spots to look at. Named points (`--points`) pin the wrap where the poses differ; `--region`, `--hold` and `--free` limit what changes. `bmaya guide wrap` has the whole loop.
 
-The work is done by [mwrap](https://github.com/Snuux/mwrap), a separate Maya module for Maya 2027; its README describes the install. Without it the command says so and changes nothing.
+It needs scipy, which `bmaya install` brings. Without it the command says so and changes nothing.
 
 ## Checking LODs
 

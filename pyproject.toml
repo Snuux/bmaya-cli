@@ -24,7 +24,7 @@ build-backend = "hatchling.build"
 packages = ["src/bmaya_cli"]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.9"]
+dev = ["numpy>=2", "pytest>=8", "pytest-xdist>=3", "ruff>=0.9", "scipy>=1.14"]
 
 [tool.ruff]
 line-length = 100

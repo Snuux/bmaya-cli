@@ -1,10 +1,10 @@
 # Wrapping one mesh onto another
 
-`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body). The work is done by mwrap, a separate Maya module; bmaya only calls it and draws the sheet.
+`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body).
 
 ## Install
 
-mwrap is an early version for Maya 2027. The README at https://github.com/Snuux/mwrap describes the install: the folder, `mwrap.mod` and scipy in Maya's Python. Then restart Maya (`bmaya stop` ends one without a window). Without mwrap the command fails with a hint and changes nothing.
+`bmaya install` brings scipy, the one package `bmaya wrap` needs.
 
 ## The loop
 
@@ -44,7 +44,7 @@ bmaya wrap body tripo -o check.png                                       # wrap 
 ```
 
 - A SPEC is `VIEW:U,V` read off the overview (`front`, `back`, `left`, `right`, `top`, `bottom`; U left to right, V top to bottom), `crop:U,V` inside that point's crop on the pairs sheet, `vtx:ID` (a vertex of BASE for `--add`, of TARGET as numbered in the scene for `--set`), or `X,Y,Z` in BASE's object space. A ray that passes just beside a thin part moves onto it, and `notes` says so; a ray that misses fails with a hint.
-- `--add` puts a point on BASE; moving one drops its landing. mwrap proposes each missing landing from a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
+- `--add` puts a point on BASE; moving one drops its landing. Each missing landing is proposed by a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
 - `--mirror` adds the twin of each point named `_l`/`_r` (or `left`/`right`) across BASE's X.
 - The pairs sheet draws 8 pairs, doubtful ones first; `--only a,b` picks them, `not_drawn` counts the rest.
 - Points cost time: a proposal is a full wrap.
