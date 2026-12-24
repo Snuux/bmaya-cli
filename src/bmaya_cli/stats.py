@@ -20,6 +20,7 @@ FAILS_OFTEN_RUNS = 3
 FAILS_OFTEN_SHARE = 0.1
 SLOW_MS = 10_000
 USED_OFTEN = 5
+USES_SHARE = 0.5
 WORTH_LINES = 3
 OPTION_COMMANDS = 4
 OPTIONS_LISTED = 6
@@ -121,20 +122,20 @@ def slow_lines(commands: dict[str, Tally]) -> list[str]:
 
 
 def unused_lines(stats: CommandStats) -> list[str]:
-    """Commands and options no call of the period used; only calls that carry `uses` say so,
-    so a period without any says nothing about what was not used."""
-    uses = stats.uses()
-    if not uses:
-        return [f"uses are counted since {stats.uses_since}"] if stats.uses_since else []
+    """Commands and options no call of the period used. Only calls that carry `uses` say so,
+    so nothing is called unused while most of the period's calls carry none."""
+    if not stats.uses_since:
+        return []
 
     from bmaya_cli.cli import build_parser
 
+    uses = stats.uses()
     commands = countable(build_parser())
-    lines = []
-    first_command = min(day for day, counts in stats.days.items() if counts.commands)
-    if stats.uses_since > first_command:
-        lines.append(f"uses are counted since {stats.uses_since}")
+    tagged = sum(uses[command] for command in commands)
+    if tagged < USES_SHARE * sum(tally.runs for tally in stats.commands().values()):
+        return [f"uses are counted since {stats.uses_since}: too few yet to say what is unused"]
 
+    lines = []
     unused = [command for command in commands if not uses[command]]
     if unused:
         lines.append(f"never used: {', '.join(unused)} ({len(unused)} of {len(commands)} commands)")

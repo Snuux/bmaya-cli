@@ -213,3 +213,22 @@ def test_commands_without_uses_are_not_called_unused(
     write_journal(logs, "20261201-090000-2.log", ran("2026-12-01", "shot", 16, uses=["shot"]))
     out = report(capsys)
     assert "uses are counted since 2026-12-01" in out and "never used" not in out
+
+
+def test_a_few_calls_with_uses_among_many_without_say_nothing_about_unused(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = [item for number in range(3) for item in ran("2026-12-24", "shot", 16, request_id=number)]
+    tagged = [
+        item
+        for number in range(3)
+        for item in ran("2026-12-24", "views", 16, uses=["views"], request_id=number)
+    ]
+    write_journal(home / "logs", "20261224-090000-1.log", old)
+    write_journal(home / "logs", "20261224-100000-2.log", tagged[:4])
+    out = report(capsys)
+    assert "too few yet" in out and "never used" not in out
+
+    write_journal(home / "logs", "20261224-100000-2.log", tagged)
+    out = report(capsys)
+    assert "never used" in out and "too few yet" not in out
