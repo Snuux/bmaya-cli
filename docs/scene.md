@@ -10,17 +10,19 @@ What a snapshot keeps:
 
 | Node | Compared |
 |---|---|
-| transforms and joints | translate, rotate, scale, shear, rotate axis and order, inherits transform, visibility, the parent (by identity, so renaming it changes nothing below); joints also joint orient, preferred angle, segment scale compensate |
+| transforms and joints | translate, rotate, scale, shear, rotate axis and order, inherits transform, visibility, the parent (by identity, so renaming it changes nothing below); joints also joint orient, preferred angle, segment scale compensate; attributes somebody added: a rig's switches, a constraint's weights, tags |
 | meshes | vertex, face and edge counts, a checksum of the points, the UV set names and every set's UVs corner by corner, which shading engine each face has, whether it is an intermediate shape. Meshes over 200000 vertices: 20000 of their points, no UVs (`sampled` says so) |
 | NURBS curves and surfaces | degree, counts, a checksum of the CVs (control curves) |
 | animation curves | key count, a checksum of the key times (in seconds, or the driver's values for driven keys), values, tangent types and directions, weighted tangents, pre and post infinity |
 | skin clusters | a checksum of the weights of meshes and curves, the number of influences |
+| blend shapes | the weights set by hand, target names, painted maps, the vertices and the movement every target stores, envelope and other settings. A target whose mesh is still in the scene is compared as that mesh. Nodes that store more than 200000 points: 20000 of them (`sampled` says so) |
 | materials (lambert and every shader type) | a checksum of their own numbers: colors, weights, roughness; not the values a texture drives |
 | file textures | path, color space |
 | time slider bookmarks, Game Exporter nodes | ranges in seconds, names, clips with their export flag, export path |
-| shading engines, place2d, bump, sets, dag poses, other DAG nodes | that they exist, their names |
+| lights, cameras, locators, other deformers, shading engines, place2d, bump, sets | a checksum of their own numbers and options: intensity, lens, envelope; not the values a connection drives |
+| dag poses | that they exist, their names |
 
-Not compared: set membership, constraint and IK settings, blend shape weights and other deformers' settings, cameras' and lights' settings, locator shapes, render settings, references as such. A file referenced twice gives both copies the same node UUIDs; the namespace tells them apart.
+Not compared: set membership, the options of constraints and IK handles, the painted weights of deformers other than skin clusters and blend shapes, render settings, references as such. A file referenced twice gives both copies the same node UUIDs; the namespace tells them apart.
 
 Scene settings: linear unit, time unit, up axis, playback range (in seconds). Times are kept in seconds, so changing the frame rate is one change of `settings`, not a change of every curve and bookmark.
 
