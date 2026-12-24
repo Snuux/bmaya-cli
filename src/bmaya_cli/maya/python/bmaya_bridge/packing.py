@@ -27,7 +27,9 @@ THIN = 1e-6
 SAME_WAY = 2.0
 # The share of its border that has to run one way, or square to it, to set an island's turn.
 CLEAR = 0.3
-# How steep and how much of one mind an island has to be to have an upper end.
+# How steep and how much of one mind an island is, 0 to 1: over FAINT_UP its upper end picks
+# the quarter turn, over CLEAR_UP the turn itself.
+FAINT_UP = 0.1
 CLEAR_UP = 0.3
 # An upright island this many degrees off its straight edges takes the straight turn.
 UP_SLACK = 5.0
@@ -212,9 +214,10 @@ def straight_turn(lines: Sequence[Line]) -> float:
     return -math.radians(angle if angle <= 45.0 else angle - 90.0)
 
 
-def up_turn(layout: Layout, faces: Sequence[int], up: Vec) -> float | None:
-    """The turn, in radians, that points the side of the island that is up on the mesh to +V.
-    None for an island seen from above or below, or one whose faces do not agree."""
+def up_turn(layout: Layout, faces: Sequence[int], up: Vec) -> tuple[float, float]:
+    """The turn, in radians, that points the side of the island that is up on the mesh to +V,
+    and how clear it is: 0 for an island seen from above or below, or one whose faces do not
+    agree, 1 for an upright wall."""
     along = across = 0.0
     area = uv_area = 0.0
     for face in faces:
@@ -242,9 +245,9 @@ def up_turn(layout: Layout, faces: Sequence[int], up: Vec) -> float | None:
             for by, spot in ((by_one, spots[index]), (by_two, spots[index + 1])):
                 along += weight * by * (spot[0] - spots[0][0])
                 across += weight * by * (spot[1] - spots[0][1])
-    if math.hypot(along, across) <= CLEAR_UP * math.sqrt(area * uv_area):
-        return None
-    return math.pi / 2.0 - math.atan2(across, along)
+    whole = math.sqrt(area * uv_area)
+    clear = math.hypot(along, across) / whole if whole else 0.0
+    return math.pi / 2.0 - math.atan2(across, along), clear
 
 
 def runs_of(bits: int) -> list[tuple[int, int]]:
@@ -569,13 +572,13 @@ def island_of(layout: Layout, faces: Sequence[int], factor: float, up: Vec | Non
     lines = outline(layout.uvs, [layout.face_uvs[face] for face in faces])
     angle = straight_turn(lines)
     turns: Turns = (0, 1, 2, 3)
-    upright = up_turn(layout, faces, up) if up else None
-    if upright is not None:
+    upright, clear = up_turn(layout, faces, up) if up else (0.0, 0.0)
+    if clear > FAINT_UP:
         turns = (0,)
         quarters = round((upright - angle) / (math.pi / 2.0))
         straight = angle + quarters * math.pi / 2.0
         near = abs(upright - straight) <= math.radians(UP_SLACK)
-        angle = straight if near else upright
+        angle = upright if clear > CLEAR_UP and not near else straight
     laid = [
         (turned(scaled(one, size), angle), turned(scaled(two, size), angle), steps)
         for one, two, steps in lines

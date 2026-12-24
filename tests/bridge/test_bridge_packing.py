@@ -143,9 +143,34 @@ def test_upright_keeps_the_top_of_the_model_on_top(turn: float) -> None:
     assert min(gaps([layout], done)) >= 4.0
 
 
+@pytest.mark.parametrize("quarters", range(4))
+def test_a_box_unfolded_around_its_corners_stands_on_its_lower_side(quarters: int) -> None:
+    """Three walls climb one way and the fourth the other, on UVs that are stretched."""
+    walls = {
+        (1, 0): [(0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)],
+        (2, 0): [(1, 0, 1), (1, 0, 0), (1, 1, 0), (1, 1, 1)],
+        (0, 0): [(0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)],
+        (1, 1): [(0, 1, 1), (1, 1, 1), (1, 1, 0), (0, 1, 0)],
+        (1, 2): [(0, 1, 0), (1, 1, 0), (1, 0, 0), (0, 0, 0)],
+        (1, 3): [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)],
+    }
+    numbers: dict[UV, int] = {}
+    face_uvs = []
+    for column, row in walls:
+        cell = [(column + u, row + v) for u, v in box(1, 1)]
+        face_uvs.append([numbers.setdefault(spot, len(numbers)) for spot in cell])
+    uvs = [packing.quarter((u / 3, v / 4), quarters) for u, v in numbers]
+    points = [spot for wall in walls.values() for spot in wall]
+    face_points = [list(range(face * 4, face * 4 + 4)) for face in range(6)]
+    layout = Layout("map1", uvs, face_uvs, points, face_points)
+    _, (new,) = packed([layout], up=(0.0, 1.0, 0.0))
+    low, _, _, high = (new.uvs[uv] for uv in new.face_uvs[0])
+    assert high[1] - low[1] > 0.1 and abs(high[0] - low[0]) < 1e-9
+
+
 def test_a_shell_seen_from_above_has_no_upper_end() -> None:
     layout = sheet([box(3, 1)], turn=20.0)
-    assert packing.up_turn(layout, [0], (0.0, 0.0, 1.0)) is None
+    assert packing.up_turn(layout, [0], (0.0, 0.0, 1.0))[1] < 1e-9
     _, (new,) = packed([layout], up=(0.0, 0.0, 1.0))
     assert max(leans(new.uvs)) < 1e-6
 

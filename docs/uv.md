@@ -56,7 +56,7 @@ It refuses a mesh from a referenced file (the layout would be lost on save: unwr
 - A shell is turned so that its long straight edges run along U or V, and after that only by quarter turns. A shell without such edges takes the turn with the smallest box. Mirrored shells stay mirrored.
 - `--padding PX` is the least gap between shells and to the edge of the square, in texels at `--size`. Without it: 4, on a texture over 1024 the same share of it (16 at 4096), and on one under 128 a thirty-second of its side.
 - `--scale WHAT=N` gives a part N times the length (N × N the area), and can be repeated: `head=1.5` a mesh or a group, `3=2` the shell with that `id` in the report, `head:3=2` a shell of one of several meshes. A shell named twice gets both factors.
-- `--upright` points the scene's up to the top of the texture in every shell that has an upper end. Shells seen from above or below keep the straight turn. It costs some coverage, because these shells are not turned.
+- `--upright` points the scene's up to the top of the texture in every shell that has an upper end. A shell that wraps several sides follows most of them. Shells seen from above or below keep the straight turn. It costs some coverage, because these shells are not turned.
 
 For one mesh the reply is the report above and `packed`; for several, `packed`, `overlap`, `issues` and `meshes`: the `set`, `shells`, `density` and `hash` of each. `packed` has:
 
