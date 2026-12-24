@@ -9,6 +9,7 @@ should find, up to the meshing error.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +17,7 @@ from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons
 from numpy.typing import NDArray
 
 Points = NDArray[np.float64]
+Sdf = Callable[[Points], Points]
 
 # (start, end, radius, blend) in meters, Y up, facing +Z; mirrored across X where x != 0.
 CAPSULES = [
@@ -72,14 +74,30 @@ def body_sdf(p: Points) -> Points:
     return d
 
 
+BLOCK = 8
+
+
+def _on_grid(sdf: Sdf, cell: float, low: Points, shape: NDArray[np.int64]) -> Points:
+    """`sdf` on the nodes of a grid: exact near the surface, only the sign of it far away."""
+    blocks = np.stack(np.meshgrid(*[np.arange(0, n, BLOCK) for n in shape], indexing="ij"), axis=-1)
+    middle = low + cell * (blocks + 0.5 * (BLOCK - 1))
+    coarse = sdf(middle.reshape(-1, 3)).reshape(blocks.shape[:3])
+    whole = coarse
+    for axis in range(3):
+        whole = whole.repeat(BLOCK, axis=axis)
+    f = whole[tuple(slice(n) for n in shape)].copy()
+    corner = 0.5 * (BLOCK - 1) * np.sqrt(3)
+    near = np.nonzero(np.abs(f) <= cell * (corner + 2))
+    f[near] = sdf(low + cell * np.stack(near, axis=1))
+    return f
+
+
 def surface_nets(
-    sdf: object, cell: float, low: Points, high: Points
+    sdf: Sdf, cell: float, low: Points, high: Points
 ) -> tuple[Points, list[list[int]]]:
     """Quads over the zero level of `sdf`, one vertex per cell the surface crosses."""
     shape = np.ceil((high - low) / cell).astype(int) + 1
-    axes = [low[i] + cell * np.arange(shape[i]) for i in range(3)]
-    grid = np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1).reshape(-1, 3)
-    f = sdf(grid).reshape(shape)  # type: ignore[operator]
+    f = _on_grid(sdf, cell, low, shape)
 
     corners = np.array(list(np.ndindex(2, 2, 2)))
     cells = np.indices(shape - 1).reshape(3, -1).T
@@ -132,16 +150,13 @@ def surface_nets(
     return points, quads
 
 
-def _orient_outward(points: Points, quads: list[list[int]]) -> list[list[int]]:
+def orient_outward(sdf: Sdf, points: Points, quads: list[list[int]]) -> list[list[int]]:
     q = np.asarray(quads)
     center = points[q].mean(axis=1)
     normal = np.cross(points[q[:, 2]] - points[q[:, 0]], points[q[:, 3]] - points[q[:, 1]])
     eps = 1e-4
     grad = np.stack(
-        [
-            body_sdf(center + eps * np.eye(3)[i]) - body_sdf(center - eps * np.eye(3)[i])
-            for i in range(3)
-        ],
+        [sdf(center + eps * np.eye(3)[i]) - sdf(center - eps * np.eye(3)[i]) for i in range(3)],
         axis=1,
     )
     flip = np.einsum("ij,ij->i", normal, grad) < 0
@@ -153,7 +168,7 @@ def body_quads(cell: float) -> tuple[Points, list[list[int]]]:
     low = np.array([-0.85, -0.05, -0.2])
     high = np.array([0.85, 1.88, 0.25])
     points, quads = surface_nets(body_sdf, cell, low, high)
-    return points, _orient_outward(points, quads)
+    return points, orient_outward(body_sdf, points, quads)
 
 
 def quads_to_mesh(points: Points, quads: list[list[int]]) -> Mesh:

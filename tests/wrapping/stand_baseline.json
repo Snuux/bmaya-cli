@@ -1,0 +1,32 @@
+{
+ "belly": {
+  "seconds": 26.33,
+  "dist95": 9.246,
+  "dist_max": 14.79,
+  "bare": 94.29,
+  "turned": 0.0,
+  "folds": 0.0,
+  "grow99": 1.535,
+  "grow_max": 1.634,
+  "uneven": 1.948,
+  "err": 88.48,
+  "err95": 92.8,
+  "held": 0.0,
+  "asym": 1.009
+ },
+ "bulges": {
+  "seconds": 26.37,
+  "dist95": 5.679,
+  "dist_max": 8.851,
+  "bare": 98.08,
+  "turned": 0.0,
+  "folds": 0.0,
+  "grow99": 1.678,
+  "grow_max": 1.764,
+  "uneven": 2.629,
+  "err": 89.97,
+  "err95": 93.98,
+  "held": 0.0,
+  "asym": 0.874
+ }
+}
