@@ -1,13 +1,13 @@
 ---
 id: TASK-38
 title: Ставить навык bmaya всем агентам одной командой
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-24T16:28:14Z'
-updated_date: '2026-12-24T16:35:25Z'
+updated_date: '2026-12-24T17:10:18Z'
 field_updated_at:
-  status: '2026-12-24T16:35:24.944Z'
-  content: '2026-12-24T16:35:25.389Z'
+  status: '2026-12-24T17:10:18.822Z'
+  content: '2026-12-24T17:10:18.822Z'
 labels:
   - install
 dependencies: []
@@ -22,6 +22,9 @@ workflow_history:
   - at: '2026-12-24T16:35:24Z'
     from: Done
     status: In Progress
+  - at: '2026-12-24T17:10:18Z'
+    from: In Progress
+    status: Done
 ---
 
 ## Description
@@ -49,6 +52,8 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 Установщик готов и поставлен. Ждёт ответа владельца: кто хозяин текста навыка.
+
+Навык убран из личного набора владельца, повторная установка набора копии больше не трогает.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -65,4 +70,8 @@ bmaya install --agents кладёт навык в общую папку ~/.agent
 Asked 2026-12-24T16:35:25Z by @claude
 
 > Кто хозяин навыка bmaya: сам bmaya или твой набор навыков? Советую bmaya: текст меняется вместе с командами, а bmaya install сам обновляет копии у всех агентов. Тогда навык bmaya надо убрать из набора. Если хозяином останется набор, каждая его установка будет возвращать свой текст поверх: так уже пропала строка про --discard.
+
+Answered 2026-12-24T17:10:18Z
+
+> Хозяин текста — bmaya. Из личного набора навык убрать.
 <!-- SECTION:QUESTIONS:END -->
