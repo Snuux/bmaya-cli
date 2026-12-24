@@ -25,7 +25,7 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
 - `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still slide around a bulge, leaving it bare: the distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Mark points there.
-- `quality.flipped`: faces turned inside out. A few at fingertips and toes are common; dozens mean a bad fit.
+- `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few at fingertips and toes are common; dozens mean a bad fit.
 - `quality.stretch_max`: the longest edge growth, as a ratio. Above 5 shows torn spots.
 - `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst value and a few vertex ids. `ok` is true when there are none.
 

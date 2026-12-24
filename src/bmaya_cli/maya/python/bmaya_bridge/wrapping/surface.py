@@ -77,7 +77,16 @@ class Surface:
     def vertex_normals(self) -> Points:
         return vertex_normals(self.mesh)
 
-    def closest(self, points: Points, candidates: int = 12, chunk: int = 8192) -> Hits:
+    def closest(
+        self,
+        points: Points,
+        candidates: int = 12,
+        chunk: int = 8192,
+        facing: Points | None = None,
+        least: float = 0.0,
+    ) -> Hits:
+        """With `facing`, only triangles whose normal is within that cosine of it count; the
+        distance is infinite where no candidate does."""
         n = len(points)
         k = max(1, min(candidates, len(self._seed_owner)))
         out = np.empty((n, 3))
@@ -93,6 +102,10 @@ class Surface:
                 repeated, self.corner_a[tris], self.edge_ab[tris], self.edge_ac[tris]
             )
             d2 = np.einsum("ij,ij->i", found - repeated, found - repeated).reshape(-1, k)
+            if facing is not None:
+                looks = np.repeat(facing[lo : lo + chunk], k, axis=0)
+                cosine = np.einsum("ij,ij->i", self.normals[tris], looks).reshape(-1, k)
+                d2[cosine <= least] = np.inf
             pick = np.arange(len(query)) * k + d2.argmin(axis=1)
             hi = lo + len(query)
             out[lo:hi] = found[pick]
