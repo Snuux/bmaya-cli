@@ -1933,8 +1933,8 @@ def build_parser() -> argparse.ArgumentParser:
     logs.add_argument(
         "--stats",
         action="store_true",
-        help="count every journaled command (runs, failures, median time, clients, top errors) "
-        "and every refusal",
+        help="count commands (runs, failures, median time, by day, also from deleted "
+        "journals), clients and top errors of the kept journals, and refusals",
     )
     logs.add_argument(
         "--refused",
