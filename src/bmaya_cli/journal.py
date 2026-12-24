@@ -1,7 +1,8 @@
 import json
+import math
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -14,6 +15,8 @@ ENDINGS = ("bridge_stop", KILLED)
 SCENE_EVENTS = ("bridge_start", "scene_opened", "scene_new", "scene_saved")
 PARAMS_WIDTH = 100
 CODE_LINES = 5
+USAGE_FILE = "usage.json"
+DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 @dataclass(frozen=True)
@@ -51,42 +54,106 @@ def find_session_log(directory: Path, pid: int) -> SessionLog | None:
     return matching[-1] if matching else None
 
 
+@dataclass
+class Tally:
+    runs: int = 0
+    failed: int = 0
+    ms: Counter[int] = field(default_factory=Counter)
+
+    def add(self, other: "Tally") -> None:
+        self.runs += other.runs
+        self.failed += other.failed
+        self.ms.update(other.ms)
+
+    def median_ms(self) -> float:
+        middle = self.ms.total() // 2
+        passed = 0
+        for bucket in sorted(self.ms):
+            passed += self.ms[bucket]
+            if passed > middle:
+                return bucket_ms(bucket)
+        return 0.0
+
+
 class CommandStats(NamedTuple):
     sessions: int
-    runs: Counter[str]
-    failed: Counter[str]
-    times: dict[str, list[float]]
+    days: dict[str, dict[str, Tally]]
     clients: Counter[str]
     errors: Counter[tuple[str, str]]
+    unreadable_usage: bool
+
+    def commands(self) -> dict[str, Tally]:
+        totals: dict[str, Tally] = {}
+        for commands in self.days.values():
+            for command, tally in commands.items():
+                totals.setdefault(command, Tally()).add(tally)
+        return totals
+
+
+def ms_bucket(ms: float) -> int:
+    """The same as in `bmaya_bridge.usage`, which writes the usage file."""
+    return round(4 * math.log2(max(ms, 1)))
+
+
+def bucket_ms(bucket: int) -> float:
+    return 2 ** (bucket / 4)
 
 
 def command_stats(directory: Path) -> CommandStats:
-    """Every journaled command: how often each ran and failed, how long it took, who sent it,
-    and the errors that came back most."""
-    runs: Counter[str] = Counter()
-    failed: Counter[str] = Counter()
-    times: dict[str, list[float]] = {}
+    """Every command of the usage file and the kept journals: how often each ran and failed
+    per day and how long it took; who sent it and the errors, from the kept journals only."""
+    # Before the journals: one that is folded meanwhile is then missed once, not counted twice.
+    days, folded, unreadable = _read_usage(directory / USAGE_FILE)
     clients: Counter[str] = Counter()
     errors: Counter[tuple[str, str]] = Counter()
     logs = session_logs(directory)
     for log in logs:
-        started: dict[Any, dict[str, Any]] = {}
+        if log.path.name in folded:
+            continue
+        started: dict[str, Tally] = {}
+        names: dict[str, str] = {}
         for record in read_records(log.path):
-            if record.get("event") == "start":
-                started[record.get("id")] = record
-                runs[str(record.get("command"))] += 1
+            key = repr(record.get("id"))
+            day = str(record.get("t", ""))[:10]
+            if record.get("event") == "start" and DAY.fullmatch(day):
+                names[key] = str(record.get("command"))
+                started[key] = days.setdefault(day, {}).setdefault(names[key], Tally())
+                started[key].runs += 1
                 clients[str(record.get("client") or "")] += 1
-            elif record.get("event") == "end" and record.get("id") in started:
-                command = str(started.pop(record.get("id")).get("command"))
-                times.setdefault(command, []).append(float(record.get("ms") or 0))
+            elif record.get("event") == "end" and key in started:
+                tally = started.pop(key)
+                tally.ms[ms_bucket(float(record.get("ms") or 0))] += 1
                 if not record.get("ok"):
-                    failed[command] += 1
+                    tally.failed += 1
                     error = record.get("error") or {}
                     message = (
                         str(error.get("message", "")) if isinstance(error, dict) else str(error)
                     )
-                    errors[(command, message.splitlines()[0][:100] if message else "")] += 1
-    return CommandStats(len(logs), runs, failed, times, clients, errors)
+                    first = message.splitlines()[0][:100] if message else ""
+                    errors[(names[key], first)] += 1
+    return CommandStats(len(logs), days, clients, errors, unreadable)
+
+
+def _read_usage(path: Path) -> tuple[dict[str, dict[str, Tally]], set[str], bool]:
+    """Days, the journals already in them, and whether the file is there but unreadable."""
+    try:
+        data = json.loads(path.read_bytes())
+        days = {
+            day: {
+                command: Tally(
+                    int(count["runs"]),
+                    int(count["failed"]),
+                    Counter({int(key): int(times) for key, times in count["ms"].items()}),
+                )
+                for command, count in commands.items()
+            }
+            for day, commands in data["days"].items()
+        }
+        return days, set(data["folded"]), False
+    except FileNotFoundError:
+        return {}, set(), False
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return {}, set(), True
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:

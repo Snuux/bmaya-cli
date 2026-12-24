@@ -10,6 +10,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import IO, Any
 
+from bmaya_bridge import usage
+
 MAX_PARAM_CHARS = 20 * 1024
 KEEP_SESSIONS = 30
 EMPTY_SECONDS = 24 * 3600
@@ -115,22 +117,23 @@ def ran_commands(path: Path) -> bool:
 
 
 def prune(directory: Path, keep: int = KEEP_SESSIONS, now: float | None = None) -> None:
-    """Keeps the newest `keep` journals that ran a command. A journal of a Maya that ran
-    none goes once it is a day old, so quick starts do not push real history out."""
+    """Keeps the newest `keep` journals that ran a command; an older one is counted into the
+    usage file before it goes. A journal of a Maya that ran none goes once it is a day old,
+    so quick starts do not push real history out."""
     logs = sorted(path for path in directory.iterdir() if SESSION_LOG.match(path.name))
     moment = time.time() if now is None else now
     kept = []
-    stale = []
+    empty = []
     for path in logs:
         if ran_commands(path):
             kept.append(path)
         elif moment - path.stat().st_mtime > EMPTY_SECONDS:
-            stale.append(path)
-    stale += kept[: max(len(kept) - keep, 0)]
-    for path in stale:
+            empty.append(path)
+    for path in empty:
         crash = path.with_name(f"{path.stem}.crash.log")
         for each in (path, crash):
             try:
                 each.unlink()
             except OSError:
                 pass
+    usage.retire(kept[: max(len(kept) - keep, 0)])

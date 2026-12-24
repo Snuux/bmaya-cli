@@ -150,7 +150,7 @@ def test_prune_keeps_journals_that_ran_commands_and_drops_old_empty_ones(tmp_pat
     old_empty = write("20261102-000000-2", False, journal.EMPTY_SECONDS + 1)
     new_empty = write("20261103-000000-3", False, 10)
     journal.prune(tmp_path, keep=3, now=1000.0)
-    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
+    assert sorted(path.name for path in tmp_path.glob("*.log")) == sorted(
         [path.name for path in busy[1:]] + [new_empty.name]
     )
     assert not old_empty.exists()

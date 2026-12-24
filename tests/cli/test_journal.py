@@ -116,6 +116,8 @@ def test_stats_count_runs_failures_times_and_errors(tmp_path: Path) -> None:
     )
     stats = command_stats(tmp_path)
     assert stats.sessions == 1
-    assert stats.runs == {"exec": 2, "shot": 1}
-    assert stats.failed == {"exec": 1} and stats.times == {"exec": [10.0, 30.0]}
+    commands = stats.commands()
+    assert {name: tally.runs for name, tally in commands.items()} == {"exec": 2, "shot": 1}
+    assert {name: tally.failed for name, tally in commands.items()} == {"exec": 1, "shot": 0}
+    assert commands["exec"].ms == {13: 1, 20: 1} and not commands["shot"].ms
     assert stats.clients == {"a": 2, "b": 1} and stats.errors == {("exec", "boom"): 1}

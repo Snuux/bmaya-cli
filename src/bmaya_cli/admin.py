@@ -14,6 +14,8 @@ from bmaya_cli.install import (
     uninstall,
 )
 from bmaya_cli.journal import (
+    USAGE_FILE,
+    Tally,
     command_stats,
     describe_pending,
     find_crashes,
@@ -27,6 +29,7 @@ from bmaya_cli.refusals import REFUSED_LOG, UNKNOWN_COMMAND
 from bmaya_cli.sessions import SessionManager, bmaya_home
 
 DOCTOR_LABEL = "bmaya-doctor"
+STATS_DAYS = 14
 # Every command opens its own short connections; in a tail they bury the commands.
 CONNECTION_EVENTS = ("client_connect", "client_disconnect")
 
@@ -258,29 +261,46 @@ def print_refusal_stats(logs: Path) -> None:
 
 def print_stats(logs: Path) -> int:
     stats = command_stats(logs)
-    total = sum(stats.runs.values())
-    print(f"{total} commands in {stats.sessions} journals in {logs}")
+    commands = stats.commands()
+    total = sum(tally.runs for tally in commands.values())
+    since = f" since {min(stats.days)}" if stats.days else ""
+    print(f"{total} commands{since}, {stats.sessions} journals kept in {logs}")
+    if stats.unreadable_usage:
+        print(f"{logs / USAGE_FILE} could not be read; its counts are left out")
     if not total:
         print_refusal_stats(logs)
         return 0
     print()
     print(f"  {'command':28} {'runs':>6} {'failed':>7} {'median ms':>10}")
-    for command, count in stats.runs.most_common():
-        spent = sorted(stats.times.get(command) or [0.0])
-        median = spent[len(spent) // 2]
-        print(f"  {command:28} {count:6} {stats.failed[command]:7} {median:10.0f}")
-    print()
-    print(
-        "clients: "
-        + ", ".join(f"{name or '?'} {count}" for name, count in stats.clients.most_common(8))
-    )
+    for command, tally in sorted(commands.items(), key=lambda item: -item[1].runs):
+        print(f"  {command:28} {tally.runs:6} {tally.failed:7} {tally.median_ms():10.0f}")
+    print_day_stats(stats.days)
+    if stats.clients:
+        print()
+        print(
+            "clients in the kept journals: "
+            + ", ".join(f"{name or '?'} {count}" for name, count in stats.clients.most_common(8))
+        )
     if stats.errors:
         print()
-        print("most frequent errors:")
+        print("most frequent errors in the kept journals:")
         for (command, message), count in stats.errors.most_common(12):
             print(f"  {count:4}  {command}: {message}")
     print_refusal_stats(logs)
     return 0
+
+
+def print_day_stats(days: dict[str, dict[str, Tally]]) -> None:
+    print()
+    print("by day:")
+    print(f"  {'day':10} {'runs':>6} {'failed':>7}  most used")
+    for day in sorted(days, reverse=True)[:STATS_DAYS]:
+        tallies = days[day].items()
+        runs = sum(tally.runs for _, tally in tallies)
+        failed = sum(tally.failed for _, tally in tallies)
+        used = sorted(tallies, key=lambda item: -item[1].runs)[:3]
+        listed = ", ".join(f"{command} {tally.runs}" for command, tally in used)
+        print(f"  {day} {runs:6} {failed:7}  {listed}")
 
 
 def cmd_logs(args: argparse.Namespace) -> int:
