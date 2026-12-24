@@ -1,6 +1,6 @@
 import logging
 
-__version__ = "0.21.0"
+__version__ = "0.21.1"
 
 # stderr carries the error and hint lines of a command; log records must not join them.
 logging.getLogger(__name__).addHandler(logging.NullHandler())

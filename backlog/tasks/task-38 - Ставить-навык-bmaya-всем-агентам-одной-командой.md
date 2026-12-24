@@ -1,13 +1,13 @@
 ---
 id: TASK-38
 title: Ставить навык bmaya всем агентам одной командой
-status: Done
+status: In Progress
 assignee: []
 created_date: '2026-12-24T16:28:14Z'
-updated_date: '2026-12-24T16:33:17Z'
+updated_date: '2026-12-24T16:35:25Z'
 field_updated_at:
-  status: '2026-12-24T16:33:17.469Z'
-  content: '2026-12-24T16:33:17.469Z'
+  status: '2026-12-24T16:35:24.944Z'
+  content: '2026-12-24T16:35:25.389Z'
 labels:
   - install
 dependencies: []
@@ -19,6 +19,9 @@ workflow_history:
     from: In Progress
     status: Done
     checked: {ac: [1, 2, 3, 4, 5]}
+  - at: '2026-12-24T16:35:24Z'
+    from: Done
+    status: In Progress
 ---
 
 ## Description
@@ -42,8 +45,24 @@ workflow_history:
 1. Текст навыка хранится в пакете, один на всех. 2. Ключ --agents у install и uninstall, без нового имени: общая папка ~/.agents/skills и папки агентов, которые читают только свою. 3. В копию пишется контрольная сумма: по ней видно, правил ли её человек. 4. Обычный install обновляет нетронутые копии. 5. Строка в doctor, README, справка, тесты.
 <!-- SECTION:PLAN:END -->
 
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Установщик готов и поставлен. Ждёт ответа владельца: кто хозяин текста навыка.
+<!-- SECTION:NOTES:END -->
+
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 bmaya install --agents кладёт навык в общую папку ~/.agents/skills и в свои папки найденных агентов (Claude Code, Antigravity, Continue, Hermes, OpenClaw, Trae); папку можно назвать самому. Обычный bmaya install обновляет копии, которые человек не трогал; изменённую он оставляет, а --agents сохраняет её рядом как SKILL.md.old. doctor показывает состояние копий, uninstall --agents убирает их. Новых имён команд нет. Проверено: 853 теста, три правила нарочно сломаны и пойманы тестами, собранный пакет прошёл весь путь на пустой домашней папке. Версия 0.21.0.
 <!-- SECTION:FINAL_SUMMARY:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-24T16:35:25Z by @claude
+
+> Кто хозяин навыка bmaya: сам bmaya или твой набор навыков? Советую bmaya: текст меняется вместе с командами, а bmaya install сам обновляет копии у всех агентов. Тогда навык bmaya надо убрать из набора. Если хозяином останется набор, каждая его установка будет возвращать свой текст поверх: так уже пропала строка про --discard.
+<!-- SECTION:QUESTIONS:END -->
