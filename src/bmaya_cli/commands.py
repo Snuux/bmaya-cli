@@ -906,8 +906,8 @@ def cmd_motion(args: argparse.Namespace) -> int:
 
 def cmd_file(args: argparse.Namespace) -> int:
     if args.action == "status":
-        if args.path or args.force:
-            raise usage("status takes no path and no --force.", "bmaya file status")
+        if args.path or args.force or args.discard:
+            raise usage("status takes no path, --force or --discard.", "bmaya file status")
         return forward(args, "scene_status", {})
     if args.namespace and args.action != "import":
         raise usage("--namespace goes with import.", "bmaya file import FILE.fbx --namespace src")
@@ -915,6 +915,7 @@ def cmd_file(args: argparse.Namespace) -> int:
         "action": args.action,
         "path": absolute(args.path) if args.path else "",
         "force": args.force,
+        "discard": args.discard,
         "namespace": args.namespace,
     }
     if args.action == "import" and Path(args.path).suffix.lower() in (".glb", ".gltf"):
@@ -991,9 +992,14 @@ def cmd_stop(args: argparse.Namespace) -> int:
     if args.id:
         manager.override = args.id.strip()
     if args.kill:
+        if args.discard:
+            raise usage(
+                "--kill loses unsaved work by itself and takes no --discard.",
+                "bmaya stop --discard",
+            )
         emit(manager.kill(args.force, STOP_WAIT))
         return EXIT_OK
-    session, reply = manager.call_session("stop", {"force": args.force})
+    session, reply = manager.call_session("stop", {"force": args.force, "discard": args.discard})
     deadline = time.monotonic() + STOP_WAIT
     pid = int(session.id)
     while pid_alive(pid) and time.monotonic() < deadline:

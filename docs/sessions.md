@@ -46,7 +46,21 @@ Several agents can pick the same Maya. Commands still run one at a time, and the
 
 - `bmaya sessions` shows `clients`: how many callers ran a command in that Maya during the last 10 minutes. Pings and `bmaya sessions` itself don't count.
 - `bmaya undo` reverts only the caller's own steps. Maya has one undo queue, so an agent can undo only while its own step is on top. If the latest change came from another client or from you in the Maya window, undo stops there and names it in `blocked_by` (a client label or `maya-ui`); with nothing undone it is an error. Selection changes and the callbacks Maya runs by itself, such as after an FBX import, don't count: undo steps over them. With `--force` the agent also undoes your UI changes that sit on top of its step. Another client's steps are never undone. In a Maya without a window `maya-ui` stands for a change no bmaya command made, such as one from a callback or a script.
-- `bmaya file new`, `bmaya file open` and `bmaya stop` are refused without `--force` when another client ran a command in that Maya during the last 10 minutes, or when the scene has unsaved changes. In a Maya without a window, where nobody edits in the UI, a scene that is only flagged modified is let through when `bmaya file status` would say `same: true`, with a `note` in the result; in a Maya with a window the flag alone still refuses, because `file status` does not compare every kind of edit (blend shape weights, constraints, render settings). `save` and `import` are not restricted.
+- `bmaya file new`, `bmaya file open` and `bmaya stop` are refused when another client ran a command in that Maya during the last 10 minutes, or when the scene has unsaved changes. `--discard` drops the unsaved changes of a scene only the caller worked in ([below](#dropping-your-own-unsaved-scene)); `--force` overrides every refusal, and an agent passes it only on your word. In a Maya without a window, where nobody edits in the UI, a scene that is only flagged modified is let through when `bmaya file status` would say `same: true`, with a `note` in the result; in a Maya with a window the flag alone still refuses, because `file status` does not compare every kind of edit (blend shape weights, constraints, render settings). `save` and `import` are not restricted.
+
+### Dropping your own unsaved scene
+
+`--discard` on `bmaya stop`, `bmaya file new` and `bmaya file open` drops the unsaved changes of a scene that only the caller worked in. It is the safe part of `--force`, so an agent may use it without asking. It is refused:
+
+- in a Maya with a window: that scene is yours;
+- when another client ran any command in that Maya, a read included, since the scene was opened, made new or saved;
+- like the command without it, when another client ran a command there during the last 10 minutes.
+
+The result says what went, in `discarded`: the `scene` (its path or `untitled`), how many nodes were `added`, `deleted`, `renamed` and `changed` as [`bmaya file status`](scene.md) counts them, up to 10 of their `names`, and changed scene `settings`. With no snapshot to compare with it says `"compared": false` instead of counts. The file on disk is not touched. With nothing unsaved the option changes nothing and there is no `discarded`.
+
+```bash
+bmaya file new --discard
+```
 
 ## Starting and stopping Maya
 
@@ -66,7 +80,7 @@ There are no timers. A Maya without a window runs until you stop it:
 bmaya stop
 ```
 
-`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--force`. It never closes a Maya that has a window; that one is yours to close. The result names the scene and says with `modified` whether unsaved changes were dropped.
+`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--discard`. It never closes a Maya that has a window; that one is yours to close. The result names the scene and says with `modified` whether unsaved changes were dropped.
 
 `stop` waits for the command Maya is running. When that command hangs, end the process instead:
 

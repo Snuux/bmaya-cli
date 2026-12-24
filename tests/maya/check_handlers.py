@@ -2237,8 +2237,8 @@ def check_scene_file() -> str:
     assert saved["scene"].endswith("scenes/check.ma") and saved["modified"] is False, saved
 
     cmds.polyCube(name="unsaved_change")
-    expect_error("scene_file", "force", action="new")
-    expect_error("scene_file", "force", action="open", path=saved["scene"])
+    expect_error("scene_file", "--discard", action="new")
+    expect_error("scene_file", "--discard", action="open", path=saved["scene"])
     reopened = call("scene_file", action="open", path=saved["scene"], force=True)
     assert not cmds.objExists("unsaved_change") and reopened["modified"] is False, reopened
 
@@ -2286,7 +2286,7 @@ def check_flag_only(scene: str) -> None:
     assert "unsaved changes" in refused.message, refused
     status.BASELINE.clear()
     cmds.file(modified=True)
-    expect_error("scene_file", "force", action="new")
+    expect_error("scene_file", "--discard", action="new")
     call("scene_file", action="new", force=True)
     cmds.polyCube(name="dense_stand_in")
     usual = status.SAMPLED_OVER
@@ -2294,7 +2294,7 @@ def check_flag_only(scene: str) -> None:
     try:
         status.take_baseline("check")
         cmds.file(modified=True)
-        expect_error("scene_file", "force", action="new")
+        expect_error("scene_file", "--discard", action="new")
     finally:
         status.SAMPLED_OVER = usual
     call("scene_file", action="new", force=True)
