@@ -1,9 +1,10 @@
 import argparse
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
 
-from bmaya_cli import __version__, agents, gltflib
+from bmaya_cli import __version__, agents, gltflib, scipylib
 from bmaya_cli.install import (
     InstallError,
     default_maya_app_dir,
@@ -151,7 +152,34 @@ def cmd_install(args: argparse.Namespace) -> int:
     print('  cmds.pluginInfo("bmaya_plugin.py", edit=True, autoload=True)')
     print()
     refresh_skill()
+    print()
+    install_wrap(target)
     return 0
+
+
+def install_wrap(target: Path) -> None:
+    """scipy for `bmaya wrap`. The module is in place by now, so nothing here fails the call."""
+    try:
+        wheel = scipylib.pinned_for(find_maya())
+    except InstallError as exc:
+        print(f"`bmaya wrap` stays without scipy: {exc}")
+        return
+    folder = scipylib.scipy_folder(target, wheel)
+    if scipylib.installed_version(folder) == wheel.version:
+        print(f"scipy {wheel.version} for `bmaya wrap` is already in {folder}")
+        return
+    print(f"Downloading scipy {wheel.version} for `bmaya wrap` (about 35 MB) from {wheel.url}")
+    sys.stdout.flush()
+    try:
+        scipylib.install_scipy(target, wheel)
+    except PermissionError as exc:
+        print(f"scipy was not installed, a running Maya seems to hold its files ({exc}).")
+        print("Run `bmaya install` again when that Maya is closed (`bmaya stop` ends one).")
+    except (InstallError, OSError, HTTPException) as exc:
+        print(f"scipy for `bmaya wrap` was not installed: {exc}")
+        print("Run `bmaya install` again when that is fixed.")
+    else:
+        print(f"Installed scipy {wheel.version} for `bmaya wrap` in {folder}")
 
 
 def install_gltf(target: Path, draco: bool = False) -> int:
@@ -188,20 +216,57 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if args.agents is not None:
         return 2 if refused_agents(args) else uninstall_skill(args.agents)
     target = resolve_app_dir(args.maya_app_dir)
-    what = gltflib.NAME if args.gltf else "bmaya"
+    if args.gltf:
+        return uninstall_gltf(target)
     try:
-        removed = gltflib.uninstall_library(target) if args.gltf else uninstall(target)
+        removed = uninstall(target)
+        for path in removed:
+            print(f"Removed {path}")
+        scipy_removed = scipylib.uninstall_scipy(target)
+    except PermissionError as exc:
+        print(f"Uninstall failed: a running Maya seems to hold scipy ({exc}).", file=sys.stderr)
+        print("hint: `bmaya stop` or close Maya, then `bmaya uninstall` again.", file=sys.stderr)
+        return 1
+    except (InstallError, OSError) as exc:
+        print(f"Uninstall failed: {exc}", file=sys.stderr)
+        return 1
+    for path in scipy_removed:
+        print(f"Removed {path}")
+    if not removed and not scipy_removed:
+        print(f"bmaya is not installed in {target}")
+        return 0
+    print("Restart Maya to stop the bridge.")
+    return 0
+
+
+def uninstall_gltf(target: Path) -> int:
+    try:
+        removed = gltflib.uninstall_library(target)
     except (InstallError, OSError) as exc:
         print(f"Uninstall failed: {exc}", file=sys.stderr)
         return 1
     if not removed:
-        print(f"{what} is not installed in {target}")
-        return 0
+        print(f"{gltflib.NAME} is not installed in {target}")
     for path in removed:
         print(f"Removed {path}")
-    if not args.gltf:
-        print("Restart Maya to stop the bridge.")
     return 0
+
+
+def report_wrap(target: Path) -> None:
+    try:
+        wheel = scipylib.pinned_for(find_maya())
+    except InstallError as exc:
+        print(f"Wrap: not supported: {exc}")
+        return
+    folder = scipylib.scipy_folder(target, wheel)
+    found = scipylib.installed_version(folder)
+    if found is None:
+        print("Wrap: scipy is not installed; `bmaya install` adds it.")
+    elif found != wheel.version:
+        print(f"Wrap: scipy {found} is installed but this bmaya pins {wheel.version}.")
+        print("  Run `bmaya install` again.")
+    else:
+        print(f"Wrap: ready, scipy {found} in {folder}")
 
 
 def report_gltf(target: Path) -> None:
@@ -254,6 +319,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print("  Run `bmaya install` again, then restart Maya.")
     else:
         print(f"Module: installed, version {version}, in {paths.module_dir}")
+    report_wrap(target)
     report_gltf(target)
     report_skill()
 

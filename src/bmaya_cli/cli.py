@@ -1991,7 +1991,9 @@ def build_parser() -> argparse.ArgumentParser:
         "install",
         "cmd_install",
         "install the Maya module, or with --agents the skill for AI agents",
-        "Copies the bmaya module into the Maya user folder, so a Maya you open has the bridge.\n\n"
+        "Copies the bmaya module into the Maya user folder, so a Maya you open has the bridge.\n"
+        "It also puts scipy there for `bmaya wrap` (Maya 2027 on Windows): the first time it\n"
+        "downloads about 35 MB from PyPI. Without it the module is still installed.\n\n"
         "--agents instead tells the AI agents on this machine about bmaya: it writes the bmaya\n"
         "skill (SKILL.md, agentskills.io) into ~/.agents/skills, which Codex, Cursor, Gemini\n"
         "CLI, Copilot, OpenCode and most others read, and into the folder of every agent found\n"
@@ -2035,6 +2037,8 @@ def build_parser() -> argparse.ArgumentParser:
         "uninstall",
         "cmd_uninstall",
         "remove the Maya module, or with --agents the skill for AI agents",
+        "Removes the bmaya module and the scipy that `bmaya install` added for `bmaya wrap`.\n"
+        "A Maya that has used `wrap` holds that scipy: close it first (`bmaya stop`).",
         module="admin",
         for_maya=False,
     )
@@ -2052,6 +2056,8 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor",
         "cmd_doctor",
         "check the install and the running Mayas (plain text)",
+        "Says what is installed (module, scipy for `wrap`, glTF library, agent skill), which\n"
+        "Maya would be started and which run.",
         module="admin",
         for_maya=False,
     )
