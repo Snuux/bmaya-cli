@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from bmaya_cli import journal
+from bmaya_cli import journal, scipylib
 
 CRASH_CODE = "import maya.cmds as cmds\nfor i in range(10):\n    cmds.polyCube()\n" + "x = 1\n" * 6
 ALIVE = {333}
@@ -57,3 +57,13 @@ def logs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         handle.write('{"t": "2026-11-12T08:00:01", "event": "sta')
     (logs / "server-555.log").write_text("not a journal\n", encoding="utf-8")
     return logs
+
+
+@pytest.fixture(autouse=True)
+def no_scipy_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A plain `install` downloads scipy; no test reaches the network."""
+
+    def offline(url: str) -> bytes:
+        raise OSError("tests do not reach the network")
+
+    monkeypatch.setattr(scipylib, "download", offline)

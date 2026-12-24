@@ -29,7 +29,7 @@ git clone https://github.com/Snuux/bmaya-cli.git
 uv tool install ./bmaya-cli
 ```
 
-That is enough for a Maya without a window. To also use a Maya you open yourself, copy the bridge into it and restart Maya:
+That is enough for a Maya without a window. To also use a Maya you open yourself, copy the bridge into it and restart Maya. The same command installs scipy for `bmaya wrap` (Maya 2027; the first time it downloads about 35 MB):
 
 ```bash
 bmaya install
@@ -121,7 +121,7 @@ The bridge listens on `127.0.0.1` only, on a random port, and every request carr
 
 ```bash
 bmaya uninstall --agents
-bmaya uninstall
+bmaya uninstall        # the module and scipy
 uv tool uninstall bmaya-cli
 ```
 

@@ -6,15 +6,14 @@ another release means changing VERSION, URL and SHA256 together.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import shutil
 import subprocess
-import urllib.request
 import zipfile
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 
+from bmaya_cli.fetching import Fetch, checked, download, safe_member
 from bmaya_cli.install import (
     InstallError,
     ModulePaths,
@@ -32,8 +31,6 @@ SHA256 = "a20857f90aaa07d58141106d7968a9840226d57fc5fc1e051a392b9b01515923"
 SOURCE = "https://github.com/Snuux/maya-glb-io"
 ARCHIVE_ROOT = "maya-glb-io"
 KEPT = ("scripts", "plug-ins", "LICENSE", "CHANGELOG.md", "README.md")
-DOWNLOAD_SECONDS = 60
-USER_AGENT = "bmaya-cli"
 # The library puts the Draco decoder (the DracoPy wheel) here, one folder per Python version.
 DRACO_DIR = "draco"
 DRACO_SECONDS = 360
@@ -46,7 +43,6 @@ DRACO_SCRIPT = (
     "sys.exit(0 if ok else 1)\n"
 )
 
-Fetch = Callable[[str], bytes]
 Run = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
@@ -54,27 +50,9 @@ def library_paths(app_dir: Path) -> ModulePaths:
     return module_paths(app_dir, MODULE_NAME)
 
 
-def download(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(request, timeout=DOWNLOAD_SECONDS) as response:
-        return response.read()
-
-
-def checked(data: bytes) -> bytes:
-    digest = hashlib.sha256(data).hexdigest()
-    if digest != SHA256:
-        raise InstallError(
-            f"The downloaded {NAME} archive has checksum {digest}, not the pinned {SHA256}. "
-            "Nothing was installed."
-        )
-    return data
-
-
 def member_path(name: str) -> PurePosixPath | None:
     """Where an archive member goes inside the module folder; None for what is not kept."""
-    path = PurePosixPath(name)
-    if path.is_absolute() or ".." in path.parts or "\\" in name or ":" in name:
-        raise InstallError(f"The {NAME} archive holds an unsafe path: {name}")
+    path = safe_member(name, NAME)
     if len(path.parts) < 2 or path.parts[0] != ARCHIVE_ROOT:
         return None
     inner = PurePosixPath(*path.parts[1:])
@@ -110,7 +88,7 @@ def render_mod(module_dir: Path) -> str:
 def install_library(app_dir: Path, fetch: Fetch | None = None) -> ModulePaths:
     paths = library_paths(app_dir)
     refuse_link(paths.module_dir)
-    data = checked((fetch or download)(URL))
+    data = checked((fetch or download)(URL), SHA256, NAME)
     staging = paths.module_dir.with_name(MODULE_NAME + ".new")
     if staging.exists():
         shutil.rmtree(staging)
