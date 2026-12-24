@@ -650,7 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=(0, ""),
         metavar="N|WxH",
         help="longest side of the views in pixels (default 1600; 1280x720 takes 1280); "
-        "the legend adds a strip below",
+        "the legend adds a strip below, a low model makes the sheet shorter",
     )
     views.add_argument(
         "--compare",

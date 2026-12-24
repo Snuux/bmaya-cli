@@ -43,7 +43,7 @@ NAMES_SHOWN = 200
 # Leaves the bridge time to draw the sheet before it answers with a Timeout.
 SWEEP_SECONDS = 25.0
 BASE_FORM = "base form"
-RING = (230, 30, 40)
+RING = (226, 38, 54)
 
 Faces = tuple[np.ndarray, np.ndarray]
 
@@ -286,7 +286,7 @@ def draw_rings(
 
     gui = qt_gui()
     core = qt_core()
-    radius = max(5.0, image.width() / 70.0)
+    radius = max(6.0, image.width() / 60.0)
     rings = {
         number: core.QRectF(x - radius, y - radius, 2 * radius, 2 * radius)
         for number, (x, y) in spots.items()
@@ -298,15 +298,21 @@ def draw_rings(
         font.setPixelSize(max(10, image.width() // 50))
         font.setBold(True)
         painter.setFont(font)
-        painter.setPen(gui.QPen(gui.QColor(*RING), 1.6))
+        for width, color in ((5.0, gui.QColor(255, 255, 255, 235)), (2.2, gui.QColor(*RING))):
+            painter.setPen(gui.QPen(color, width))
+            for ring in rings.values():
+                painter.drawEllipse(ring)
+
         metrics = painter.fontMetrics()
         taken = list(rings.values())
         for number, ring in rings.items():
-            painter.drawEllipse(ring)
-            size = (metrics.horizontalAdvance(str(number)) + 4, metrics.height() - 2)
+            high = metrics.height()
+            size = (max(high, metrics.horizontalAdvance(str(number)) + 10), high)
             box = free_box(ring, size, taken, image)
             taken.append(box)
-            painter.fillRect(box, gui.QColor(255, 255, 255, 225))
+            painter.setPen(gui.QPen(gui.QColor(255, 255, 255), 1.5))
+            painter.setBrush(gui.QColor(*RING))
+            painter.drawRoundedRect(box, high / 2.0, high / 2.0)
             painter.drawText(box, core.Qt.AlignCenter, str(number))
     finally:
         painter.end()

@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy as np
 from checks_zebra import DENTED, RADIUS, ball, push_in, vertex_near
-from harness import assert_read_only, call, expect_error
+from harness import assert_read_only, call, expect_error, pixels_of
 from maya import cmds
 
 # Spots on the ball that `--views front` sees, far enough apart to break on their own.
@@ -33,13 +33,8 @@ def number_of(vertex: str) -> int:
 
 def ring_pixels(path: str) -> np.ndarray:
     """Which pixels are the red of a ring, rows by columns. Smoothed text has only faint red."""
-    from bmaya_bridge.handlers._qt import qt_gui
-
-    gui = qt_gui()
-    image = gui.QImage(path).convertToFormat(gui.QImage.Format_RGB32)
-    data = np.frombuffer(image.constBits(), dtype=np.uint8)
-    pixels = data.reshape(image.height(), image.width(), 4).astype(int)
-    return pixels[:, :, 2] - pixels[:, :, 1] > RED
+    pixels = pixels_of(path)
+    return pixels[:, :, 0] - pixels[:, :, 1] > RED
 
 
 def bulge(name: str, target: str, spot: tuple[float, float, float], push: float = 1.0) -> str:

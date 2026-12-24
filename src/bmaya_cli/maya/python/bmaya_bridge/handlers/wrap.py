@@ -441,8 +441,6 @@ def points_step(summary: dict[str, Any], base: str, target: str, drawn: bool) ->
 
 def draw_points(summary: dict[str, Any], plan: dict[str, Any], params: dict[str, Any]) -> None:
     """The sheet mwrap planned: each tile a straight view of one mesh, gridded, points marked."""
-    from bmaya_bridge.handlers.views import legend_strip
-
     tiles = plan["tiles"]
     columns = int(plan["columns"])
     tile = max(240, int_param(params, "max_size", 1600, 400, 4000) // columns)
@@ -460,11 +458,15 @@ def draw_points(summary: dict[str, Any], plan: dict[str, Any], params: dict[str,
             with _state.holding(others_hidden([mesh]), None):
                 for index in indices:
                     drawn[index] = point_tile(tiles[index], tile, light, offscreen)
-    images = [(entry["title"], drawn[index]) for index, entry in enumerate(tiles)]
+    images = [
+        (entry["title"], _images.under_label(drawn[index])) for index, entry in enumerate(tiles)
+    ]
     legend = [{"name": name, "color": hex_color(color)} for name, color in POINT_LEGEND]
     path = _images.new_image_path("wrap_points")
-    footer = legend_strip(legend, columns * tile, tile)
-    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer)
+    footer = _images.legend_strip(legend, columns * tile, tile)
+    width, height = _images.compose_sheet(
+        images, columns, (tile, images[0][1].height()), path, footer
+    )
     summary.update({"path": path, "width": width, "height": height})
     if plan.get("more"):
         summary["not_drawn"] = plan["more"]

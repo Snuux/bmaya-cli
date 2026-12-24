@@ -9,7 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from harness import WORK_DIR, assert_read_only, call, expect_error
+import numpy as np
+from harness import WORK_DIR, assert_read_only, call, expect_error, pixels_of
 
 FOLDER = Path(__file__).parent
 
@@ -808,6 +809,9 @@ def pixel(path: str, x: int, y: int) -> tuple[int, int, int]:
 
 
 def check_get_model_views() -> str:
+    from bmaya_bridge import softrender
+    from bmaya_bridge.handlers._common import hex_color
+
     outer = cmds.polyCube(name="views_outer", width=2, height=2, depth=2)[0]
     inner = cmds.polyCube(name="views_inner", width=0.5, height=0.5, depth=0.5)[0]
     dense = cmds.polySphere(name="views_dense", subdivisionsX=200, subdivisionsY=200)[0]
@@ -818,11 +822,14 @@ def check_get_model_views() -> str:
         nodes = sorted(cmds.ls())
         sheet = assert_read_only("get_model_views", names=names, max_size=800)
         assert sheet["width"] == 800 and 800 < sheet["height"] < 860, sheet
-        assert pixel(sheet["path"], 790, 4) == (236, 236, 236), "the legend covers the tiles"
-        assert pixel(sheet["path"], 790, sheet["height"] - 4) == (40, 40, 40), sheet
+        assert pixel(sheet["path"], 790, 4) == softrender.BACKGROUND, "the legend covers the tiles"
+        swatches = {pixel(sheet["path"], 20, sheet["height"] - up) for up in range(1, 40)}
+        assert softrender.part_color(0) in swatches, f"no legend under the tiles: {swatches}"
         assert sheet["views"] == ["front", "right", "top", "persp"], sheet
         assert sheet["size"] == [2, 2, 2] and sheet["wire"] is True, sheet
-        assert sheet["parts"][0] == {"name": outer, "color": "#1f77b4"}, sheet
+        assert sheet["parts"][0] == {"name": outer, "color": hex_color(softrender.part_color(0))}, (
+            sheet
+        )
         assert sheet["shown"] == 2 and sheet["total"] == 2, sheet
         red, _, blue = pixel(sheet["path"], 170, 230)
         assert blue > red + 60, f"the front tile does not show the outer part's color: {red} {blue}"
@@ -861,7 +868,7 @@ def check_get_model_views() -> str:
                 "get_model_views", names=tower, views="front,top", section="y", max_size=900
             )
             assert turned["up"] == "z" and turned["views"][-1] == "section y=0", turned
-            background = (236, 236, 236)
+            background = softrender.BACKGROUND
             assert pixel(turned["path"], 150, 45) != background, "front does not look along Y"
             assert pixel(turned["path"], 45, 150) == background, "front shows the tower lying"
             assert pixel(turned["path"], 345, 150) != background, "top does not look down Z"
@@ -893,7 +900,8 @@ def check_get_model_views() -> str:
             big = cmds.polyCube(name="views_metres", width=2, height=2, depth=2)[0]
             metric = call("get_model_views", names=big, views="front", section="x=0.5")
             assert metric["size"] == [2, 2, 2] and metric["section"]["at"] == 0.5, metric
-            assert color_count(metric["path"], (31, 119, 180), 60) > 0.05 * metric["width"] ** 2
+            blue = color_count(metric["path"], softrender.part_color(0), 60)
+            assert blue > 0.05 * metric["width"] ** 2, blue
             Path(metric["path"]).unlink()
             cmds.delete(big)
         finally:
@@ -927,6 +935,8 @@ def check_material_views(outer: str, inner: str) -> None:
 
 
 def check_compare_views(outer: str) -> None:
+    from bmaya_bridge.handlers import views_compare
+
     wide = cmds.duplicate(outer, name="views_wide")[0]
     cmds.scale(1.5, 1, 1, wide)
     cmds.move(5, 0, 0, wide)
@@ -939,13 +949,14 @@ def check_compare_views(outer: str) -> None:
             views="front,right",
             max_size=900,
         )
-        assert both["width"] == 900 and 600 < both["height"] < 660, both
+        assert both["width"] == 900 and 450 < both["height"] < 660, both
         found = both["compare"]
         assert found["first"] == outer and found["second"] == wide, found
         assert found["moved"] == [-5, 0, 0], found
         assert abs(found["differ"]["front"] - 1 / 3) < 0.03, found
         assert found["differ"]["right"] < 0.02, found
-        assert color_count(both["path"], (255, 127, 14), 40) > 0.01 * 900 * 600, "no orange"
+        orange = color_count(both["path"], views_compare.ONLY_SECOND, 40)
+        assert orange > 0.01 * 900 * 600, "no orange"
 
         call("diff_mesh", name=outer, mark=True)
         cmds.move(0, 1, 0, outer + ".vtx[2:3]", relative=True)
@@ -968,7 +979,8 @@ def check_compare_views(outer: str) -> None:
         tall = assert_read_only(
             "get_model_views", names=outer, compare=wide, views="all", max_size=800
         )
-        assert tall["width"] <= 800 and tall["height"] < 860, tall
+        # Three entries under each other in a legend 300 px wide.
+        assert tall["width"] <= 800 and tall["height"] < 890, tall
 
         expect_error("get_model_views", "no mark", names=wide, compare="mark")
         expect_error(
@@ -2502,31 +2514,18 @@ def check_sampling() -> str:
     return "IK end, expression, restored time and selection, deadline ok"
 
 
-def bright_centroid(path: str) -> tuple[float, float]:
-    from PySide6 import QtGui
+def bright_pixels(path: str) -> np.ndarray:
+    return pixels_of(path).mean(axis=2) > 200
 
-    image = QtGui.QImage(path)
-    xs = ys = count = 0.0
-    for y in range(image.height()):
-        for x in range(image.width()):
-            if QtGui.qGray(image.pixel(x, y)) > 200:
-                xs += x + 0.5
-                ys += y + 0.5
-                count += 1
-    assert count, f"no bright pixels in {path}"
-    return xs / count, ys / count
+
+def bright_centroid(path: str) -> tuple[float, float]:
+    ys, xs = np.nonzero(bright_pixels(path))
+    assert len(xs), f"no bright pixels in {path}"
+    return float(xs.mean()) + 0.5, float(ys.mean()) + 0.5
 
 
 def bright_count(path: str) -> int:
-    from PySide6 import QtGui
-
-    image = QtGui.QImage(path)
-    return sum(
-        1
-        for y in range(image.height())
-        for x in range(image.width())
-        if QtGui.qGray(image.pixel(x, y)) > 200
-    )
+    return int(bright_pixels(path).sum())
 
 
 def build_marker(point: tuple[float, float, float]) -> str:
@@ -3275,19 +3274,12 @@ def finger_mesh(name: str, heights: list[float], x: float) -> str:
 
 
 def color_count(path: str, color: tuple[int, int, int], spread: int = 25) -> int:
-    from PySide6 import QtGui
-
-    image = QtGui.QImage(path)
-    found = 0
-    for y in range(image.height()):
-        for x in range(image.width()):
-            pixel = QtGui.QColor(image.pixel(x, y))
-            if close_to((pixel.red(), pixel.green(), pixel.blue()), color, spread):
-                found += 1
-    return found
+    return int((np.abs(pixels_of(path) - np.array(color)) <= spread).all(axis=2).sum())
 
 
 def check_get_topology() -> str:
+    from bmaya_bridge.handlers import topology
+
     heights = [0.0, 0.25, 0.5, 1.1, 1.35, 1.6, 2.1]
     first = finger_mesh("topo_a", heights, 0.0)
     try:
@@ -3315,7 +3307,7 @@ def check_get_topology() -> str:
         assert picture["views"] == ["front"] and picture["width"] > 0, picture
         image = Path(picture["path"])
         assert image.is_file(), picture
-        orange = color_count(str(image), (255, 127, 14))
+        orange = color_count(str(image), topology.TUBE_COLORS[0])
         close = call("get_topology", name=first, image=True, views="front", tubes="0")
         Path(close["path"]).unlink()
         expect_error("get_topology", "no tube 4", name=first, image=True, tubes="4")
@@ -3380,6 +3372,7 @@ def uv_material(mesh: str, color: str, normal: str) -> list[str]:
 
 def check_check_lods() -> str:
     from bmaya_bridge import lodcheck
+    from bmaya_bridge.handlers import _silhouette
 
     def sphere(name: str, radius: float, sides: int) -> str:
         made = cmds.polySphere(
@@ -3428,7 +3421,7 @@ def check_check_lods() -> str:
         assert any(text.startswith("lod_src_lod2") for text in found["issues"]), found["issues"]
         image = Path(found["path"])
         assert image.is_file() and found["width"] > 0, found
-        red = color_count(str(image), (214, 39, 40))
+        red = color_count(str(image), _silhouette.COLORS[_silhouette.LOST])
         image.unlink()
         assert red > 1000, f"the lost ring of lod_src_lod2 is not drawn: {red} red pixels"
 
@@ -4071,13 +4064,6 @@ def check_held_state() -> str:
         cmds.currentTime(1)
 
 
-def tile_of(path: str, column: int, row: int, size: int) -> bytes:
-    from bmaya_bridge.handlers._qt import qt_gui
-
-    image = qt_gui().QImage(path).copy(column * size, row * size, size, size)
-    return bytes(image.constBits())
-
-
 def check_views_rows() -> str:
     made = arm_rig()
     cmds.setKeyframe("lo_r", attribute="rotateY", time=1, value=0)
@@ -4088,10 +4074,16 @@ def check_views_rows() -> str:
         sheet = assert_read_only(
             "get_model_views", names="arm_r", views="front,top", rows=rows, max_size=600
         )
-        assert sheet["width"] == 400 and 600 < sheet["height"] < 680, sheet
+        # The arm is flat, so the rows are cut to it; the legend adds a strip.
+        assert sheet["width"] == 400 and 300 < sheet["height"] < 600, sheet
         assert [row["label"] for row in sheet["rows"]] == ["as is", *rows[1:]], sheet["rows"]
         assert sheet["rows"][2]["set"] == {"lo_r.rz": [0, 90], "up_r.ry": [0, -40]}, sheet
-        assert tile_of(sheet["path"], 0, 0, 200) != tile_of(sheet["path"], 0, 1, 200)
+        bare = call("get_model_views", names="arm_r", views="front", rows=rows, style="silhouette")
+        height, rest = divmod(bare["height"], 3)
+        assert rest == 0 and height < bare["width"], f"rows are not cut alike: {bare}"
+        label = 40
+        tiles = pixels_of(bare["path"]).reshape(3, height, bare["width"], 3)[:, label:]
+        assert (tiles[0] != tiles[1]).any(), "the held state changed nothing in the picture"
         assert cmds.getAttr("lo_r.rotateZ") == 0 and cmds.getAttr("up_r.rotateY") == 0
 
         single = call("get_model_views", names="arm_r", views="front", max_size=400)

@@ -13,11 +13,11 @@ An agent builds geometry with `bmaya exec` and `maya.cmds` like any other change
 | `top`, `bottom` | +Y, -Y |
 | `persp`, `persp-back` | three-quarter from the front right, and from behind |
 
-The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up scene the views turn with the up axis. The straight-on views are orthographic and carry the width and height of what they show, in scene units. `--size` sets the longest side of the sheet (default 1600), so fewer views mean bigger tiles.
+The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up scene the views turn with the up axis. The straight-on views are orthographic and carry the width and height of what they show, in scene units. `--size` sets the longest side of the sheet (default 1600), so fewer views mean bigger tiles. Lines of tiles are cut to the height of what is in them, so the sheet of a low, wide model is shorter; its scale stays. With `--row` or `--frames` all lines are cut alike.
 
 | Style | Shows |
 |---|---|
-| `parts` (default) | A color per mesh, edges on top. `parts` in the result maps names to colors. A face seen from behind is dark, so reversed normals stand out. |
+| `parts` (default) | A color per mesh, edges on top, hollows a little darker. `parts` in the result maps names to colors. A face seen from behind is dark, so reversed normals stand out. |
 | `silhouette` | The outline alone, black on light. |
 | `xray` | Pale surfaces and every edge, hidden ones too. |
 | `materials` | A color per material (the surface shader's name), edges on top; a mesh with several materials is cut into one part per material. `parts` in the result lists materials with `meshes`, `shown` and `total` count materials. |

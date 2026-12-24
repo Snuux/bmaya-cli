@@ -1,17 +1,14 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
 from typing import Any
 
+import numpy as np
 from maya import cmds
 
 from bmaya_bridge import softrender, uvcheck
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import (
-    _sampling,
-    viewport,
-)
+from bmaya_bridge.handlers import _finish, _images, _sampling
 from bmaya_bridge.handlers._common import (
     bool_param,
     hex_color,
@@ -28,10 +25,10 @@ from bmaya_bridge.handlers.views import (
     DRAW_SECONDS,
     MAX_WORK,
     ON_LIGHT,
+    SMOOTH_WORK,
     Tile,
     annotate,
     drawable,
-    legend_strip,
     parse_style,
     parse_views,
     part_name,
@@ -107,12 +104,8 @@ def names_of(meshes: list[str]) -> str:
 
 def recolor(canvas: softrender.Canvas, color: softrender.Color) -> None:
     """Silhouettes are drawn near black; in a comparison each side keeps its own color."""
-    old = softrender.pack(softrender.SILHOUETTE)
-    new = softrender.pack(color)
-    pixels = canvas.pixels
-    for index in range(len(pixels)):
-        if pixels[index] == old:
-            pixels[index] = new
+    pixels = np.frombuffer(canvas.pixels, dtype=np.uint32)
+    pixels[pixels == softrender.pack(softrender.SILHOUETTE)] = softrender.pack(color)
 
 
 def shifted(part: softrender.Part, offset: Vec) -> softrender.Part:
@@ -128,28 +121,20 @@ def center_of(box: Box) -> Vec:
     )
 
 
-def overlay(
-    first: Sequence[float], second: Sequence[float], size: int
-) -> tuple[softrender.Canvas, float]:
-    """Both silhouettes, given by their depth buffers, on one canvas: grey where both cover,
-    a side's own color where only it does; also the share of covered texels where they
-    disagree."""
-    out = softrender.Canvas(size, size)
-    both = only = 0
-    for index in range(size * size):
-        one = first[index] != softrender.NOWHERE
-        two = second[index] != softrender.NOWHERE
-        if one and two:
-            out.pixels[index] = softrender.pack(BOTH)
-            both += 1
-        elif one:
-            out.pixels[index] = softrender.pack(ONLY_FIRST)
-            only += 1
-        elif two:
-            out.pixels[index] = softrender.pack(ONLY_SECOND)
-            only += 1
-    covered = both + only
-    return out, (only / float(covered) if covered else 0.0)
+def overlay(first: softrender.Canvas, second: softrender.Canvas) -> tuple[softrender.Canvas, float]:
+    """Both silhouettes on one canvas: grey where both cover, a side's own color where only it
+    does; also the share of covered texels where they disagree."""
+    one, two = (
+        np.frombuffer(canvas.depth, dtype=np.float64) != softrender.NOWHERE
+        for canvas in (first, second)
+    )
+    out = softrender.Canvas(first.width, first.height)
+    pixels = np.frombuffer(out.pixels, dtype=np.uint32)
+    pixels[one & two] = softrender.pack(BOTH)
+    pixels[one & ~two] = softrender.pack(ONLY_FIRST)
+    pixels[two & ~one] = softrender.pack(ONLY_SECOND)
+    covered = int((one | two).sum())
+    return out, (int((one != two).sum()) / float(covered) if covered else 0.0)
 
 
 def compare_views(params: dict[str, Any]) -> dict[str, Any]:
@@ -214,10 +199,13 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
     first_name = names_of(first_meshes)
     unit = cmds.currentUnit(query=True, linear=True)
     tiles = [Tile(name, name, False) for name in views]
+    scale = 2 if triangles * len(views) * 3 <= SMOOTH_WORK else 1
+    pixels = tile * scale
     images = []
     differ = {}
     deadline = time.perf_counter() + DRAW_SECONDS
-    with scene_kept(), view_cameras(tiles, scene_box) as cameras:
+    every_point = np.concatenate([np.array(part.points) for part in first + second]) * per_unit
+    with scene_kept(), view_cameras(tiles, scene_box, every_point) as cameras:
         for index, entry in enumerate(tiles):
             if time.perf_counter() > deadline:
                 raise BridgeError(
@@ -232,29 +220,29 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
                 (second_name, second, second_box, ONLY_SECOND),
             )
             for name, parts, own_box, color in sides:
-                canvas = softrender.render(parts, view, tile, tile, style, wire)
+                canvas = softrender.render(parts, view, pixels, pixels, style, wire, scale)
+                outlines.append(canvas)
                 if style == "silhouette":
-                    outlines.append(canvas.depth)
                     recolor(canvas, color)
                 else:
-                    plain = softrender.render(parts, view, tile, tile, "silhouette", False)
-                    outlines.append(plain.depth)
+                    _finish.finish(canvas, view, scale, hollows=style == "parts")
                 image = to_image(canvas, tile)
                 annotate(image, view, own_box, unit, ON_LIGHT)
                 images.append((f"{entry.label}: {name}", image))
-            both, share = overlay(outlines[0], outlines[1], tile)
+            both, share = overlay(outlines[0], outlines[1])
             differ[entry.label] = rnd(share, 4)
             image = to_image(both, tile)
             annotate(image, view, box, unit, ON_LIGHT)
             images.append((f"{entry.label}: both", image))
-    path = viewport.new_image_path("compare")
+    path = _images.new_image_path("compare")
     legend = [
         {"name": first_name, "color": hex_color(ONLY_FIRST)},
         {"name": second_name, "color": hex_color(ONLY_SECOND)},
         {"name": "both", "color": hex_color(BOTH)},
     ]
-    footer = legend_strip(legend, 3 * tile, tile)
-    width, height = viewport.compose_sheet(images, 3, (tile, tile), path, footer)
+    footer = _images.legend_strip(legend, 3 * tile, tile)
+    images, heights = _images.trimmed(images, 3, tile)
+    width, height = _images.compose_sheet(images, 3, (tile, tile), path, footer, heights)
     result: dict[str, Any] = {
         "path": path,
         "width": width,
