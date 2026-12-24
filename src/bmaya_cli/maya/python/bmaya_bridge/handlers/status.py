@@ -11,6 +11,7 @@ import json
 import operator
 import os
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -44,7 +45,9 @@ KEPT_KINDS = (
 )
 CHANNELS = ("translate", "rotate", "scale", "shear", "rotateAxis")
 JOINT_PLUGS = ("jointOrient", "preferredAngle")
+NUMBERS = (om.MFn.kNumericAttribute, om.MFn.kUnitAttribute, om.MFn.kEnumAttribute)
 SHADERS: list[frozenset[str]] = []
+TYPE_ATTRIBUTES: dict[str, int] = {}
 
 
 class Baseline(NamedTuple):
@@ -104,7 +107,7 @@ def transform_sig(obj: om.MObject, fn: om.MFnDependencyNode) -> Signature:
     sig["visibility"] = fn.findPlug("visibility", False).asBool()
     dag = om.MFnDagNode(obj)
     sig["parent"] = uuid_of(dag.parent(0)) if dag.parentCount() else ""
-    return sig
+    return {**sig, **added_sig(fn)}
 
 
 def spread(count: int) -> range:
@@ -223,22 +226,116 @@ def skin_sig(obj: om.MObject) -> Signature:
     return {"weights": scenediff.checksum(flat, 5), "influences": len(skin.influenceObjects())}
 
 
-def shader_sig(fn: om.MFnDependencyNode) -> Signature:
-    """The material's own numbers (colors, weights, roughness...), not those that come from
-    a connected texture."""
+def blend_sig(fn: om.MFnDependencyNode) -> Signature:
+    """The weights set by hand, the painted maps and the points every target stores. A target
+    whose mesh is still in the scene is compared as that mesh."""
+    painted = []
+    stored = []
+    geometries = fn.findPlug("inputTarget", False)
+    for geometry in elements(geometries):
+        painted += numbers(geometry.child(fn.attribute("baseWeights")))
+        for group in elements(geometry.child(fn.attribute("inputTargetGroup"))):
+            painted += numbers(group.child(fn.attribute("targetWeights")))
+            for item in elements(group.child(fn.attribute("inputTargetItem"))):
+                if not item.child(fn.attribute("inputGeomTarget")).isDestination:
+                    stored.append(target_points(fn, item))
+
+    weights = fn.findPlug("weight", False)
+    sig: Signature = {
+        **settings_sig(fn),
+        "names": tuple(cmds.aliasAttr(fn.name(), query=True) or ()),
+        # Reading a weight can make its element, so one at 0 is the same as none.
+        "weights": tuple(
+            (plug.logicalIndex(), scenediff.rounded(plug.asDouble()))
+            for plug in elements(weights)
+            if not plug.isDestination and plug.asDouble()
+        ),
+        "painted": scenediff.checksum(painted, 5),
+    }
+    total = sum(len(points) for points, _ in stored)
+    step = max(1, total // SAMPLES) if total > SAMPLED_OVER else 1
+    if step > 1:
+        sig["sampled"] = True
+    sig["targets"] = tuple(
+        (len(points), scenediff.checksum(flat_points(points, step)), scenediff.checksum(moved))
+        for points, moved in stored
+    )
+    return sig
+
+
+def elements(array: om.MPlug) -> list[om.MPlug]:
+    return [array.elementByPhysicalIndex(index) for index in range(array.numElements())]
+
+
+def numbers(array: om.MPlug) -> list[float]:
+    out: list[float] = []
+    for plug in elements(array):
+        out += (plug.logicalIndex(), plug.asDouble())
+    return out
+
+
+def target_points(fn: om.MFnDependencyNode, item: om.MPlug) -> tuple[Sequence[om.MPoint], Any]:
+    """How far a target moves its vertices, and which ones those are."""
+    try:
+        points = item.child(fn.attribute("inputPointsTarget")).asMObject()
+        moved = item.child(fn.attribute("inputComponentsTarget")).asMObject()
+    except RuntimeError:  # a target nothing was ever stored in
+        return (), ()
+    groups = om.MFnComponentListData(moved)
+    vertices: list[int] = []
+    for index in range(groups.length()):
+        vertices += om.MFnSingleIndexedComponent(groups.get(index)).getElements()
+    # array() is a view of the data's own memory: without a copy Maya crashes once it is freed.
+    data = om.MFnPointArrayData(points)
+    return om.MPointArray(data.array()), vertices
+
+
+def flat_points(points: Sequence[om.MPoint], step: int) -> list[float]:
+    picked = points if step == 1 else [points[index] for index in range(0, len(points), step)]
+    return list(itertools.chain.from_iterable(map(tuple, picked)))
+
+
+def settings_sig(fn: om.MFnDependencyNode) -> Signature:
+    """The node's own numbers (a material's color, a light's intensity, a camera's lens...), not
+    those that come from a connection."""
     values = []
     for index in range(fn.attributeCount()):
-        attribute = fn.attribute(index)
-        if not attribute.hasFn(om.MFn.kNumericAttribute):
-            continue
-        plug = fn.findPlug(attribute, False)
-        if plug.isArray or plug.isDestination or not om.MFnAttribute(attribute).writable:
-            continue
-        try:
-            values.append(plug.asDouble())
-        except RuntimeError:
-            continue
+        value = own_value(fn, fn.attribute(index))
+        if isinstance(value, float):
+            values.append(value)
     return {"settings": scenediff.checksum(values, 4)}
+
+
+def added_sig(fn: om.MFnDependencyNode) -> Signature:
+    """Attributes the node type does not have: a rig's switches, a constraint's weights, tags.
+    Counting first keeps the many nodes without any cheap."""
+    kind = fn.typeName
+    if kind not in TYPE_ATTRIBUTES:
+        TYPE_ATTRIBUTES[kind] = om.MNodeClass(kind).attributeCount
+    if fn.attributeCount() == TYPE_ATTRIBUTES[kind]:
+        return {}
+    values = {}
+    for index in range(fn.attributeCount()):
+        attribute = fn.attribute(index)
+        if fn.attributeClass(attribute) == om.MFnDependencyNode.kLocalDynamicAttr:
+            values[om.MFnAttribute(attribute).name] = own_value(fn, attribute)
+    return {"attributes": tuple(sorted(values.items()))}
+
+
+def own_value(fn: om.MFnDependencyNode, attribute: om.MObject) -> float | str | None:
+    """A number or a text set on the node itself; None for a connected, computed or other one."""
+    text = attribute.hasFn(om.MFn.kTypedAttribute)
+    if not text and not any(attribute.hasFn(kind) for kind in NUMBERS):
+        return None
+    if text and om.MFnTypedAttribute(attribute).attrType() != om.MFnData.kString:
+        return None
+    plug = fn.findPlug(attribute, False)
+    if plug.isArray or plug.isDestination or not om.MFnAttribute(attribute).writable:
+        return None
+    try:
+        return plug.asString() if text else scenediff.rounded(plug.asDouble())
+    except RuntimeError:
+        return None
 
 
 def other_sig(obj: om.MObject, fn: om.MFnDependencyNode) -> Signature:
@@ -270,9 +367,11 @@ def other_sig(obj: om.MObject, fn: om.MFnDependencyNode) -> Signature:
                 )
             )
         return {"clips": tuple(rows), "path": cmds.getAttr(name + ".exportPath") or ""}
-    if obj.hasFn(om.MFn.kLambert) or kind in shader_types():
-        return shader_sig(fn)
-    return {}
+    if kind == "blendShape":
+        return blend_sig(fn)
+    if kind == "dagPose":
+        return {}
+    return settings_sig(fn)
 
 
 def seconds(frames: float) -> float:
@@ -468,7 +567,7 @@ def scene_status(params: dict[str, Any]) -> dict[str, Any]:
     if any(node.sig.get("sampled") for node in nodes.values()):
         result["sampled"] = (
             f"meshes over {SAMPLED_OVER} vertices are compared on {SAMPLES} of their points, "
-            "and without their UVs"
+            "and without their UVs; blend shapes that store more points than that, on as many"
         )
     if same and modified:
         result["note"] = (
