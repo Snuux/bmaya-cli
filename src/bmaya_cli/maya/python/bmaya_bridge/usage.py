@@ -43,6 +43,8 @@ def retire(journals: list[Path]) -> None:
         for path in journals:
             if path.name not in folded:
                 try:
+                    # Windows refuses this while a Maya still writes the journal: it stays live.
+                    os.rename(path, path)
                     text = path.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue

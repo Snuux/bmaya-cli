@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,21 @@ def test_a_journal_that_cannot_be_deleted_is_counted_once(
     assert not held.exists()
     assert read_usage(tmp_path)["days"]["2026-12-23"]["shot"]["runs"] == 1
     assert read_usage(tmp_path)["folded"] == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows guards an open file")
+def test_a_journal_a_maya_still_writes_is_not_counted_yet(tmp_path: Path) -> None:
+    path = write(tmp_path, "20261223-090000-1", ran("2026-12-23", 1, "shot"))
+    with path.open("a", encoding="utf-8") as live:
+        prune(tmp_path, keep=0)
+        assert read_usage(tmp_path) == {"days": {}, "folded": []}
+        for record in ran("2026-12-24", 2, "shot"):
+            live.write(json.dumps(record, separators=(",", ":")) + "\n")
+
+    prune(tmp_path, keep=0)
+    assert not path.exists()
+    days = read_usage(tmp_path)["days"]
+    assert [days[day]["shot"]["runs"] for day in ("2026-12-23", "2026-12-24")] == [1, 1]
 
 
 def test_nothing_the_caller_sent_reaches_the_usage_file(tmp_path: Path) -> None:
