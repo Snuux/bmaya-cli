@@ -498,14 +498,21 @@ def test_textures_lists_without_a_new_path_and_edits_with_one(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:
     one_maya(home, make_bridge, {**echo("get_textures"), **echo("edit_textures")})
-    assert run(capsys, "textures", "a", "b", "--missing")[1] == {
+    assert run(capsys, "scene", "--textures", "a", "b", "--missing")[1] == {
         "got": {"names": "a,b", "missing": True, "limit": 0}
     }
-    moved = run(capsys, "textures", "--from", "old/tex", "--to", "new/<UDIM>.png")[1]["got"]
+    whole = run(capsys, "scene", "--textures", "-n", "5")[1]["got"]
+    assert whole == {"names": "", "missing": False, "limit": 5}
+    moves = ["--from", "old/tex", "--to", "new/<UDIM>.png"]
+    moved = run(capsys, "scene", "--textures", *moves)[1]["got"]
     assert moved["old"] == "old/tex"
     assert moved["new"] == (Path.cwd() / "new/<UDIM>.png").as_posix()
-    for wrong in (["--from", "a"], ["--to", "b"], ["x", "--to", "b", "--missing"]):
-        assert run(capsys, "textures", *wrong)[0] == 2
+    wrongs = (["--from", "a"], ["--to", "b"], ["x", "--to", "b", "--missing"], ["-q", "x"])
+    for wrong in wrongs:
+        assert run(capsys, "scene", "--textures", *wrong)[0] == 2
+    for wrong in (["--missing"], ["--from", "a"], ["--to", "b"]):
+        code, _, err = run(capsys, "scene", *wrong)
+        assert code == 2 and "--textures" in err
 
 
 def test_mesh_edits_map_their_arguments(
@@ -656,7 +663,7 @@ def test_bones_against_a_file_without_joints_fails_before_maya(
     assert bridge.requests == []
 
 
-def test_pose_mirror_and_rebind_send_their_params(
+def test_bind_mirror_and_rebind_send_their_params(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:
     handlers = {**echo("set_pose"), **echo("mirror_node"), **echo("rebind_skin")}
@@ -664,9 +671,7 @@ def test_pose_mirror_and_rebind_send_their_params(
     assert run(capsys, "bones", "hand", "--orient=-zy", "--up", "z")[1] == {
         "got": {"names": "hand", "orient": "-zy", "up": "z"}
     }
-    assert run(capsys, "pose", "fp_root", "--bind")[1] == {
-        "got": {"names": "fp_root", "bind": True}
-    }
+    assert run(capsys, "bones", "fp_root", "--bind")[1] == {"got": {"names": "fp_root"}}
     assert run(capsys, "mirror", "hand_r", "--axis", "x=2", "--name", "left")[1] == {
         "got": {"name": "hand_r", "axis": "x=2", "new_name": "left"}
     }
@@ -678,7 +683,8 @@ def test_pose_mirror_and_rebind_send_their_params(
 @pytest.mark.parametrize(
     "argv",
     [
-        ["pose", "fp_root"],
+        ["bones", "hand", "--bind", "--axes"],
+        ["bones", "hand", "--bind", "--orient", "world"],
         ["bones", "--rename", "{}_r"],
         ["skin", "hand", "--keep-shape"],
         ["skin", "--rebind"],
@@ -1312,7 +1318,7 @@ def test_guide_and_help_cover_every_command(capsys: Output) -> None:
             assert f"bmaya {name}" in command.epilog
     for name in ("scene", "object", "exec", "shot", "audit", "anim", "export", "inspect", "file"):
         assert f"bmaya {name}" in guide
-    for name in ("undo", "motion", "rig", "playblast", "skin", "bones", "pose", "mirror", "clip"):
+    for name in ("undo", "motion", "rig", "playblast", "skin", "bones", "mirror", "clip"):
         assert f"bmaya {name}" in guide
     for name in ("views", "diff", "remesh", "reduce", "cleanup", "topo", "uv", "ao"):
         assert f"bmaya {name}" in guide

@@ -44,7 +44,7 @@ PY
 
 ## Texture paths
 
-`bmaya textures` lists every file texture node with its path and whether the image is on disk. `bmaya textures --from D:/old/tex --to D:/new/tex` changes the folder on every node at once, `bmaya textures NODE --to FILE` one node. To look at another texture without changing the scene, hold it for the picture: `bmaya shot --with NODE.fileTextureName=FILE`.
+`bmaya scene --textures` lists every file texture node with its path and whether the image is on disk. `bmaya scene --textures --from D:/old/tex --to D:/new/tex` changes the folder on every node at once, `bmaya scene --textures NODE --to FILE` one node. To look at another texture without changing the scene, hold it for the picture: `bmaya shot --with NODE.fileTextureName=FILE`.
 
 ## Many copies of one mesh
 

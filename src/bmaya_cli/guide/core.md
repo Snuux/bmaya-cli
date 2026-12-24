@@ -54,12 +54,12 @@ Use these instead of writing the same in `bmaya exec`.
 | find edge loops, tubes, joint places | `topo NAME` | model |
 | make or check LODs | `lod NAME [--make]` | model |
 | unwrap, check UVs, texture fit, bake maps | `uv NAME` | uv |
-| make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `textures` | code |
+| make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `scene --textures` | code |
 | report, set, copy or mirror skin weights | `skin [NAME]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
 | put good topology on a scan or another body | `wrap BASE TARGET` | wrap |
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |
-| bind pose, build the other side | `pose ROOT --bind`, `mirror NAME_r` | bones |
+| bind pose, build the other side | `bones ROOT --bind`, `mirror NAME_r` | bones |
 | keys, curves, skeletons | `anim [NAME]`, `anim NAME --plot` | anim |
 | clips, rig controls, motion problems, a video | `clip`, `rig`, `motion`, `playblast` | anim |
 | write FBX or glTF for an engine | `export FILE.fbx --preset unity`, `export FILE.glb --clips` | export |

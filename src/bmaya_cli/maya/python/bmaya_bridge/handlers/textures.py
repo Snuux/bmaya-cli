@@ -21,7 +21,7 @@ def file_nodes(names: str) -> list[str]:
         if not nodes:
             raise BridgeError(
                 f"No file texture node named '{name}'.",
-                hint="`bmaya textures` lists the file texture nodes and their paths.",
+                hint="`bmaya scene --textures` lists the file texture nodes and their paths.",
             )
         found += nodes
     return list(dict.fromkeys(found))
@@ -88,13 +88,15 @@ def edit_textures(params: dict[str, Any]) -> dict[str, Any]:
     if not new or not (old or names):
         raise BridgeError(
             "Replacing needs a new path, and an old path or node names.",
-            hint="bmaya textures --from C:/old --to C:/new, or bmaya textures NODE --to FILE.",
+            hint="bmaya scene --textures --from C:/old --to C:/new, or "
+            "bmaya scene --textures NODE --to FILE.",
         )
     moves = planned(file_nodes(names), old, new)
     if old and not moves:
         raise BridgeError(
             f"No texture path to change from '{old}'.",
-            hint="`bmaya textures` lists the paths. --from takes a whole folder or a whole file.",
+            hint="`bmaya scene --textures` lists the paths. --from takes a whole folder or a "
+            "whole file.",
         )
     refuse_missing(moves)
     fixed = [node for node in moves if not cmds.getAttr(node + ".fileTextureName", settable=True)]

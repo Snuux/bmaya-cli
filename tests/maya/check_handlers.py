@@ -2833,7 +2833,7 @@ def check_edit_copy(made: list[str]) -> str:
     assert again["changed"] == 0, again
     unbound = arm_mesh("arm_posed", 6)
     made.append(unbound)
-    expect_error("edit_skin", "bmaya pose arm_r --bind", name=unbound, copy_from="arm_r")
+    expect_error("edit_skin", "bmaya bones arm_r --bind", name=unbound, copy_from="arm_r")
     cmds.setAttr("lo_r.rotateZ", 0)
     return f"copy onto a remesh matches copySkinWeights within {gap:.1e}, posed source ok"
 
@@ -3039,7 +3039,7 @@ def check_set_pose() -> str:
         cmds.setKeyframe("lo_r", attribute="rotateY", time=1, value=15)
         cmds.currentTime(1)
         cmds.flushUndo()
-        posed = call("set_pose", names="skin_root", bind=True)
+        posed = call("set_pose", names="skin_root")
         assert posed["at_bind"] is True, posed
         assert sorted(posed["posed"]["items"]) == ["lo_r", "skin_root"], posed
         assert posed["keyed"]["items"] == ["lo_r"], posed
@@ -3052,24 +3052,23 @@ def check_set_pose() -> str:
         try:
             cmds.setAttr("lo_r.rotateZ", 20)
             cmds.setAttr("skin_root.translateY", 0.03)
-            metric = call("set_pose", names="skin_root", bind=True)
+            metric = call("set_pose", names="skin_root")
             assert metric["at_bind"] is True, metric
         finally:
             cmds.currentUnit(linear="cm")
         cmds.setAttr("lo_r.rotateZ", 20)
         cmds.setAttr("lo_r.scaleX", lock=True)
-        locked = call("set_pose", names="skin_root", bind=True)
+        locked = call("set_pose", names="skin_root")
         assert locked["skipped"]["items"][0] == {"name": "lo_r", "why": "scaleX is locked"}
         cmds.setAttr("lo_r.scaleX", lock=False)
         handle = cmds.ikHandle(startJoint="up_r", endEffector="end_r", name="pose_ik")[0]
         cmds.move(1, 3, 0, handle, relative=True)
-        held = call("set_pose", names="skin_root", bind=True)
+        held = call("set_pose", names="skin_root")
         why = {entry["name"]: entry["why"] for entry in held["skipped"]["items"]}
         assert "IK handle" in why.get("up_r", ""), held
         assert held["at_bind"] is False, held
         cmds.delete(handle)
-        expect_error("set_pose", "pose", names="skin_root")
-        expect_error("set_pose", "bind pose", names="up_l", bind=True)
+        expect_error("set_pose", "bind pose", names="up_l")
     finally:
         cmds.delete([node for node in made if cmds.objExists(node)])
     return "bind pose back, keyed joints named, IK chains skipped, undo ok"

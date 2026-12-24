@@ -489,10 +489,6 @@ def keyed(joint: str) -> bool:
 
 
 def set_pose(params: dict[str, Any]) -> dict[str, Any]:
-    if not bool_param(params, "bind"):
-        raise BridgeError(
-            "Say which pose.", hint="bmaya pose ROOT --bind puts the skeleton at its bind pose."
-        )
     joints, source = pick_joints(text_param(params, "names"))
     targets = pose_targets(joints)
     chains = ik_chains()

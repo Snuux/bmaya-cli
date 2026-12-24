@@ -66,8 +66,6 @@ bmaya file save crate.ma
 bmaya stop
 ```
 
-`bmaya demo` runs the whole loop (build, animate, audit, export, screenshot) in a running Maya and writes the results to `demo/`.
-
 ## Tell your agent
 
 An agent does not know the tool exists until told. Paste this into your project's `CLAUDE.md` or `AGENTS.md`:
@@ -89,10 +87,10 @@ If a `note:` line says a Maya was started for you, save with `bmaya file save PA
 | | Commands | Read more |
 |---|---|---|
 | Look | `scene` `object` `shot` `views` `playblast` | [Modeling](docs/modeling.md), [Animation](docs/animation.md) |
-| Change | `exec` `textures` `batch` `undo` `file` `file status` `wait` | [Scene changes](docs/scene.md) |
+| Change | `exec` `batch` `undo` `file` `file status` `wait` | [Scene changes](docs/scene.md) |
 | Model | `audit` `diff` `remesh` `reduce` `cleanup` `lod` `ao` `mirror` `wrap` | [Modeling](docs/modeling.md) |
 | UVs and edge flow | `uv` `topo` | [UVs and textures](docs/uv.md), [Topology](docs/topology.md) |
-| Skin and skeleton | `skin` `bones` `pose` `rig` `transfer` | [Skin weights](docs/skin.md), [Skeletons and mirroring](docs/skeleton.md) |
+| Skin and skeleton | `skin` `bones` `rig` `transfer` | [Skin weights](docs/skin.md), [Skeletons and mirroring](docs/skeleton.md) |
 | Animate | `anim` `clip` `motion` | [Animation](docs/animation.md) |
 | Export | `export` `inspect` | [Export](docs/export.md): FBX presets for Unity, Unreal and Godot, glTF, the Game Exporter |
 | Run Maya | `status` `sessions` `use` `start` `stop` `doctor` `logs` | [Sessions](docs/sessions.md), [Troubleshooting](docs/troubleshooting.md) |

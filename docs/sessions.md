@@ -64,7 +64,7 @@ bmaya file new --discard
 
 ## Starting and stopping Maya
 
-When a command needs Maya and none is running, it starts one and uses it: `mayapy` with the bridge, no window, no module install needed. The command waits up to 40 seconds. If Maya needs longer, it exits with code 3 and asks you to run it again in about 15 seconds. Two commands that start at the same moment share one Maya. `sessions`, `use`, `stop` and `demo` never start Maya.
+When a command needs Maya and none is running, it starts one and uses it: `mayapy` with the bridge, no window, no module install needed. The command waits up to 40 seconds. If Maya needs longer, it exits with code 3 and asks you to run it again in about 15 seconds. Two commands that start at the same moment share one Maya. `sessions`, `use` and `stop` never start Maya.
 
 To start one explicitly:
 

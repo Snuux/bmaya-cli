@@ -244,6 +244,12 @@ def absolute(path: str) -> str:
 
 
 def cmd_scene(args: argparse.Namespace) -> int:
+    if args.textures is not None:
+        return scene_textures(args)
+    if args.missing or args.old or args.new:
+        raise usage(
+            "--missing, --from and --to go with --textures.", "bmaya scene --textures --missing"
+        )
     params = {
         "query": args.query,
         "node_type": args.type,
@@ -253,17 +259,22 @@ def cmd_scene(args: argparse.Namespace) -> int:
     return forward(args, "get_scene_info", params)
 
 
-def cmd_textures(args: argparse.Namespace) -> int:
-    names = ",".join(args.names)
+def scene_textures(args: argparse.Namespace) -> int:
+    if args.query:
+        raise usage(
+            "--query filters nodes, not textures.",
+            'Name the texture nodes: bmaya scene --textures "wall_*"',
+        )
+    names = ",".join(args.textures)
     if not args.new:
         if args.old:
-            raise usage("--from needs --to.", "bmaya textures --from C:/old --to C:/new")
+            raise usage("--from needs --to.", "bmaya scene --textures --from C:/old --to C:/new")
         params = {"names": names, "missing": args.missing, "limit": args.limit}
         return forward(args, "get_textures", params)
     if args.missing:
         raise usage("--missing only lists; it does not go with --to.", "")
     if not (args.old or names):
-        raise usage("--to needs --from or node names.", "bmaya textures NODE --to FILE")
+        raise usage("--to needs --from or node names.", "bmaya scene --textures NODE --to FILE")
     params = {"names": names, "old": args.old, "new": absolute(args.new), "limit": args.limit}
     return forward(args, "edit_textures", params)
 
@@ -828,10 +839,18 @@ def file_skeleton(path: str) -> dict[str, Any]:
 
 
 def cmd_bones(args: argparse.Namespace) -> int:
+    report = args.against or args.axes or args.limit or args.mirror or args.rename
+    if args.bind:
+        if report or args.orient or args.up:
+            raise usage(
+                "--bind moves the joints; it takes no other flag.",
+                "Pose first, then look: bmaya bones ROOT --axes",
+            )
+        return forward(args, "set_pose", {"names": ",".join(args.names)})
     if args.up and not args.orient:
         raise usage("--up goes with --orient.", "bmaya bones arm_r --orient xy --up z")
     if args.orient:
-        if args.against or args.axes or args.limit or args.mirror or args.rename:
+        if report:
             raise usage(
                 "--orient changes the joints; it takes no report flag but --up.",
                 "Orient first, then look: bmaya bones ROOT --axes",
@@ -881,12 +900,6 @@ def cmd_clip(args: argparse.Namespace) -> int:
         "gap": args.gap,
     }
     return forward(args, "edit_clip", params)
-
-
-def cmd_pose(args: argparse.Namespace) -> int:
-    if not args.bind:
-        raise usage("Say which pose.", "bmaya pose ROOT --bind puts it at the bind pose.")
-    return forward(args, "set_pose", {"names": ",".join(args.names), "bind": True})
 
 
 def cmd_mirror(args: argparse.Namespace) -> int:

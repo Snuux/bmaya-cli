@@ -518,7 +518,7 @@ def moves_points(deformer: str, shape: str) -> bool:
 def unheld_issue(mesh: str, deformer: str) -> str:
     if cmds.nodeType(deformer) == "skinCluster":
         joint = (cmds.skinCluster(deformer, query=True, influence=True) or ["ROOT"])[0]
-        remedy = f"`bmaya pose {joint} --bind`"
+        remedy = f"`bmaya bones {joint} --bind`"
     else:
         remedy = f"set the weights of {deformer} to 0"
     return (
