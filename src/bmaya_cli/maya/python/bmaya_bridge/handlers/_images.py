@@ -59,7 +59,9 @@ def compose_sheet(
             x = (index % columns) * width
             y = (index // columns) * height
             painter.drawImage(core.QRect(x, y, width, height), image)
-            label_width = painter.fontMetrics().horizontalAdvance(label) + 12
+            metrics = painter.fontMetrics()
+            label = metrics.elidedText(label, core.Qt.ElideLeft, width - 12)
+            label_width = metrics.horizontalAdvance(label) + 12
             box = core.QRect(x, y, label_width, LABEL_HEIGHT)
             painter.fillRect(box, gui.QColor(0, 0, 0, 170))
             painter.setPen(gui.QColor(255, 255, 255))

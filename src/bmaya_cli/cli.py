@@ -563,7 +563,17 @@ def build_parser() -> argparse.ArgumentParser:
         "them is a dent or a crease. They crowd where the surface curves fast and widen where\n"
         "it is flat; a jump exactly on an edge is a hard edge. They follow the normal of every\n"
         "face corner, locked normals too, so they show what a game shades, except for normal\n"
-        "maps. Edges are not drawn over them, and they take no --section or --compare.\n\n"
+        "maps. Edges are not drawn over them, and they take no --section or --compare.\n"
+        "`breaks` in the result lists where they break, the ones that stand out most first,\n"
+        "and a red ring with the same number marks each in the views that see it. `vertex` is\n"
+        "the one to move, `off` the degrees its shading is off, `around` the same for the\n"
+        "surface nearby. On a coarse mesh (about 1500 vertices) sharp forms like ears and\n"
+        "nostrils are listed too: look before you move anything.\n\n"
+        "--shapes with --style zebra checks every blend shape of the meshes: all weights at 0,\n"
+        "then each one alone at 1, where only the breaks it adds count. The sheet has a row\n"
+        "for the base form and one for each of the worst shapes. `shapes` names the broken\n"
+        "ones, those without a row (`not_drawn`) and those it could not check, with the\n"
+        "reason (`unchecked`). The weights go back afterwards.\n\n"
         "--section cuts the model with a plane across a world axis and adds a tile that\n"
         "looks at the cut: wall thickness, parts hidden inside, what pokes through.\n\n"
         "--compare OTHER draws the meshes beside OTHER (a mesh or group) in each view, and a\n"
@@ -590,6 +600,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hand_r --style weights --joint index_01_r -o weights.png",
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
             "bmaya views head --style zebra --views front,right,persp -o zebra.png",
+            "bmaya views head --style zebra --shapes -o shapes.png   # every blend shape",
             "bmaya views crate --compare crate_old --style silhouette -o both.png",
             "bmaya views hand --compare mark --views front,right -o edit.png",
             'bmaya views body --row "" --row thigh_l.rx=90 --row "thigh_l.rx=90 knee_l.rz=120"',
@@ -655,6 +666,11 @@ def build_parser() -> argparse.ArgumentParser:
         help='a row of views with these values held: "thigh_l.rx=90 knee_l.rz=120"; repeat',
     )
     add_frames(views, "a row of views per frame (thinned to 8)")
+    views.add_argument(
+        "--shapes",
+        action="store_true",
+        help="with --style zebra: check every blend shape, a row per broken one",
+    )
     views.add_argument(
         "--fit", default="", metavar="A,B|ZONE", help="frame the views on these nodes or a zone"
     )

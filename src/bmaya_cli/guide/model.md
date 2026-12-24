@@ -20,13 +20,39 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - `--views all` adds back, left, bottom and a three-quarter view from behind. `--views front,right` gives bigger tiles.
 - `--style materials` colors by material, not by mesh: the sheet for a location with hundreds of meshes. `parts` in the result lists the materials with how many meshes wear each.
 - `--style silhouette` shows the outline alone: the fastest check of proportions. `--style xray` shows hidden edges too, so parts inside parts show.
-- `--style zebra` draws reflection stripes, which show the bad shading a grey picture hides. Make it after shaping or sculpting a smooth surface (a face, a car body), and after making or editing blend shapes: `bmaya views head --style zebra --row "" --row face.smile=1 -o zebra.png`. Stripes that flow evenly mean a smooth surface; a kink, a step or a pinched knot is a dent or a crease to fix. They crowd where the surface curves fast and widen where it is flat. A jump exactly on an edge is a hard edge. They follow the mesh's normals, locked ones too, as the game does, but not normal maps.
+- `--style zebra` draws reflection stripes, which show the bad shading a grey picture hides. Make it after shaping or sculpting a smooth surface (a face, a car body), and after making or editing blend shapes (add `--shapes`): `bmaya views head --style zebra -o zebra.png`. Stripes that flow evenly mean a smooth surface; a kink, a step or a pinched knot is a dent or a crease to fix. They crowd where the surface curves fast and widen where it is flat. A jump exactly on an edge is a hard edge. They follow the mesh's normals, locked ones too, as the game does, but not normal maps. How to mend what it finds is under Bad shading below.
 - `--section x` (or `y`, `z`, `x=12.5`) cuts the model and looks at the cut: wall thickness, what is inside, what pokes through. The cut line is red.
 - `--section y=3 --views top` is a floor plan of a building cut at height 3. `bmaya audit GROUP` checks every mesh under a group in about a second: run it on a whole location.
 - The legend under the sheet names the first 12 meshes and `total` says how many there are; name a smaller group to see the rest.
 - `--style shaded --light soft` is Maya's own render, for materials and textures. It hides the other geometry while it draws, so it shows only the meshes you name (or the selection), like every style.
 - Past about 10000 triangles per 400 px tile the edges are left out and `note` says so. Name fewer meshes or views.
 - Past 3 million triangles times views (750000 triangles in the default four) `bmaya views NAME` draws `shaded` by itself: read `style` and `note`. A style you name is refused there instead.
+
+## Bad shading
+
+`bmaya views head --style zebra -o zebra.png` also names the places where the stripes break, the ones that stand out most first. `--shapes` checks every blend shape of the mesh too: all weights at 0, then each one alone at 1.
+
+- An item of `breaks`: `n` is the number of its red ring (drawn only in the views that see the place), `vertex` the one to move, `verts` where the shading shows it (mostly the neighbours), `off` how many degrees the shading is off, `around` the same for the surface nearby, `row` the state or the shape.
+- `shapes.broken` lists the shapes that add breaks to the base form, the worst first. `not_drawn` are broken shapes the sheet had no row for, `unchecked` those it could not check, with the reason. Time ran out? Check the rest with `--row face.smile=1`, up to 8 rows a call.
+- `total: 0` means no vertex stands out from the surface around it. A wide, soft dent is not listed: look at the stripes.
+- On a coarse mesh (about 1500 vertices) sharp forms like ears, nostrils and lips are listed too. Look at the ring first and leave what is meant.
+
+The loop: look at the picture, mend the first places, run the same command again until only meant ones are left. A vertex of a plain mesh goes back between its neighbours with
+
+```python
+cmds.polyAverageVertex("head.vtx[912]", iterations=6, ch=False)
+```
+
+A broken blend shape is mended on its target, not on the head: give the vertex the movement its neighbours have. Leave out the first and the last line, and name the target mesh, when that mesh is still in the scene. `target` is the number of the weight (`cmds.aliasAttr("face", query=True)`).
+
+```python
+mesh = cmds.sculptTarget("face", edit=True, regenerate=True, target=0)[0]
+rest, shape = bm.points("head", bind=True), bm.points(mesh)
+near = bm.neighbors(mesh)[702]
+shape[702] = rest[702] + (shape[near] - rest[near]).mean(axis=0)
+bm.set_points(mesh, shape)
+cmds.delete(mesh)
+```
 
 ## Commands
 

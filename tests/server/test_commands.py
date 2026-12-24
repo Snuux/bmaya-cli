@@ -43,6 +43,7 @@ def echoed(params: dict[str, Any]) -> dict[str, Any]:
     for key, answer in (
         ("state", "state"),
         ("rows", "rows"),
+        ("shapes", "shapes"),
         ("zone", "zone"),
         ("fit", "fitted"),
         ("namespace", "namespace"),
@@ -475,6 +476,7 @@ def test_views_maps_its_flags_and_moves_the_png(
         "max_size": 1200,
         "compare": "",
         "rows": [],
+        "shapes": False,
         "frames": "",
         "clip": "",
         "fit": "",
@@ -484,6 +486,7 @@ def test_views_maps_its_flags_and_moves_the_png(
     assert run(capsys, "views", "a", "--compare", "mark")[1]["got"]["compare"] == "mark"
     rows = run(capsys, "views", "a", "--row", "", "--row", "k.rz=90 h.rx=5", "--fit", "k")[1]["got"]
     assert rows["rows"] == ["", "k.rz=90 h.rx=5"] and rows["fit"] == "k"
+    assert run(capsys, "views", "a", "--style", "zebra", "--shapes")[1]["got"]["shapes"] is True
     assert run(capsys, "views", "a", "--clip", "walk")[1]["got"]["clip"] == "walk"
     assert run(capsys, "views", "a", "--size", "1280x720")[1]["got"]["max_size"] == 1280
 

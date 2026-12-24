@@ -189,6 +189,7 @@ def with_state(args: argparse.Namespace, command: str, params: dict[str, Any]) -
 ECHOES = (
     ("state", "state", "--at/--with"),
     ("rows", "rows", "--row"),
+    ("shapes", "shapes", "--shapes"),
     ("zone", "zone", "--zone"),
     ("only", "only", "--only"),
     ("namespace", "namespace", "--namespace"),
@@ -439,6 +440,7 @@ def cmd_views(args: argparse.Namespace) -> int:
         "max_size": args.size[0],
         "compare": args.compare,
         "rows": args.row,
+        "shapes": args.shapes,
         "frames": args.frames,
         "clip": args.clip,
         "fit": args.fit,
