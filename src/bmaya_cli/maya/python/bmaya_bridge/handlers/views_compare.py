@@ -11,6 +11,7 @@ from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _finish, _images, _sampling
 from bmaya_bridge.handlers._common import (
     bool_param,
+    few,
     hex_color,
     int_param,
     rnd,
@@ -96,10 +97,7 @@ def flattened(corners: list[Vec]) -> list[tuple[float, float]]:
 
 
 def names_of(meshes: list[str]) -> str:
-    names = list(dict.fromkeys(part_name(shape) for shape in meshes))
-    if len(names) <= COMPARE_NAMES:
-        return ", ".join(names)
-    return ", ".join(names[:COMPARE_NAMES]) + f" and {len(names) - COMPARE_NAMES} more"
+    return few(list(dict.fromkeys(part_name(shape) for shape in meshes)), COMPARE_NAMES)
 
 
 def recolor(canvas: softrender.Canvas, color: softrender.Color) -> None:

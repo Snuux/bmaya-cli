@@ -14,11 +14,13 @@ from maya import cmds
 from bmaya_bridge import softrender
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
+    _checker,
     _finish,
     _highlight,
     _images,
     _offscreen,
     _paint,
+    _pixels,
     _sampling,
     _state,
     _zebra,
@@ -69,8 +71,8 @@ ROTATIONS = {
 }
 # The view whose camera sits on the plus side of each world axis, by up axis.
 SECTION_VIEWS = {1: ("right", "top", "front"), 2: ("right", "back", "top")}
-STYLES = (*softrender.STYLES, "zebra", "shaded")
-WIRELESS = ("silhouette", "zebra")
+STYLES = (*softrender.STYLES, *_pixels.STYLES, "shaded")
+WIRELESS = ("silhouette", *_pixels.STYLES)
 # In the other styles a color is the message, and a darker one would say something else.
 SHADED_BY_DEPTH = ("parts", "materials")
 AXES = "xyz"
@@ -127,7 +129,8 @@ def parse_style(raw: str) -> str:
             hint="Use --style parts (a color per mesh, edges on top), silhouette, xray "
             "(see through to the inside), materials (a color per material), "
             "weights --joint J (one joint's skin weights), "
-            "influence (a color per joint), zebra (reflection stripes, to see dents and creases) "
+            "influence (a color per joint), zebra (reflection stripes, to see dents and creases), "
+            "checker (squares on the UVs, to see how a texture lies) "
             "or shaded (Maya's own render with materials).",
         )
     return style
@@ -528,19 +531,20 @@ def get_model_views(
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
     zebra = style == "zebra"
+    by_pixel = style in _pixels.STYLES
     breaks = []
     if sweep:
         read = sweep.read
         breaks = sweep.breaks
     else:
-        read = read_rows(rows, meshes, fit_text, per_unit, with_normals=zebra)
+        read = read_rows(rows, meshes, fit_text, per_unit, with_normals=by_pixel)
         if zebra:
             breaks = _highlight.find_breaks(meshes, rows, read)
 
     parts = [
         read_part(shape, index, wire, read.points[0][index]) for index, shape in enumerate(meshes)
     ]
-    triangle_corners = [read_triangle_corners(shape) for shape in meshes] if zebra else []
+    triangle_corners = [read_triangle_corners(shape) for shape in meshes] if by_pixel else []
     painted: dict[str, Any] = {}
     legend: list[dict[str, Any]] = []
     if style in softrender.COLORED:
@@ -583,6 +587,14 @@ def get_model_views(
         box = padded(read.fit, whole)
     scene_box = in_unit(box, per_unit)
     section = parse_section(section_text, scene_box)
+    if style == "checker":
+        low, high = box if read.fit is not None else row_boxes[0] or box
+        longest_side = max(high[axis] - low[axis] for axis in range(3))
+        owners = [part_name(shape) for shape in meshes]
+        checker = _checker.plan(
+            meshes, owners, row_parts[0], triangle_corners, longest_side, per_unit
+        )
+        legend, painted = checker.legend, checker.report
     tiles = plan_tiles(views, section)
     deadline = time.perf_counter() + DRAW_SECONDS
 
@@ -633,9 +645,13 @@ def get_model_views(
                 if drawn:
                     view = _sampling.camera_view(camera, tile, tile)
                     pixels = tile * scale
+                    normals = read.normals[row_index] if by_pixel else []
                     if zebra:
-                        normals = read.normals[row_index]
                         canvas = _zebra.draw(shown_parts, normals, triangle_corners, view, pixels)
+                    elif style == "checker":
+                        canvas = _checker.draw(
+                            shown_parts, normals, triangle_corners, checker, view, pixels, scale
+                        )
                     else:
                         canvas = softrender.render(
                             cut.parts if entry.section and cut else shown_parts,

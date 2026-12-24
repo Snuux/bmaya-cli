@@ -149,6 +149,12 @@ def listing(items: list[Any], limit: int) -> dict[str, Any]:
     return {"items": items[:limit], "shown": min(len(items), limit), "total": len(items)}
 
 
+def few(names: list[str], limit: int) -> str:
+    if len(names) <= limit:
+        return ", ".join(names)
+    return ", ".join(names[:limit]) + f" and {len(names) - limit} more"
+
+
 def short_name(path: str) -> str:
     return path.rsplit("|", 1)[-1]
 
