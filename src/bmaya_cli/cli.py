@@ -46,17 +46,17 @@ for agents; `bmaya guide TOPIC` explains one group (topics in brackets above).
 
 GROUPS = (
     ("look at the scene", "look", ("scene", "object", "shot", "views", "inspect")),
-    ("change it", "code", ("exec", "textures", "batch", "undo", "file")),
+    ("change it", "code", ("exec", "batch", "undo", "file")),
     (
         "modeling",
         "model",
         ("audit", "diff", "topo", "remesh", "reduce", "cleanup", "lod", "uv", "ao", "wrap"),
     ),
-    ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "pose", "mirror")),
+    ("skin and skeleton", "skin, bones", ("skin", "transfer", "bones", "mirror")),
     ("animation", "anim", ("anim", "clip", "rig", "motion", "playblast")),
     ("export", "export", ("export",)),
     ("sessions", "sessions", ("status", "wait", "sessions", "use", "start", "stop")),
-    ("tool", "", ("guide", "install", "uninstall", "doctor", "logs", "demo")),
+    ("tool", "", ("guide", "install", "uninstall", "doctor", "logs")),
 )
 
 TOPICS = (
@@ -78,7 +78,6 @@ COMMAND_TOPICS = {
     "skin": "skin",
     "transfer": "skin",
     "bones": "bones",
-    "pose": "bones",
     "mirror": "bones",
     "views": "model",
     "wrap": "wrap",
@@ -89,7 +88,7 @@ Runner = Callable[[argparse.Namespace], int]
 
 
 def lazy(module: str, name: str) -> Runner:
-    """Commands load their module on use, so `bmaya scene` does not pay for `bmaya demo`."""
+    """Commands load their module on use, so `bmaya scene` does not pay for `bmaya install`."""
 
     def run(args: argparse.Namespace) -> int:
         return getattr(importlib.import_module(f"bmaya_cli.{module}"), name)(args)
@@ -97,11 +96,13 @@ def lazy(module: str, name: str) -> Runner:
     return run
 
 
-# Names agents have guessed for a command, from their sessions.
+# Names agents try for a command: guessed in their sessions, or gone since.
 GUESSED_COMMANDS = {
     "py": ("exec",),
     "python": ("exec",),
     "ps": ("status", "sessions"),
+    "textures": ("scene --textures",),
+    "pose": ("bones --bind",),
 }
 
 
@@ -313,50 +314,60 @@ def build_parser() -> argparse.ArgumentParser:
     scene = add(
         "scene",
         "cmd_scene",
-        "list the scene: file, units, up axis, fps, selection, nodes",
+        "list the scene: file, units, fps, selection, nodes; materials; texture paths",
         "Prints the scene file, unit, up axis, fps, frame range, the selection and the nodes.\n"
         "Without filters the nodes are the top-level ones. `shown` and `total` say how many\n"
         "matched.\n\n"
         "--materials lists the materials instead: type, colour as it looks on screen and as\n"
         "stored in the rendering space (`space`), texture file and whether it is found, the\n"
         "nodes it is on (`faces` when only on some faces), and how many are on nothing\n"
-        "(`unused`). Maya's default materials are left out while nothing uses them.",
+        "(`unused`). Maya's default materials are left out while nothing uses them.\n\n"
+        "--textures lists the file texture nodes, all or the named ones: path, whether the\n"
+        "image is on disk (`found`) and its colour space. `missing` counts the ones not on\n"
+        "disk. --from OLD --to NEW changes the paths that lie in the folder OLD, or are the\n"
+        "file OLD, and keeps the rest of each path. --textures NODE --to FILE gives the named\n"
+        "nodes one file. Every new image must be on disk, or nothing changes. Colour spaces\n"
+        "stay as they were. It is one undo step. For one picture with another texture use\n"
+        "`shot --with NODE.fileTextureName=FILE`.",
         examples(
             "bmaya scene",
             "bmaya scene --query barrel            # names containing 'barrel'; * and ? work",
             "bmaya scene --type joint --limit 200  # every joint",
             "bmaya scene --materials               # colours, textures, where each is assigned",
+            "bmaya scene --textures --missing      # images that are not on disk",
+            "bmaya scene --textures --from D:/old/tex --to D:/new/tex",
+            'bmaya scene --textures "wall_*" --from D:/old --to D:/new   # only these nodes',
+            "bmaya scene --textures crate_file --to tex/crate_v2.png",
         ),
     )
     scene.add_argument("-q", "--query", default="", help="name filter, substring or wildcard")
     kind = scene.add_mutually_exclusive_group()
     kind.add_argument("-t", "--type", default="", help="Maya node type: mesh, joint, camera, ...")
     kind.add_argument("--materials", action="store_true", help="list the materials instead")
-    scene.add_argument("-n", "--limit", type=int, default=0, help="most nodes to list (default 50)")
-
-    textures = add(
-        "textures",
-        "cmd_textures",
-        "list texture paths, or point them at another folder or file",
-        "Lists every file texture node: path, whether the image is on disk (`found`) and its\n"
-        "colour space. `missing` counts the ones not on disk.\n\n"
-        "--from OLD --to NEW changes the paths that lie in the folder OLD, or are the file\n"
-        "OLD, and keeps the rest of each path. NODE --to FILE gives the named nodes one file.\n"
-        "Every new image must be on disk, or nothing changes. Colour spaces stay as they\n"
-        "were. It is one undo step. For one picture with another texture use\n"
-        "`shot --with NODE.fileTextureName=FILE`.",
-        examples(
-            "bmaya textures --missing                      # what is not on disk",
-            "bmaya textures --from D:/old/tex --to D:/new/tex",
-            "bmaya textures crate_file --to tex/crate_v2.png",
-            'bmaya textures "wall_*" --from D:/old --to D:/new   # only these nodes',
-        ),
+    kind.add_argument(
+        "--textures",
+        nargs="*",
+        metavar="NODE",
+        help="list the file textures instead: all, or these nodes (* and ? work)",
     )
-    textures.add_argument("names", nargs="*", help="file texture nodes, * and ? work (default all)")
-    textures.add_argument("--missing", action="store_true", help="list only images not on disk")
-    textures.add_argument("--from", dest="old", default="", help="folder or file to replace")
-    textures.add_argument("--to", dest="new", default="", help="new folder or file")
-    textures.add_argument("-n", "--limit", type=int, default=0, help="most to list (default 50)")
+    scene.add_argument(
+        "--missing", action="store_true", help="with --textures: only images not on disk"
+    )
+    scene.add_argument(
+        "--from",
+        dest="old",
+        default="",
+        metavar="OLD",
+        help="with --textures: the folder or file to replace",
+    )
+    scene.add_argument(
+        "--to",
+        dest="new",
+        default="",
+        metavar="NEW",
+        help="with --textures: the new folder or file",
+    )
+    scene.add_argument("-n", "--limit", type=int, default=0, help="most to list (default 50)")
 
     obj = add(
         "object",
@@ -1389,7 +1400,7 @@ def build_parser() -> argparse.ArgumentParser:
     bones = add(
         "bones",
         "cmd_bones",
-        "describe a skeleton: joints, axes, left/right twins; compare it with a file",
+        "describe a skeleton, compare it with a file, orient it, put it at its bind pose",
         "Lists each joint with its parent, world position and bone length at the bind pose\n"
         "(`from: bind`; a skeleton that skins nothing is read as it stands), jointOrient,\n"
         "rotate when not 0, which of its own axes points at its child (`aim`, like +x or\n"
@@ -1412,7 +1423,12 @@ def build_parser() -> argparse.ArgumentParser:
         "is compensated, so the mesh does not move (`mesh_moved` says by how much). A joint\n"
         "with several children aims at the first one away from it (`aimed` names it); an\n"
         "end joint takes its parent's axes. Refused for joints whose rotations have keys.\n"
-        "One undo step.",
+        "One undo step.\n\n"
+        "--bind stands every joint that skins a mesh where it stood when the mesh was bound,\n"
+        "read from the skin itself; the other joints follow their parents. Joints an IK\n"
+        "handle, a constraint or a lock holds are skipped and listed. A joint with keys\n"
+        "keeps the pose only until the frame changes, and `bmaya shot`, `playblast` and\n"
+        "`motion` change it: key the pose, or do what needs it right away. One undo step.",
         examples(
             "bmaya bones",
             "bmaya bones hand_r --axes",
@@ -1423,6 +1439,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya bones root --orient keep      # rotate 0 at rest, axes unchanged",
             "bmaya bones arm_r --orient xy --up z",
             "bmaya bones i1 --orient=-zy          # -z down each finger bone, +y up",
+            "bmaya bones fp_root --bind           # stand it where its meshes were bound",
         ),
     )
     bones.add_argument("names", nargs="*", help="joints, groups or skinned meshes")
@@ -1451,20 +1468,9 @@ def build_parser() -> argparse.ArgumentParser:
     bones.add_argument(
         "--up", default="", metavar="AXIS", help="with --orient: the world up, y (default) or z"
     )
-
-    pose = add(
-        "pose",
-        "cmd_pose",
-        "put a skeleton at its bind pose",
-        "--bind stands every joint that skins a mesh where it stood when the mesh was bound,\n"
-        "read from the skin itself; the other joints follow their parents. Joints an IK\n"
-        "handle, a constraint or a lock holds are skipped and listed. A joint with keys\n"
-        "keeps the pose only until the frame changes, and `bmaya shot`, `playblast` and\n"
-        "`motion` change it: key the pose, or do what needs it right away. One undo step.",
-        examples("bmaya pose fp_root --bind", "bmaya pose hand_r --bind"),
+    bones.add_argument(
+        "--bind", action="store_true", help="put the skeleton in the pose its meshes were bound in"
     )
-    pose.add_argument("names", nargs="*", help="joints, groups or skinned meshes")
-    pose.add_argument("--bind", action="store_true", help="the pose the meshes were bound in")
 
     mirror = add(
         "mirror",
@@ -2061,14 +2067,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="list the calls refused before they reached a Maya (--tail N of them)",
     )
 
-    demo = add(
-        "demo",
-        "cmd_demo",
-        "build, check and export a prop in a running Maya (plain text)",
-        module="demo",
-        counted=False,
-    )
-    demo.add_argument("--out", type=Path, default=Path("demo"), help="output folder")
     for reader in (obj, shot, views, audit, diff, topo, uv, skin):
         add_state(reader)
     for sampler in (playblast, motion, export):

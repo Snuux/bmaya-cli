@@ -197,7 +197,7 @@ def test_the_report_starts_with_what_is_worth_fixing(
     assert "views" in names and "shot" not in names
     uncounted = {"guide", "status", "sessions", "use", "start", "wait", "batch", "inspect"}
     assert not uncounted & set(names)
-    assert not {"logs", "doctor", "install", "uninstall", "demo"} & set(names)
+    assert not {"logs", "doctor", "install", "uninstall"} & set(names)
     options = next(line for line in worth.splitlines() if "options never used:" in line)
     assert "shot --output" in options and "--camera" not in options
 

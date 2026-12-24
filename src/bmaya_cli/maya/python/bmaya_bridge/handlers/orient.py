@@ -261,7 +261,7 @@ def orient_joints(params: dict[str, Any]) -> dict[str, Any]:
         if posed:
             result["note"] = (
                 f"{posed} skins were away from their bind pose: their bind pose nodes keep the "
-                "old axes, so Maya's Go to Bind Pose is off for them; `bmaya pose ROOT --bind` "
+                "old axes, so Maya's Go to Bind Pose is off for them; `bmaya bones ROOT --bind` "
                 "still works"
             )
     result["next"] = "`bmaya bones ROOT --axes` shows the new axes, `bmaya undo` takes them back"

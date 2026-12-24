@@ -1,6 +1,6 @@
 # Skeletons and mirroring
 
-`bmaya bones` describes a skeleton and compares it with a game file, `bmaya pose --bind` puts it back at its bind pose, `bmaya skin --rebind` makes the current pose the bind pose, and `bmaya mirror` builds the other side of a mesh with its joints and weights. Agents used to do this with `struct`-parsed glTF, a Godot script that printed bone rests, Blender for bone axes, `mirrorJoint` plus a freeze that left the left hand inside out, and numpy to unpose a mesh.
+`bmaya bones` describes a skeleton and compares it with a game file, `bmaya bones --bind` puts it back at its bind pose, `bmaya skin --rebind` makes the current pose the bind pose, and `bmaya mirror` builds the other side of a mesh with its joints and weights. Agents used to do this with `struct`-parsed glTF, a Godot script that printed bone rests, Blender for bone axes, `mirrorJoint` plus a freeze that left the left hand inside out, and numpy to unpose a mesh.
 
 ## The report
 
@@ -64,7 +64,7 @@ Every joint below the named ones is oriented too, so no child is left to swing. 
 
 ## Bind pose and rebinding
 
-`bmaya pose NAMES --bind` puts every joint that skins a mesh where it stood when the mesh was bound, read from the skin itself rather than from a `dagPose` node (there may be several, or none). Joints held by an IK handle, or with a locked or driven translate, rotate, scale or shear, are skipped and listed. A joint with keys keeps the pose only until the frame changes: read commands keep it, `bmaya shot`, `playblast` and `motion` set the frame and bring the keys back.
+`bmaya bones NAMES --bind` puts every joint that skins a mesh where it stood when the mesh was bound, read from the skin itself rather than from a `dagPose` node (there may be several, or none). Joints held by an IK handle, or with a locked or driven translate, rotate, scale or shear, are skipped and listed. A joint with keys keeps the pose only until the frame changes: read commands keep it, `bmaya shot`, `playblast` and `motion` set the frame and bring the keys back.
 
 `bmaya skin MESH... --rebind` makes the current pose the bind pose:
 - `bindPreMatrix` becomes the inverse of each joint's world matrix, `geomMatrix` the mesh's world matrix;

@@ -687,7 +687,7 @@ def make_lods(params: dict[str, Any]) -> dict[str, Any]:
             raise BridgeError(
                 f"The skeleton of {source_name} is not at its bind pose ({len(moved)} joints "
                 f"moved: {', '.join(moved[:5])}), so the levels would be bound in another pose.",
-                hint=f"Put it back first: bmaya pose {source_name} --bind, or go to a frame where "
+                hint=f"Put it back first: bmaya bones {source_name} --bind, or go to a frame where "
                 "it stands in it.",
             )
     names = lodcheck.level_names(short_name(source_node), len(budget.values))

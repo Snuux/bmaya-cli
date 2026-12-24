@@ -118,7 +118,7 @@ def test_a_bad_batch_line_is_one_record(home: Path, tmp_path: Path) -> None:
     assert (record["command"], record["message"]) == ("shot", "unrecognized option --fitt")
     steps.write_text(f"guide {SECRET}\n", encoding="utf-8")
     assert refused(home, "batch", "-f", str(steps))["message"] == "argument TOPIC: invalid choice"
-    steps.write_text("demo\n", encoding="utf-8")
+    steps.write_text("doctor\n", encoding="utf-8")
     assert refused(home, "batch", "-f", str(steps))["message"] == "a batch line prints plain text"
     steps.write_text(f'exec "{SECRET}\n', encoding="utf-8")
     assert refused(home, "batch", "-f", str(steps))["message"] == "a batch line does not parse"

@@ -8,7 +8,7 @@ from pathlib import Path
 from bmaya_cli.commands import EXIT_OK, EXIT_RETRY, EXIT_USAGE, CommandFailed, report_failure, usage
 from bmaya_cli.sessions import MayaStarting
 
-PLAIN_TEXT = frozenset({"guide", "doctor", "logs", "install", "uninstall", "demo"})
+PLAIN_TEXT = frozenset({"guide", "doctor", "logs", "install", "uninstall"})
 
 
 @dataclass

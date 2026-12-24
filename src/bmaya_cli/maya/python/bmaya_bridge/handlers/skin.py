@@ -399,7 +399,7 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
                     f"The skeleton of '{copy_from}' is not at its bind pose "
                     f"({len(moved)} joints moved: {', '.join(moved[:5])}), so '{name}' would "
                     "be bound in a different pose.",
-                    hint=f"Put the skeleton back at its bind pose first: bmaya pose {copy_from} "
+                    hint=f"Put the skeleton back at its bind pose first: bmaya bones {copy_from} "
                     "--bind, or go to a frame where it stands in it.",
                 )
             # Copies: the points of a dropped MPointArray dangle.

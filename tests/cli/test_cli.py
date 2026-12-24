@@ -34,10 +34,7 @@ def test_command_flags_parse() -> None:
     assert (logs.session, logs.tail, logs.crashes) == (12, 5, True)
     defaults = parser.parse_args(["logs"])
     assert (defaults.session, defaults.tail, defaults.crashes) == ("", 20, False)
-    demo = parser.parse_args(["demo"])
-    assert demo.out == Path("demo")
-    assert parser.parse_args(["demo", "--out", "x"]).out == Path("x")
-    before = parser.parse_args(["--session", "7", "--client", "me", "demo"])
+    before = parser.parse_args(["--session", "7", "--client", "me", "scene"])
     assert (before.session, before.client) == ("7", "me")
 
 
@@ -57,6 +54,8 @@ def test_unknown_command_is_rejected() -> None:
             "hint: did you mean `bmaya status` or `bmaya sessions`? "
             "`bmaya --help` lists the commands.",
         ),
+        (["textures", "--missing"], "hint: did you mean `bmaya scene --textures`?"),
+        (["pose", "hand", "--bind"], "hint: did you mean `bmaya bones --bind`?"),
         (["exec", "-c", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "-c", "x", "y"], "hint: `bmaya exec --help` lists"),
@@ -176,15 +175,6 @@ def test_doctor_reports_version_mismatch_and_last_crash(
     assert "version 0.0.1 is installed" in out
     assert "Last crash: session 111" in out
     assert "while running execute_maya_code" in out
-
-
-def test_demo_without_maya_explains_what_to_do(
-    home: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert main(["demo", "--out", str(tmp_path / "demo")]) == 1
-    out = capsys.readouterr().out
-    assert "Cannot run the demo: No Maya" in out
-    assert "bmaya doctor" in out
 
 
 def test_logs_leave_out_connection_records(home: Path, capsys: pytest.CaptureFixture[str]) -> None:

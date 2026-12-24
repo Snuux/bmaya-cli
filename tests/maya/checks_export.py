@@ -303,8 +303,8 @@ def check_gltf_held_envelope() -> str:
     cmds.currentTime(10)
     found = issues()
     assert len(found) == 1, found
-    assert "body_skin.envelope" in found[0] and "bmaya pose body_j0 --bind" in found[0], found
-    call("set_pose", names="body_j0", bind=True)
+    assert "body_skin.envelope" in found[0] and "bmaya bones body_j0 --bind" in found[0], found
+    call("set_pose", names="body_j0")
     assert issues() == [], "a mesh at its bind pose was reported"
     cmds.currentTime(1)
     cmds.setAttr("body_shapes.weight[0]", 0.7)

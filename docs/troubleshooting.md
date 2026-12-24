@@ -3,7 +3,7 @@
 ## Common messages
 
 - `bmaya` is not found by the agent. Its shell does not have the uv tool folder on PATH. `uv tool dir --bin` prints that folder; add it to PATH or give the agent the full path.
-- "No Maya with the bmaya bridge is running." The command is one that never starts Maya (`sessions`, `use`, `stop`, `demo`), or `BMAYA_AUTOSTART` is `off`. Run `bmaya start`. For a Maya you opened yourself, run `bmaya doctor`; if the module is missing, run `bmaya install` and restart Maya. Bridge startup errors show up in the Script Editor.
+- "No Maya with the bmaya bridge is running." The command is one that never starts Maya (`sessions`, `use`, `stop`), or `BMAYA_AUTOSTART` is `off`. Run `bmaya start`. For a Maya you opened yourself, run `bmaya doctor`; if the module is missing, run `bmaya install` and restart Maya. Bridge startup errors show up in the Script Editor.
 - "No Maya installation was found to start." Maya is not in the standard install folder. Set `BMAYA_MAYA` to your Maya folder.
 - "Maya is starting ... and is not ready yet", again and again. Look at the newest `~/.bmaya/logs/launch-*.log`: it holds the output of the Maya that was started. After three minutes the message changes to say that Maya is still running but its bridge has not come up, for example because it waits on a license dialog. Close that Maya and run the command again.
 - "Nothing was undone." The latest change in that Maya is not the caller's. The message names it. Maya's own startup scripts can leave such an entry while Maya is still loading; repeat with `--force`. See [Sharing one Maya](sessions.md#sharing-one-maya).
