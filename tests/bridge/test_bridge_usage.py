@@ -44,6 +44,10 @@ def ran(
     return [start, end]
 
 
+def day(commands: dict[str, Any], crashes: int = 0) -> dict[str, Any]:
+    return {"commands": commands, "uses": {}, "again": 0, "crashes": crashes}
+
+
 def read_usage(logs: Path) -> dict[str, Any]:
     return json.loads((logs / "usage.json").read_text(encoding="utf-8"))
 
@@ -68,8 +72,8 @@ def test_counts_survive_pruning_and_go_to_the_day_of_each_command(tmp_path: Path
     assert not old.exists() and not crash.exists()
     assert read_usage(tmp_path) == {
         "days": {
-            "2026-12-23": {"exec": {"runs": 1, "failed": 0, "ms": {"40": 1}}},
-            "2026-12-24": {"exec": {"runs": 2, "failed": 1, "ms": {"0": 1}}},
+            "2026-12-23": day({"exec": {"runs": 1, "failed": 0, "ms": {"40": 1}}}),
+            "2026-12-24": day({"exec": {"runs": 2, "failed": 1, "ms": {"0": 1}}}, crashes=1),
         },
         "folded": [],
     }
@@ -90,13 +94,13 @@ def test_a_journal_that_cannot_be_deleted_is_counted_once(
     prune(tmp_path, keep=0)
     prune(tmp_path, keep=0)
     assert held.exists()
-    assert read_usage(tmp_path)["days"]["2026-12-23"]["shot"]["runs"] == 1
+    assert read_usage(tmp_path)["days"]["2026-12-23"]["commands"]["shot"]["runs"] == 1
     assert read_usage(tmp_path)["folded"] == [held.name]
 
     monkeypatch.undo()
     prune(tmp_path, keep=0)
     assert not held.exists()
-    assert read_usage(tmp_path)["days"]["2026-12-23"]["shot"]["runs"] == 1
+    assert read_usage(tmp_path)["days"]["2026-12-23"]["commands"]["shot"]["runs"] == 1
     assert read_usage(tmp_path)["folded"] == []
 
 
@@ -112,7 +116,7 @@ def test_a_journal_a_maya_still_writes_is_not_counted_yet(tmp_path: Path) -> Non
     prune(tmp_path, keep=0)
     assert not path.exists()
     days = read_usage(tmp_path)["days"]
-    assert [days[day]["shot"]["runs"] for day in ("2026-12-23", "2026-12-24")] == [1, 1]
+    assert [days[day]["commands"]["shot"]["runs"] for day in ("2026-12-23", "2026-12-24")] == [1, 1]
 
 
 def test_nothing_the_caller_sent_reaches_the_usage_file(tmp_path: Path) -> None:
@@ -161,6 +165,7 @@ def test_a_held_lock_keeps_the_journals(tmp_path: Path, monkeypatch: pytest.Monk
         '{"days":[],"folded":[]}',
         '{"days":{},"folded":"x"}',
         '{"days":{"d":{"c":1}},"folded":[]}',
+        '{"days":{"d":{"commands":{},"uses":1,"again":0,"crashes":0}},"folded":[]}',
     ],
 )
 def test_a_damaged_usage_file_is_put_aside(tmp_path: Path, damaged: str) -> None:
@@ -169,7 +174,7 @@ def test_a_damaged_usage_file_is_put_aside(tmp_path: Path, damaged: str) -> None
     Journal(tmp_path, keep=0, crash_log=False).close()
     assert not old.exists()
     assert (tmp_path / "usage.damaged.json").read_text(encoding="utf-8") == damaged
-    assert read_usage(tmp_path)["days"]["2026-12-23"]["exec"]["runs"] == 1
+    assert read_usage(tmp_path)["days"]["2026-12-23"]["commands"]["exec"]["runs"] == 1
 
 
 def test_only_the_newest_365_days_are_kept(tmp_path: Path) -> None:

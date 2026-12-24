@@ -61,8 +61,10 @@ class BridgeClient:
         params: dict[str, Any] | None = None,
         read_timeout: float | None = None,
         wait: float | None = None,
+        uses: list[str] | None = None,
     ) -> dict[str, Any]:
-        """`wait` is how many seconds the bridge may hold the reply, when less than its own 50."""
+        """`wait` is how many seconds the bridge may hold the reply, when less than its own 50.
+        `uses` are the tags of this call, for the journal."""
         with self._lock:
             try:
                 sock = self._connect()
@@ -77,6 +79,8 @@ class BridgeClient:
                 }
                 if wait is not None:
                     payload["wait"] = wait
+                if uses:
+                    payload["uses"] = uses
                 sock.settimeout(read_timeout or self.read_timeout)
                 self._send(sock, payload)
                 reply = self._receive(sock)

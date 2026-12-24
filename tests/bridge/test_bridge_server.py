@@ -440,3 +440,24 @@ def test_every_scene_change_reaches_the_journal_and_the_registry(
     monkeypatch.setattr(server, "_scene_name", lambda: "C:/temp/b[Recovered-me.2026-12-22].ma")
     server._on_scene_saved()
     assert len(events(journal, "scene_saved")) == 1
+
+
+@pytest.mark.parametrize(
+    ("sent", "journaled"),
+    [
+        (["shot", "shot --camera"], ["shot", "shot --camera"]),
+        ("shot", None),
+        ({"shot": 1}, None),
+        (["shot", 7], None),
+        ([["shot"]], None),
+    ],
+)
+def test_uses_are_journaled_only_as_a_list_of_strings(
+    make_bridge: Callable[..., BridgeServer], journal: Journal, sent: object, journaled: object
+) -> None:
+    bridge = make_bridge({"echo": echo})
+    client = Client(bridge.port, bridge.token)
+    reply = client.call("echo", uses=sent)
+    client.close()
+    assert reply["ok"] is True
+    assert events(journal, "start")[0].get("uses") == journaled

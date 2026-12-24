@@ -1281,3 +1281,26 @@ def test_refusals_around_a_live_maya_are_logged_without_its_scene(
         ("scene", "session", "several Maya sessions, none picked"),
     ]
     assert "hero" not in (home / "logs" / "refused.log").read_text(encoding="utf-8")
+
+
+def sent_uses(bridge: FakeBridge) -> list[list[str] | None]:
+    return [request.get("uses") for request in bridge.requests if request["command"] != "ping"]
+
+
+def test_exec_sends_its_options_and_kinds_but_none_of_the_code(
+    home: Path, make_bridge: BridgeFactory, tmp_path: Path
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("execute_maya_code"))
+    script = tmp_path / "secret.py"
+    script.write_text("cmds.polyAutoProjection('secret')", encoding="utf-8")
+    assert main(["exec", "-f", str(script)]) == 0
+    assert sent_uses(bridge) == [["exec", "exec --file", "exec: uv"]]
+
+
+def test_a_command_that_asks_maya_twice_counts_once(home: Path, make_bridge: BridgeFactory) -> None:
+    bridge = one_maya(home, make_bridge, echo("get_scene_info"))
+    args = build_parser().parse_args(["scene"])
+    args.started = time.monotonic()
+    commands.call(args, "get_scene_info", {})
+    commands.call(args, "get_scene_info", {})
+    assert sent_uses(bridge) == [["scene"], None]

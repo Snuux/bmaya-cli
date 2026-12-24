@@ -43,7 +43,14 @@ class Journal:
     def event(self, name: str, **fields: object) -> None:
         self._write({"event": name, **fields}, sync=False)
 
-    def start(self, request_id: object, client: str, command: str, params: dict[str, Any]) -> None:
+    def start(
+        self,
+        request_id: object,
+        client: str,
+        command: str,
+        params: dict[str, Any],
+        uses: list[str] | None = None,
+    ) -> None:
         record = {
             "event": "start",
             "id": request_id,
@@ -51,6 +58,8 @@ class Journal:
             "command": command,
             "params": truncate_params(params),
         }
+        if uses:
+            record["uses"] = uses
         self._write(record, sync=True)
 
     def end(
@@ -119,7 +128,7 @@ def ran_commands(path: Path) -> bool:
 def prune(directory: Path, keep: int = KEEP_SESSIONS, now: float | None = None) -> None:
     """Keeps the newest `keep` journals that ran a command; an older one is counted into the
     usage file before it goes. A journal of a Maya that ran none goes once it is a day old,
-    so quick starts do not push real history out."""
+    so quick starts do not push real history out; its crash is counted too."""
     logs = sorted(path for path in directory.iterdir() if SESSION_LOG.match(path.name))
     moment = time.time() if now is None else now
     kept = []
@@ -129,11 +138,4 @@ def prune(directory: Path, keep: int = KEEP_SESSIONS, now: float | None = None) 
             kept.append(path)
         elif moment - path.stat().st_mtime > EMPTY_SECONDS:
             empty.append(path)
-    for path in empty:
-        crash = path.with_name(f"{path.stem}.crash.log")
-        for each in (path, crash):
-            try:
-                each.unlink()
-            except OSError:
-                pass
-    usage.retire(kept[: max(len(kept) - keep, 0)])
+    usage.retire(empty + kept[: max(len(kept) - keep, 0)])

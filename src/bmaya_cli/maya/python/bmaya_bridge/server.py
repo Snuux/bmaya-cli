@@ -300,6 +300,9 @@ class BridgeServer:
         wait = request.get("wait")
         if not isinstance(wait, (int, float)):
             wait = None
+        uses = request.get("uses")
+        if not isinstance(uses, list) or not all(isinstance(tag, str) for tag in uses):
+            uses = None
         job = self.dispatcher.submit(
             request_id,
             client,
@@ -309,6 +312,7 @@ class BridgeServer:
             chunked,
             wait,
             self._late_hint(command),
+            uses,
         )
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}

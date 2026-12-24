@@ -1,7 +1,7 @@
 """logs/usage.json: command counts per day from the journals that were deleted.
 
-No caller data goes in: command names, counts and times only. `bmaya logs --stats` reads it
-with its own code in `bmaya_cli.journal`.
+No caller data goes in: command names, the tags of `uses`, counts and times only.
+`bmaya logs --stats` reads it with its own code in `bmaya_cli.journal`.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ KEPT_DAYS = 365
 LOCK_SECONDS = 1.0
 LOCK_POLL = 0.01
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+ENDINGS = ("bridge_stop", "killed")
 
 
 def ms_bucket(ms: float) -> int:
@@ -66,7 +67,11 @@ def retire(journals: list[Path]) -> None:
 
 
 def _add(days: dict[str, Any], journal: str) -> None:
-    started: dict[str, dict[str, Any]] = {}
+    """The counts are the same as `bmaya_cli.journal` takes from a journal that is kept."""
+    started: dict[str, tuple[dict[str, Any], str, str]] = {}
+    failed: dict[str, tuple[str, bool]] = {}
+    ended = False
+    last_day = ""
     for line in journal.splitlines():
         try:
             record = json.loads(line)
@@ -76,18 +81,39 @@ def _add(days: dict[str, Any], journal: str) -> None:
             continue
 
         key = repr(record.get("id"))
-        day = str(record.get("t", ""))[:10]
-        if record.get("event") == "start" and DAY.fullmatch(day):
+        event = record.get("event")
+        last_day = str(record.get("t", ""))[:10]
+        if event == "bridge_start":
+            ended = False
+        elif event in ENDINGS:
+            ended = True
+        elif event == "start" and DAY.fullmatch(last_day):
             command = str(record.get("command"))
+            day = _day(days, last_day)
             empty = {"runs": 0, "failed": 0, "ms": {}}
-            started[key] = days.setdefault(day, {}).setdefault(command, empty)
-            started[key]["runs"] += 1
-        elif record.get("event") == "end" and key in started:
-            count = started.pop(key)
+            count = day["commands"].setdefault(command, empty)
+            count["runs"] += 1
+            for tag in record.get("uses") or []:
+                day["uses"][tag] = day["uses"].get(tag, 0) + 1
+            started[key] = (day, str(record.get("client") or ""), command)
+        elif event == "end" and key in started:
+            day, client, command = started.pop(key)
+            count = day["commands"][command]
             bucket = str(ms_bucket(float(record.get("ms") or 0)))
             count["ms"][bucket] = count["ms"].get(bucket, 0) + 1
-            if not record.get("ok"):
+            ok = bool(record.get("ok"))
+            if not ok:
                 count["failed"] += 1
+                if failed.get(client) == (command, True):
+                    day["again"] += 1
+            failed[client] = (command, not ok)
+
+    if not ended and DAY.fullmatch(last_day):
+        _day(days, last_day)["crashes"] += 1
+
+
+def _day(days: dict[str, Any], day: str) -> dict[str, Any]:
+    return days.setdefault(day, {"commands": {}, "uses": {}, "again": 0, "crashes": 0})
 
 
 def _load(directory: Path) -> dict[str, Any]:
@@ -106,14 +132,19 @@ def _load(directory: Path) -> dict[str, Any]:
 def _checked(data: dict[str, Any]) -> dict[str, Any]:
     days = {
         day: {
-            command: {
-                "runs": int(count["runs"]),
-                "failed": int(count["failed"]),
-                "ms": {str(int(key)): int(times) for key, times in count["ms"].items()},
-            }
-            for command, count in commands.items()
+            "commands": {
+                command: {
+                    "runs": int(count["runs"]),
+                    "failed": int(count["failed"]),
+                    "ms": {str(int(key)): int(times) for key, times in count["ms"].items()},
+                }
+                for command, count in counts["commands"].items()
+            },
+            "uses": {str(tag): int(times) for tag, times in counts["uses"].items()},
+            "again": int(counts["again"]),
+            "crashes": int(counts["crashes"]),
         }
-        for day, commands in data["days"].items()
+        for day, counts in data["days"].items()
     }
     if not isinstance(data["folded"], list):
         raise TypeError("folded is not a list")

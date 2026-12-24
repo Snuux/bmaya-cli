@@ -11,6 +11,7 @@ from typing import NoReturn
 from bmaya_cli import __version__
 
 LOG_TAIL = 20
+STATS_DAYS = 14
 # Under the two minutes an agent's tool call gets by default.
 WAIT = 100.0
 
@@ -133,6 +134,11 @@ class Parser(argparse.ArgumentParser):
 
             note_unrecognized(command.prog, extra, Parser.argv)
             command.fail(f"unrecognized arguments: {' '.join(extra)}", near and f"`{near}`")
+        name = getattr(parsed, "command", None)
+        if name in self.commands:
+            from bmaya_cli.uses import uses_of
+
+            parsed.uses = uses_of(self.commands[name], name, Parser.argv)
         return parsed
 
     def error(self, message: str) -> NoReturn:
@@ -186,6 +192,12 @@ def frame_size(text: str) -> tuple[int, str]:
             f"'{text}' is no size: give the longest side, like 1280, or 1280x720"
         )
     return max(sides), f"{width}:{height}" if cross else ""
+
+
+def day_count(text: str) -> int:
+    if not text.isdecimal() or not int(text):
+        raise argparse.ArgumentTypeError(f"'{text}' is no number of days: give 1 or more")
+    return int(text)
 
 
 def add_frames(command: argparse.ArgumentParser, what: str) -> None:
@@ -284,6 +296,7 @@ def build_parser() -> argparse.ArgumentParser:
         epilog: str = "",
         module: str = "commands",
         for_maya: bool = True,
+        counted: bool = True,
     ) -> argparse.ArgumentParser:
         summaries[name] = summary
         command = commands.add_parser(
@@ -293,7 +306,8 @@ def build_parser() -> argparse.ArgumentParser:
             parents=[maya] if for_maya else [],
             formatter_class=argparse.RawDescriptionHelpFormatter,
         )
-        command.set_defaults(run=lazy(module, runner))
+        # A command that sends a Maya nothing to journal cannot be counted as used.
+        command.set_defaults(run=lazy(module, runner), counted=for_maya and counted)
         return command
 
     scene = add(
@@ -426,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
             "EOF",
         ),
         module="batch",
+        counted=False,
     )
     batch.add_argument("-f", "--file", default="", help="read the steps from this file")
 
@@ -1782,6 +1797,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wait",
             "bmaya wait --wait 580    # when your tool call may run 10 minutes",
         ),
+        counted=False,
     )
     wait.add_argument(
         "--seconds", dest="wait", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS
@@ -1796,6 +1812,7 @@ def build_parser() -> argparse.ArgumentParser:
         "out and `note` says why when none or several run and none is picked, or when that\n"
         "Maya is busy with a command.",
         examples("bmaya status", "bmaya status --session 12345"),
+        counted=False,
     )
 
     add(
@@ -1806,6 +1823,7 @@ def build_parser() -> argparse.ArgumentParser:
         "command there in the last 10 minutes: more than one means you share that Maya.\n"
         "`busy` is true while a command runs. `client` is the name you act under.",
         examples("bmaya sessions"),
+        counted=False,
     )
 
     use = add(
@@ -1814,6 +1832,7 @@ def build_parser() -> argparse.ArgumentParser:
         "pick the Maya that your next commands talk to",
         "Needed only when several Mayas run. The choice is remembered for this caller.",
         examples("bmaya use 12345"),
+        counted=False,
     )
     use.add_argument("id", help="session id from `bmaya sessions`")
 
@@ -1825,6 +1844,7 @@ def build_parser() -> argparse.ArgumentParser:
         "keeps running after this command returns, with no timer: stop it with `bmaya stop`.\n"
         "You rarely need this: with no Maya running, any command starts one by itself.",
         examples("bmaya start", "bmaya start --scene scenes/barrel.ma", "bmaya start --gui"),
+        counted=False,
     )
     start.add_argument("--gui", action="store_true", help="start Maya with its window")
     start.add_argument("--scene", default="", metavar="FILE", help="scene file to open")
@@ -1859,6 +1879,7 @@ def build_parser() -> argparse.ArgumentParser:
     stop.add_argument(
         "--kill", action="store_true", help="end the process now, without waiting for its command"
     )
+    stop.set_defaults(uncounted_options=("--kill",))
 
     add(
         "guide",
@@ -1933,8 +1954,15 @@ def build_parser() -> argparse.ArgumentParser:
     logs.add_argument(
         "--stats",
         action="store_true",
-        help="count commands (runs, failures, median time, by day, also from deleted "
-        "journals), clients and top errors of the kept journals, and refusals",
+        help="what gets in the way: commands that fail often or are slow, what was never used, "
+        "then counts by command and day, exec by kind, errors and refusals",
+    )
+    logs.add_argument(
+        "--days",
+        type=day_count,
+        default=STATS_DAYS,
+        metavar="N",
+        help=f"with --stats: count the last N days, today included (default {STATS_DAYS})",
     )
     logs.add_argument(
         "--refused",
@@ -1947,6 +1975,7 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_demo",
         "build, check and export a prop in a running Maya (plain text)",
         module="demo",
+        counted=False,
     )
     demo.add_argument("--out", type=Path, default=Path("demo"), help="output folder")
     for reader in (obj, shot, views, audit, diff, topo, uv, skin):
