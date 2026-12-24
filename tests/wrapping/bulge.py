@@ -35,19 +35,19 @@ def ball(rings: int) -> Mesh:
     return Mesh.of(np.array(points), triangulate_polygons(counts, np.concatenate(quads)))
 
 
-def bulged(points: Points, size: float) -> Points:
+def bulged(points: Points, size: float, edge: float = EDGE) -> Points:
     """The ball's points with a bulge along +Z: a second ball of radius `size` on a short neck.
 
     Wider than the hole it grows out of, so its foot hangs over like a full chest's.
     """
     angle = np.arccos(np.clip(points[:, 2], -1, 1))
     around = np.arctan2(points[:, 1], points[:, 0])
-    share = np.clip(angle / EDGE, 0, 1)
-    foot = np.pi - np.arcsin(np.sin(EDGE) / size)
+    share = np.clip(angle / edge, 0, 1)
+    foot = np.pi - np.arcsin(np.sin(edge) / size)
     turn = foot * share
-    height = np.cos(EDGE) - size * np.cos(foot)
+    height = np.cos(edge) - size * np.cos(foot)
     out = points.copy()
-    inside = angle < EDGE
+    inside = angle < edge
     radius = size * np.sin(turn)
     swollen = np.stack(
         [radius * np.cos(around), radius * np.sin(around), height + size * np.cos(turn)], axis=1

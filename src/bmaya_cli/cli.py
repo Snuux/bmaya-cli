@@ -1767,6 +1767,10 @@ def build_parser() -> argparse.ArgumentParser:
         "drawn grey. --free names a part of BASE that is not pulled to TARGET: it follows the\n"
         "surface around it, stretching with it, so TARGET's own detail there is not pressed\n"
         "into it (an ear, a nostril).\n\n"
+        "Where a part of BASE grows a lot (a belly, a chest), closest points leave its top bare.\n"
+        "With --morph, --region or --hold such a part is spread evenly over the new volume\n"
+        "instead; `layout` in the reply says which way was taken, and why not evenly.\n"
+        "--layout even asks for it or fails with the reason, --layout nearest forbids it.\n\n"
         "--symmetry changes left and right as one, so a symmetric BASE gives a symmetric result;\n"
         "BASE and the masks must be symmetric about BASE's own X axis (BASE to within a\n"
         "quarter of an edge), and a set point with a side needs its twin set, or it fails\n"
@@ -1818,6 +1822,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     wrap.add_argument(
         "--feather", type=float, default=None, metavar="PCT", help="fade width, percent of BASE"
+    )
+    wrap.add_argument(
+        "--layout",
+        default="auto",
+        choices=["auto", "even", "nearest"],
+        help="spread a grown part evenly, or follow closest points",
     )
     wrap.add_argument("-o", "--output", default="", metavar="FILE", help="draw the result")
     wrap.add_argument("--views", default="", metavar="A,B", help="views for -o, as in bmaya views")

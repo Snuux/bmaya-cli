@@ -14,12 +14,27 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bmaya_bridge.wrapping.align import Fit, Similarity, fit
+from bmaya_bridge.wrapping.even import GROWTH, lay_changed
 from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.parts import ChartError
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.solver import PRESETS, Marks, Masks, Progress, Report, held, wrap
 from bmaya_bridge.wrapping.surface import Surface, prepare_target
 
-__all__ = ["PRESETS", "Marks", "Masks", "Mesh", "Placement", "Result", "place", "run"]
+__all__ = [
+    "LAYOUTS",
+    "PRESETS",
+    "ChartError",
+    "Marks",
+    "Masks",
+    "Mesh",
+    "Placement",
+    "Result",
+    "place",
+    "run",
+]
+
+LAYOUTS = ("auto", "even", "nearest")
 
 
 @dataclass(frozen=True)
@@ -103,13 +118,19 @@ def run(
     transform: Similarity | None = None,
     progress: Progress | None = None,
     morph: bool = False,
+    layout: str = "auto",
 ) -> Result:
     """Place the target, wrap the base onto it and measure the result.
 
     `marks` hold base spots and, in `marks.targets`, where they land in the
     target's own frame; they are moved along with the target. `morph`: the
     target is the base with some parts changed; what already matches stays.
+
+    `layout`: "nearest" follows closest points, "even" spreads the parts that changed over
+    the target through a flat map and raises ChartError when they do not suit. "auto" takes
+    "even" for a morph or a base with kept vertices where a part grows a lot.
     """
+    assert layout in LAYOUTS, layout
     if preset not in PRESETS:
         raise ValueError(f"unknown preset {preset!r}; choose one of {', '.join(PRESETS)}")
     started = time.perf_counter()
@@ -121,15 +142,50 @@ def run(
         placed_marks = Marks(marks.corners, marks.weights, moved)
     surface = Surface(placement.target)
     report = Report()
-    points = wrap(base, surface, placed_marks, masks, preset, progress, report, morph)
-    pulled = np.ones(len(base.points), dtype=bool)
+    kept = masks is not None and masks.keep is not None and bool(masks.keep.any())
+    evened = refusal = None
+    if layout == "even" or (layout == "auto" and (morph or kept)):
+        least_growth = None if layout == "even" else GROWTH
+        try:
+            evened = lay_changed(base, surface, placed_marks, masks, least_growth)
+        except ChartError as exc:
+            if layout == "even":
+                raise
+            refusal = exc
+
+    if evened is not None:
+        points = evened.points
+        pulled = evened.moved | evened.left
+        if evened.left.any():
+            near = wrap(base, surface, None, masks, preset, progress, report, morph)
+            points[evened.left] = near[evened.left]
+        refusal = evened.refusal
+        how = {
+            "method": "even",
+            "parts": evened.parts,
+            "vertices": int(evened.moved.sum()),
+            "growth": round(evened.growth, 2),
+        }
+    else:
+        points = wrap(base, surface, placed_marks, masks, preset, progress, report, morph)
+        pulled = np.ones(len(base.points), dtype=bool)
+        how = {"method": "nearest"}
+    if refusal is not None:
+        how.update(not_even=str(refusal), advice=refusal.advice)
+    free = np.zeros(len(base.points), dtype=bool)
     if report.pockets is not None:
-        pulled &= ~report.pockets
+        free |= report.pockets
     if masks is not None and masks.free is not None:
-        pulled &= ~masks.free
-    hold = held(base, masks) if masks is not None else np.zeros(len(base.points))
+        free |= masks.free
+    pulled &= ~free
+    if not kept:
+        hold = np.zeros(len(base.points))
+    elif evened is not None:
+        hold = masks.keep.astype(float)
+    else:
+        hold = held(base, masks)
     quality = measure(base, points, surface, placed_marks, pulled & (hold == 0))
-    extra = {"free_vertices": int((~pulled).sum())}
+    extra: dict[str, Any] = {"layout": how, "free_vertices": int(free.sum())}
     if hold.any():
         extra["held_vertices"] = int((hold == 1).sum())
         extra["blended_vertices"] = int(((hold > 0) & (hold < 1)).sum())

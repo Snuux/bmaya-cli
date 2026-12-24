@@ -306,10 +306,70 @@ def check_wrap_old_points() -> str:
     return f"listed as set, used by the wrap, the point {off:.3f} cm from its landing"
 
 
+def swell(name: str) -> None:
+    """The upper side of the sphere `name` turned into a ball four times as wide as it was."""
+    fn = shape(name)
+    at = np.array([list(p)[:3] for p in fn.getPoints()])
+    unit = at / np.linalg.norm(at, axis=1)[:, None]
+    edge, size = 0.7, 14.0
+    foot = np.arccos(np.clip(unit[:, 1], -1, 1))
+    grown = np.pi - np.arcsin(10 * np.sin(edge) / size)
+    angle = foot / edge * grown
+    flat = np.hypot(unit[:, 0], unit[:, 2])
+    out = unit[:, [0, 2]] / np.maximum(flat, 1e-9)[:, None] * (size * np.sin(angle))[:, None]
+    up = size * np.cos(angle) + 10 * np.cos(edge) - size * np.cos(grown)
+    ball = np.column_stack([out[:, 0], up, out[:, 1]])
+    fn.setPoints([om.MPoint(*p) for p in np.where((foot < edge)[:, None], ball, at)])
+
+
+def check_wrap_even() -> str:
+    with meshes():
+        cmds.delete(BASE, TARGET)
+        for name, count in ((BASE, 32), (TARGET, 80)):
+            cmds.polySphere(n=name, r=10, sx=count, sy=count, constructionHistory=False)
+        swell(TARGET)
+        rest = points(BASE)
+        top = rest[:, 1] > 10 * np.cos(0.8)
+
+        wrapped = call("wrap_mesh", **IN_PLACE, morph=True, keep="mesh", name="wrap_even")
+        layout, quality = wrapped["layout"], wrapped["quality"]
+        assert layout["method"] == "even" and layout["growth"] > 4, layout
+        assert quality["flipped"] == 0 and quality["uncovered"] < 2, quality
+        laid = points(wrapped["mesh"])
+        away = rest[:, 1] < 10 * np.cos(1.2)
+        assert np.array_equal(laid[away], rest[away]), "skin far from the part moved"
+        assert far_from(TARGET, laid[top]) < 0.5
+
+        cmds.sets([f"{BASE}.vtx[{v}]" for v in np.flatnonzero(top)], name="wrap_top")
+        named = call("wrap_mesh", **IN_PLACE, region=["wrap_top"], keep="none")
+        assert named["layout"]["method"] == "even", named["layout"]
+        assert named["held_vertices"] == int((~top).sum()), named
+
+        old = call("wrap_mesh", **IN_PLACE, region=["wrap_top"], keep="none", layout="nearest")
+        assert old["layout"] == {"method": "nearest"} and "--region" in old["hint"], old
+
+        ring = [f"{BASE}.vtx[{v}]" for v in np.flatnonzero(np.abs(rest[:, 1]) < 3)]
+        swollen = {**IN_PLACE, "keep": "none", "region": ring}
+        cmds.scale(1.4, 1, 1.4, [f"{TARGET}.vtx[{v}]" for v in low(TARGET)])
+        error = expect_error("wrap_mesh", **swollen, layout="even")
+        assert "--layout even does not suit" in str(error) and error.hint, error
+        fallen = call("wrap_mesh", **swollen)["layout"]
+        assert fallen["method"] == "nearest" and fallen["advice"], fallen
+        both = call("wrap_mesh", **{**swollen, "region": [*ring, "wrap_top"]})["layout"]
+        assert both["method"] == "even" and both["parts"] == 1 and both["advice"], both
+        expect_error("wrap_mesh", **IN_PLACE, layout="flat")
+    return f"grew {layout['growth']} times, {quality['uncovered']}% bare, reasons given"
+
+
+def low(name: str) -> list[int]:
+    return np.flatnonzero(np.abs(points(name)[:, 1]) < 3).tolist()
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
+    ("wrap lays a grown part evenly", check_wrap_even),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
     ("wrap problem labels", check_wrap_labels),

@@ -59,9 +59,13 @@ def load_wrapping() -> None:
 def explaining(target_name: str, hint: str) -> Iterator[None]:
     """A ValueError of the math as a BridgeError with the next step."""
     from bmaya_bridge.wrapping.align import FlatTarget
+    from bmaya_bridge.wrapping.parts import ChartError
 
     try:
         yield
+    except ChartError as exc:
+        even = f"--layout even does not suit: {exc}."
+        raise BridgeError(even, hint=f"{exc.advice} `--layout nearest` wraps anyway.") from exc
     except FlatTarget as exc:
         flat = f"{target_name} is flat: --in-place takes it where it stands, without sizing it."
         raise BridgeError(str(exc), hint=flat) from exc
@@ -152,6 +156,10 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     keep = text_param(params, "keep") or "mesh"
     if keep not in KEEPS:
         raise BridgeError(f"--keep must be one of {', '.join(KEEPS)}.", hint="bmaya wrap --help")
+    layout = text_param(params, "layout") or "auto"
+    if layout not in engine.LAYOUTS:
+        known = ", ".join(engine.LAYOUTS)
+        raise BridgeError(f"--layout must be one of {known}.", hint="bmaya wrap --help")
     scale = float_param(params, "scale") or 1.0
     hold = mask_items(params, "hold")
     free = mask_items(params, "free")
@@ -196,6 +204,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
             flip=bool_param(params, "flip"),
             transform=Similarity.identity() if bool_param(params, "in_place") else None,
             morph=bool_param(params, "morph"),
+            layout=layout,
         )
 
     summary = result.summary()
@@ -241,9 +250,23 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
         return f"{facing}No problems found. {look}{store}"
     kinds = sorted({problem["kind"] for problem in summary["problems"]})
-    return facing + (
-        f"Look at: {', '.join(kinds)}. The problems list centers (base object space) and "
-        "vertex ids; zoom there with bmaya shot, or relax the spots in Maya."
+    return (
+        f"{facing}Look at: {', '.join(kinds)}. The problems list centers (base object space) and "
+        f"vertex ids; zoom there with bmaya shot, or relax the spots in Maya.{bare_step(summary)}"
+    )
+
+
+def bare_step(summary: dict[str, Any]) -> str:
+    """What to try when the wrap left some of the target bare, "" when it did not."""
+    layout = summary["layout"]
+    bare = any(problem["kind"] == "uncovered" for problem in summary["problems"])
+    if not bare or layout["method"] == "even":
+        return ""
+    if "not_even" in layout:
+        return f" The parts were not laid evenly: {layout['not_even']}. {layout['advice']}"
+    return (
+        " If the bare spot is a part that grew (a belly, a chest) and the rest matches, name the "
+        "part in --region, or add --morph: it is then spread evenly over the new volume."
     )
 
 
@@ -266,13 +289,14 @@ def names(params: dict[str, Any], key: str) -> list[str]:
     return [n.strip() for n in text_param(params, key).split(",") if n.strip()]
 
 
-def points_step(summary: dict[str, Any], base: str, target: str, drawn: bool) -> str:
+def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
+    """`pair`: BASE and TARGET as the caller named them, with --in-place when it was given."""
     rows = summary["points"]
     if not rows:
         sheet = (
             "Read U,V off the base tiles of this sheet"
             if drawn
-            else f"`bmaya wrap {base} {target} --points --show overview -o o.png` draws both "
+            else f"`bmaya wrap {pair} --points --show overview -o o.png` draws both "
             "meshes with grids; read U,V off its base tiles"
         )
         return f"No points yet. {sheet} and add them with --add NAME=front:U,V."
@@ -285,9 +309,9 @@ def points_step(summary: dict[str, Any], base: str, target: str, drawn: bool) ->
     if summary["proposed"]:
         return (
             "Proposals look sound. --accept all keeps them; only set points pin the wrap. "
-            f"Then `bmaya wrap {base} {target} -o check.png`."
+            f"Then `bmaya wrap {pair} -o check.png`."
         )
-    return f"Every point is set. `bmaya wrap {base} {target} -o check.png` wraps with them."
+    return f"Every point is set. `bmaya wrap {pair} -o check.png` wraps with them."
 
 
 class PointSession:
@@ -527,9 +551,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
                 session.size,
             )
 
-    summary["hint"] = points_step(
-        summary, text_param(params, "base"), text_param(params, "target"), image
-    )
+    placed = " --in-place" if bool_param(params, "in_place") else ""
+    summary["hint"] = points_step(summary, session.pair + placed, image)
     if plan:
         try:
             _wrapsheet.draw_points(summary, plan, params)

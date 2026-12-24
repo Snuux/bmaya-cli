@@ -1,18 +1,18 @@
 {
  "belly": {
-  "seconds": 12.3,
-  "dist95": 9.246,
-  "dist_max": 14.79,
-  "bare": 94.29,
+  "seconds": 1.568,
+  "dist95": 8.267e-15,
+  "dist_max": 0.116,
+  "bare": 0.0,
   "turned": 0.0,
   "folds": 0.0,
-  "grow99": 1.535,
-  "grow_max": 1.634,
-  "uneven": 1.948,
-  "err": 88.48,
-  "err95": 92.8,
+  "grow99": 3.194,
+  "grow_max": 3.228,
+  "uneven": 2.695,
+  "err": 6.047,
+  "err95": 6.027,
   "held": 0.0,
-  "asym": 58.65
+  "asym": 5.934
  },
  "body": {
   "seconds": 14.42,
@@ -44,19 +44,19 @@
   "rest": 0.06293
  },
  "bulges": {
-  "seconds": 12.49,
-  "dist95": 5.679,
-  "dist_max": 8.851,
-  "bare": 98.08,
+  "seconds": 1.527,
+  "dist95": 8.574e-15,
+  "dist_max": 0.06512,
+  "bare": 0.04747,
   "turned": 0.0,
   "folds": 0.0,
-  "grow99": 1.678,
-  "grow_max": 1.764,
-  "uneven": 2.629,
-  "err": 89.97,
-  "err95": 93.98,
+  "grow99": 3.831,
+  "grow_max": 3.931,
+  "uneven": 3.057,
+  "err": 14.77,
+  "err95": 12.94,
   "held": 0.0,
-  "asym": 50.37
+  "asym": 8.19
  },
  "cape": {
   "seconds": 6.927,
