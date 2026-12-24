@@ -11,18 +11,16 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import framespec, softrender, statespec, zonespec
+from bmaya_bridge import softrender
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
+    _highlight,
     _images,
     _offscreen,
     _paint,
     _sampling,
     _state,
-    _timeline,
     _zebra,
-    _zone,
-    framing,
     viewport,
 )
 from bmaya_bridge.handlers._common import (
@@ -32,12 +30,20 @@ from bmaya_bridge.handlers._common import (
     int_param,
     rnd,
     rnd_list,
-    scaled,
     scene_kept,
     text_param,
     unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
+from bmaya_bridge.handlers._rows import (
+    MAX_ROWS,
+    Box,
+    grown,
+    in_unit,
+    plan_rows,
+    read_points,
+    read_rows,
+)
 from bmaya_bridge.handlers.framing import aim
 from bmaya_bridge.handlers.mesh import has_geometry, target_meshes
 from bmaya_bridge.projection import Vec, View, project
@@ -71,14 +77,11 @@ SMOOTH_TILE = 800
 SMOOTH_WORK = 600_000
 MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
-MAX_ROWS = 8
-ROW_LABEL = 48
 FIT_SHARE = 0.25
 MEASURE_GAP = 14
 ON_LIGHT = (70, 70, 70)
 ON_DARK = (235, 235, 235)
 
-Box = tuple[Vec, Vec]
 Label = tuple[Vec, str, tuple[int, int, int]]
 
 
@@ -86,12 +89,6 @@ class Tile(NamedTuple):
     label: str
     view: str
     section: bool
-
-
-class Row(NamedTuple):
-    label: str
-    sets: list[tuple[str, object]]
-    frame: float | None
 
 
 class Section(NamedTuple):
@@ -190,18 +187,6 @@ def drawable(meshes: list[str], notes: list[str]) -> list[str]:
     return kept
 
 
-def read_points(shape: str) -> list[Vec]:
-    mesh = om.MFnMesh(_sampling.dag_path(shape))
-    return [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
-
-
-def read_corner_normals(shape: str) -> np.ndarray:
-    """The world normal of every face corner: several per vertex at hard edges."""
-    mesh = om.MFnMesh(_sampling.dag_path(shape))
-    normals = np.array([(each.x, each.y, each.z) for each in mesh.getNormals(om.MSpace.kWorld)])
-    return normals[np.array(mesh.getNormalIds()[1], dtype=np.int64)]
-
-
 def read_triangle_corners(shape: str) -> np.ndarray:
     """The face corner at every item of the triangles `read_part` reads."""
     mesh = om.MFnMesh(_sampling.dag_path(shape))
@@ -286,10 +271,6 @@ def to_image(canvas: softrender.Canvas, tile: int) -> QImage:
 
 def length_text(value: float, unit: str) -> str:
     return f"{rnd(value, 2)} {unit}"
-
-
-def in_unit(box: Box, scale: float) -> Box:
-    return (scaled(box[0], scale), scaled(box[1], scale))
 
 
 def draw_measures(
@@ -437,44 +418,6 @@ def clip_at(camera: str, section: Section) -> None:
     cmds.setAttr(shape + ".nearClipPlane", max(1e-3, position[section.axis] - section.position))
 
 
-def row_label(text: str) -> str:
-    if len(text) <= ROW_LABEL:
-        return text
-    return text[: ROW_LABEL - 3] + "..."
-
-
-def plan_rows(params: dict[str, Any]) -> list[Row]:
-    """A row of tiles per `--row` state or per frame; one unnamed row without either."""
-    texts = [str(text) for text in params.get("rows") or []]
-    chosen = _timeline.resolve_frames(params)
-    if texts and chosen:
-        raise BridgeError(
-            "--row and --frames (or --clip) both pick the rows.",
-            hint="Use one of them; --with holds values on every row.",
-        )
-    if chosen:
-        frames = framespec.thin(chosen.values, MAX_ROWS)
-        return [Row(f"frame {framespec.label(at)}", [], at) for at in frames]
-    if len(texts) > MAX_ROWS:
-        raise BridgeError(
-            f"{len(texts)} rows are more than the {MAX_ROWS} a sheet holds.",
-            hint="Split them over two `bmaya views` calls.",
-        )
-    rows = [
-        Row(row_label(text.strip() or "as is"), statespec.parse_row(text), None) for text in texts
-    ]
-    return rows or [Row("", [], None)]
-
-
-def grown(box: Box | None, other: Box | None) -> Box | None:
-    if box is None or other is None:
-        return box or other
-    return (
-        (min(box[0][0], other[0][0]), min(box[0][1], other[0][1]), min(box[0][2], other[0][2])),
-        (max(box[1][0], other[1][0]), max(box[1][1], other[1][1]), max(box[1][2], other[1][2])),
-    )
-
-
 def overlapping(meshes: list[str], parts: list[softrender.Part]) -> tuple[str, str] | None:
     """Two meshes whose boxes share more than half of the smaller one."""
     boxes = [softrender.bounds([part]) for part in parts]
@@ -493,29 +436,6 @@ def overlapping(meshes: list[str], parts: list[softrender.Part]) -> tuple[str, s
             if shared > 0.5 * smaller:
                 return part_name(meshes[first]), part_name(meshes[second])
     return None
-
-
-def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str]]:
-    """Per mesh, the vertices a zone holds, and the nodes framed by their own box. A zone
-    (`vtx:ids`, `near:node:r`, `joint=share`, `a+b`) frames its vertices; among plain names a joint
-    frames the vertices it and the joints below it move by half or more, and a joint that moves
-    none, like any other node, its box and everything under it."""
-    if not text:
-        return [], []
-    if zonespec.is_zone(text):
-        zones = zonespec.parse(text)
-        picked = [_zone.vertices(shape, zones) for shape in meshes]
-        if not any(picked):
-            raise BridgeError(
-                f"The zone '{text}' holds no vertex of these meshes.", hint=zonespec.ZONE_HINT
-            )
-        return picked, []
-    paths = framing.fit_nodes(text)
-    joints = [each for each in paths if cmds.nodeType(each) == "joint"]
-    zones = [zonespec.Zone("joint", node=each) for each in joints]
-    picked = [_zone.vertices(shape, zones) for shape in meshes] if zones else []
-    moving = joints if any(picked) else []
-    return picked, [each for each in paths if each not in moving]
 
 
 def padded(fit: Box, whole: Box) -> Box:
@@ -541,37 +461,6 @@ def plan_tiles(views: list[str], section: Section | None) -> list[Tile]:
     return tiles
 
 
-def read_rows(
-    rows: list[Row], meshes: list[str], fit_text: str, per_unit: float, with_normals: bool
-) -> tuple[list[list[list[Vec]]], list[list[np.ndarray]], list[dict[str, Any]], Box | None]:
-    """Every row's mesh points, corner normals and held state, and the box `--fit` asks for over
-    all rows."""
-    row_points: list[list[list[Vec]]] = []
-    row_normals: list[list[np.ndarray]] = []
-    row_states: list[dict[str, Any]] = []
-    fit_box: Box | None = None
-    picked, plain = fit_targets(fit_text, meshes)
-    for row in rows:
-        with _state.holding(row.sets, row.frame) as report:
-            points = [read_points(shape) for shape in meshes]
-            if with_normals:
-                row_normals.append([read_corner_normals(shape) for shape in meshes])
-            if plain:
-                found = framing.bounds(plain, [cmds.currentTime(query=True)])
-                found_box = (
-                    (found[0][0], found[0][1], found[0][2]),
-                    (found[1][0], found[1][1], found[1][2]),
-                )
-                fit_box = grown(fit_box, in_unit(found_box, 1.0 / per_unit))
-        for index, vertices in enumerate(picked):
-            for vertex in vertices:
-                spot = points[index][vertex]
-                fit_box = grown(fit_box, (spot, spot))
-        row_points.append(points)
-        row_states.append(report)
-    return row_points, row_normals, row_states, fit_box
-
-
 def dense_note(triangles: int, drawings: int, section: bool) -> str:
     """What the switch from the default style to `shaded` leaves out of the picture."""
     missing = "edges, part colors" + (", the red cut line" if section else "")
@@ -593,12 +482,13 @@ def get_model_views(
     """The views sheet; `marks` and `labels` draw extra lines, dots and words over it,
     `frame` is the box the cameras frame instead of the whole meshes, and `paint` colors
     each vertex of the named shapes (with `paint_legend` as the legend)."""
+    style = parse_style(text_param(params, "style"))
+    _highlight.refuse_misuse(params, style)
     if text_param(params, "compare"):
         from bmaya_bridge.handlers.views_compare import compare_views  # it imports this module
 
         return compare_views(params)
     longest = int_param(params, "max_size", 1600, 400, 2000)
-    style = parse_style(text_param(params, "style"))
     views = parse_views(text_param(params, "views"))
     light = viewport.parse_light(text_param(params, "light"))
     if light and style != "shaded":
@@ -612,25 +502,26 @@ def get_model_views(
             "--joint goes with --style weights.",
             hint=f"bmaya views NAME --style weights --joint {joint}",
         )
-    section_text = text_param(params, "section")
-    if section_text and style == "zebra":
-        raise BridgeError(
-            "--section does not go with --style zebra.",
-            hint=f"bmaya views NAME --style xray --section {section_text}",
-        )
     meshes, source = shown_meshes(text_param(params, "names"))
     notes: list[str] = []
     meshes = drawable(meshes, notes)
-    rows = plan_rows(params)
     fit_text = text_param(params, "fit")
+    section_text = text_param(params, "section")
     tile_count = len(views) + (1 if section_text else 0)
+    triangles = sum(int(cmds.polyEvaluate(shape, triangle=True)) for shape in meshes)
+    per_unit = unit_per_cm()
+    rows = plan_rows(params)
+    sweep = None
+    most_rows = min(MAX_ROWS, MAX_WORK // max(1, triangles * tile_count))
+    if bool_param(params, "shapes") and most_rows:
+        sweep = _highlight.sweep_shapes(meshes, most_rows, fit_text, per_unit)
+        rows = sweep.rows
     if len(rows) > 1:
         columns = tile_count
         tile = longest // max(columns, len(rows))
     else:
         columns = tile_count if tile_count <= 3 else math.ceil(math.sqrt(tile_count))
         tile = longest // columns
-    triangles = sum(int(cmds.polyEvaluate(shape, triangle=True)) for shape in meshes)
     drawings = tile_count * len(rows)
     work = triangles * drawings
     if style != "shaded" and work > MAX_WORK:
@@ -652,14 +543,18 @@ def get_model_views(
         )
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
-    per_unit = unit_per_cm()
     zebra = style == "zebra"
-    row_points, row_normals, row_states, fit_box = read_rows(
-        rows, meshes, fit_text, per_unit, with_normals=zebra
-    )
+    breaks = []
+    if sweep:
+        read = sweep.read
+        breaks = sweep.breaks
+    else:
+        read = read_rows(rows, meshes, fit_text, per_unit, with_normals=zebra)
+        if zebra:
+            breaks = _highlight.find_breaks(meshes, rows, read)
 
     parts = [
-        read_part(shape, index, wire, row_points[0][index]) for index, shape in enumerate(meshes)
+        read_part(shape, index, wire, read.points[0][index]) for index, shape in enumerate(meshes)
     ]
     triangle_corners = [read_triangle_corners(shape) for shape in meshes] if zebra else []
     painted: dict[str, Any] = {}
@@ -676,7 +571,7 @@ def get_model_views(
         style = "weights"
     row_parts = [
         [part._replace(points=points[index]) for index, part in enumerate(parts)]
-        for points in row_points
+        for points in read.points
     ]
     row_boxes = [softrender.bounds(each) for each in row_parts]
     material_total = 0
@@ -700,8 +595,8 @@ def get_model_views(
     if whole is None:
         raise BridgeError("The meshes have no points to draw.", hint="`bmaya audit` shows why.")
     box = frame or whole
-    if fit_box is not None:
-        box = padded(fit_box, whole)
+    if read.fit is not None:
+        box = padded(read.fit, whole)
     scene_box = in_unit(box, per_unit)
     section = parse_section(section_text, scene_box)
     tiles = plan_tiles(views, section)
@@ -729,7 +624,7 @@ def get_model_views(
     ):
         for row_index, row in enumerate(rows):
             shown_parts = row_parts[row_index]
-            row_box = box if frame or fit_box is not None else row_boxes[row_index] or box
+            row_box = box if frame or read.fit is not None else row_boxes[row_index] or box
             cut = None
             if section and drawn:
                 cut = softrender.cut(shown_parts, section.axis, section.position / per_unit)
@@ -750,7 +645,7 @@ def get_model_views(
                     view = _sampling.camera_view(camera, tile, tile)
                     pixels = tile * scale
                     if zebra:
-                        normals = row_normals[row_index]
+                        normals = read.normals[row_index]
                         canvas = _zebra.draw(shown_parts, normals, triangle_corners, view, pixels)
                     else:
                         canvas = softrender.render(
@@ -765,6 +660,7 @@ def get_model_views(
                             marks,
                         )
                     image = to_image(canvas, tile)
+                    _highlight.draw_rings(image, canvas, view, breaks, row_index)
                     ink = ON_LIGHT
                 else:
                     if entry.section and section:
@@ -783,7 +679,7 @@ def get_model_views(
                     unit,
                     ink,
                     labels,
-                    measure=fit_box is None,
+                    measure=read.fit is None,
                 )
                 label = f"{row.label} | {entry.label}" if row.label else entry.label
                 images.append((label, image))
@@ -819,8 +715,13 @@ def get_model_views(
         result["section"] = {"axis": AXES[section.axis], "at": rnd(section.position)}
     if rows[0].label:
         result["rows"] = [
-            {"label": row.label, **row_states[index]} for index, row in enumerate(rows)
+            {"label": row.label, **read.states[index]} for index, row in enumerate(rows)
         ]
+    if zebra:
+        owners = [part_name(shape) for shape in meshes]
+        result["breaks"] = _highlight.breaks_report(breaks, owners, per_unit)
+    if sweep:
+        result["shapes"] = sweep.report
     if fit_text:
         result["fitted"] = fit_text
     if light:

@@ -51,7 +51,32 @@ The stripes follow the normal of every face corner, so hard edges and locked nor
 ```bash
 bmaya views head --style zebra --views front,right,persp -o zebra.png
 bmaya views head --style zebra --row "" --row face.smile=1 --views front,persp -o smile.png
+bmaya views head --style zebra --shapes -o shapes.png
 ```
+
+#### Where the stripes break
+
+Every zebra result has `breaks`: the places where the shading does not fit the surface around it, the ones that stand out most first, at most 12 of `total`. The picture marks them with a thin red ring and the same number, in the views where the place faces the viewer and nothing covers it.
+
+| Field | Meaning |
+|---|---|
+| `n` | The number beside the ring. |
+| `mesh`, `row` | Which mesh, and which row or blend shape. |
+| `vertex`, `at` | The vertex to move and where it is, in scene units. |
+| `verts` | The vertices whose shading shows it, the worst first, 10 at most (`count` says how many there are). |
+| `off` | How many degrees the shading is away from what the neighbours predict. |
+| `around` | The same for the surface nearby. |
+
+A place is listed when it is off by 2 degrees or more and by 3 times what is usual around it. Even curves, soft and hard edges and open borders are not. Neither is a wide, soft dent, which only the picture shows. On a coarse mesh, about 1500 vertices, sharp forms like ears and nostrils are listed as well: compare with the picture before moving anything.
+
+`--shapes` checks every blend shape of the meshes. It holds all weights at 0, then each one alone at 1, and lists only what a shape adds to the base form (off by twice what is around it is enough there). The skin and the pose stay as they are, or as `--at` and `--with` hold them. The sheet has a row for the base form and one for each of the worst broken shapes, 8 rows at most. In the result, `shapes` has:
+
+- `checked`: how many shapes were checked;
+- `broken`: `shape`, how many `breaks`, and the largest `off`, the worst first;
+- `not_drawn`: broken shapes that got no row;
+- `unchecked`: `shape` and `why`: the weight is locked or driven, moves no vertex, or the 25 seconds for checking ran out.
+
+`bmaya guide model` has the code to mend a vertex on a mesh and on a blend shape target.
 
 ## Comparing shapes
 

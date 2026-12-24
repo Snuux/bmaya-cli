@@ -22,16 +22,15 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
+from bmaya_bridge.handlers._rows import Box, in_unit
 from bmaya_bridge.handlers.mesh import MARKS, mark_key
 from bmaya_bridge.handlers.views import (
     DRAW_SECONDS,
     MAX_WORK,
     ON_LIGHT,
-    Box,
     Tile,
     annotate,
     drawable,
-    in_unit,
     legend_strip,
     parse_style,
     parse_views,

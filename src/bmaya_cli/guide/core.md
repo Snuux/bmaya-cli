@@ -41,11 +41,11 @@ shot --camera cam_r01 --with roof.visibility=off -o r01.png
 
 ## Which command
 
-Use these instead of writing the same thing in `bmaya exec`.
+Use these instead of writing the same in `bmaya exec`.
 
 | To | Run | Topic |
 |---|---|---|
-| see a model from several sides, sizes on it | `views NAME -o v.png` | model |
+| see a model's sides, shading, blend shapes | `views NAME [--style zebra]` | model |
 | look at the viewport, or frames on one sheet | `shot -o s.png`, `shot --frames 0:24` | look |
 | see or measure a pose without changing the scene | `--at FRAME`, `--with NODE.ATTR=V`, `views --row` | look |
 | check meshes for a game | `audit [NAME]` | model |
