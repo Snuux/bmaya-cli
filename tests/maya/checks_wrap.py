@@ -348,14 +348,15 @@ def check_wrap_even() -> str:
         old = call("wrap_mesh", **IN_PLACE, region=["wrap_top"], keep="none", layout="nearest")
         assert old["layout"] == {"method": "nearest"} and "--region" in old["hint"], old
 
-        ring = np.flatnonzero(np.abs(rest[:, 1]) < 3)
-        band = [f"{BASE}.vtx[{v}]" for v in [*np.flatnonzero(top), *ring]]
-        swollen = {**IN_PLACE, "keep": "none", "region": band}
+        ring = [f"{BASE}.vtx[{v}]" for v in np.flatnonzero(np.abs(rest[:, 1]) < 3)]
+        swollen = {**IN_PLACE, "keep": "none", "region": ring}
         cmds.scale(1.4, 1, 1.4, [f"{TARGET}.vtx[{v}]" for v in low(TARGET)])
         error = expect_error("wrap_mesh", **swollen, layout="even")
         assert "--layout even does not suit" in str(error) and error.hint, error
-        fallen = call("wrap_mesh", **swollen)
-        assert fallen["layout"]["method"] == "nearest" and fallen["layout"]["advice"], fallen
+        fallen = call("wrap_mesh", **swollen)["layout"]
+        assert fallen["method"] == "nearest" and fallen["advice"], fallen
+        both = call("wrap_mesh", **{**swollen, "region": [*ring, "wrap_top"]})["layout"]
+        assert both["method"] == "even" and both["parts"] == 1 and both["advice"], both
         expect_error("wrap_mesh", **IN_PLACE, layout="flat")
     return f"grew {layout['growth']} times, {quality['uncovered']}% bare, reasons given"
 

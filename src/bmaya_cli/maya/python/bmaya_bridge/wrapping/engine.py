@@ -157,7 +157,7 @@ def run(
         points = evened.points
         pulled = evened.moved | evened.left
         if evened.left.any():
-            near = wrap(base, surface, None, masks, preset, progress, report, morph=True)
+            near = wrap(base, surface, None, masks, preset, progress, report, morph)
             points[evened.left] = near[evened.left]
         refusal = evened.refusal
         how = {
