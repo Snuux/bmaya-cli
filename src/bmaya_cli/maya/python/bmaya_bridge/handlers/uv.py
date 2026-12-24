@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import os
+from collections import Counter
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import maya.api.OpenMaya as om
@@ -42,8 +43,11 @@ STRETCH_LIMIT = 2.0
 PADDING_WANTED = 2.0
 COLOR_SLOTS = ("color", "baseColor", "diffuse", "outColor")
 NORMAL_SLOTS = ("normalCamera", "normal")
-TINT_ALPHA = 45
-EDGE_INK = (20, 20, 20)
+TINT_ALPHA = 105
+# Less over a texture, which has to stay readable.
+TINT_OVER_TEXTURE = 45
+BORDER_INK = (34, 38, 48)
+INNER_INK = (34, 38, 48, 120)
 OVERLAP_INK = (230, 30, 30)
 FLIPPED_INK = (200, 0, 200)
 BAKE_MAPS = ("position", "normal")
@@ -292,7 +296,7 @@ def layout_tile(
                 painter.drawImage(core.QRectF(0, 0, tile, tile), picture)
         for index, shell in enumerate(found):
             color = softrender.part_color(index)
-            fill = gui.QColor(color[0], color[1], color[2], TINT_ALPHA)
+            fill = gui.QColor(*color, TINT_OVER_TEXTURE if texture else TINT_ALPHA)
             for face in shell.faces:
                 polygon = gui.QPolygonF(
                     [
@@ -303,16 +307,32 @@ def layout_tile(
                 painter.setPen(core.Qt.NoPen)
                 painter.setBrush(gui.QColor(*OVERLAP_INK, 150) if face in overlaps else fill)
                 painter.drawPolygon(polygon)
-        pen = gui.QPen(gui.QColor(*EDGE_INK), 1.0)
         painter.setBrush(core.Qt.NoBrush)
-        for face, ids in enumerate(layout.face_uvs):
-            if len(ids) < 2:
-                continue
-            polygon = gui.QPolygonF(
-                [core.QPointF(*uvcheck.to_canvas(layout.uvs[uv], tile)) for uv in ids]
+        uses: Counter[tuple[int, int]] = Counter()
+        for ids in layout.face_uvs:
+            uses.update(tuple(sorted((ids[index - 1], uv))) for index, uv in enumerate(ids))
+        for border, ink, width in ((False, INNER_INK, 1.0), (True, BORDER_INK, 1.8)):
+            painter.setPen(gui.QPen(gui.QColor(*ink), width))
+            painter.drawLines(
+                [
+                    core.QLineF(
+                        *uvcheck.to_canvas(layout.uvs[one], tile),
+                        *uvcheck.to_canvas(layout.uvs[two], tile),
+                    )
+                    for (one, two), count in uses.items()
+                    if (count == 1) == border
+                ]
             )
-            painter.setPen(gui.QPen(gui.QColor(*FLIPPED_INK), 1.6) if face in flipped else pen)
-            painter.drawPolygon(polygon)
+        painter.setPen(gui.QPen(gui.QColor(*FLIPPED_INK), 1.6))
+        for face in flipped:
+            painter.drawPolygon(
+                gui.QPolygonF(
+                    [
+                        core.QPointF(*uvcheck.to_canvas(layout.uvs[uv], tile))
+                        for uv in layout.face_uvs[face]
+                    ]
+                )
+            )
         painter.setPen(gui.QPen(gui.QColor(90, 90, 90), 1.0, core.Qt.DashLine))
         painter.drawRect(core.QRectF(0.5, 0.5, tile - 1, tile - 1))
     finally:

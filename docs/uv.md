@@ -35,7 +35,7 @@ Each texture takes about 1 s; four textures and the picture about 10 s.
 
 ## The picture
 
-`bmaya uv NAME -o layout.png` draws the layout over each texture (up to four, side by side): shells tinted in turn, overlapping faces red, mirrored faces with a purple outline, the 0-1 square dashed, and each tile labelled with the texture and its fit. Without textures it draws the bare layout.
+`bmaya uv NAME -o layout.png` draws the layout over each texture (up to four, side by side): shells tinted in turn with a darker line where a shell ends, overlapping faces red, mirrored faces with a purple outline, the 0-1 square dashed, and each tile labelled with the texture and its fit. Without textures it draws the bare layout.
 
 ## Comparing layouts
 

@@ -255,7 +255,7 @@ def check_wrap_points_sheet() -> str:
             cmds.currentUnit(linear=unit)
     light = float((sheets[0] > 150).mean())
     apart = float((np.abs(sheets[0].astype(int) - sheets[1]) > 8).mean())
-    assert light > 0.2, f"only {light:.0%} of the sheet is mesh"
+    assert light > 0.4, f"only {light:.0%} of the sheet is mesh"
     assert apart < 0.01, f"{apart:.0%} of the sheet differs in a scene in metres"
     return f"{light:.0%} of the overview is mesh, the same in centimetres and metres"
 

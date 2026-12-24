@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from maya import cmds
 
 REPO = Path(__file__).resolve().parents[2]
@@ -53,3 +54,13 @@ def assert_read_only(command: str, **params: object) -> dict[str, Any]:
     assert cmds.undoInfo(query=True, undoQueueEmpty=True), f"{command} left an undo entry"
     assert cmds.ls(selection=True, long=True) == selection, f"{command} changed the selection"
     return result
+
+
+def pixels_of(path: str) -> np.ndarray:
+    """Red, green and blue of a picture from 0 to 255, rows by columns by 3."""
+    from bmaya_bridge.handlers._qt import qt_gui
+
+    gui = qt_gui()
+    image = gui.QImage(path).convertToFormat(gui.QImage.Format_RGB32)
+    data = np.frombuffer(image.constBits(), dtype=np.uint8)
+    return data.reshape(image.height(), image.width(), 4)[:, :, 2::-1].astype(int)

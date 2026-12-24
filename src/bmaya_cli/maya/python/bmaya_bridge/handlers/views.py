@@ -14,6 +14,7 @@ from maya import cmds
 from bmaya_bridge import softrender
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
+    _finish,
     _highlight,
     _images,
     _offscreen,
@@ -44,7 +45,7 @@ from bmaya_bridge.handlers._rows import (
     read_points,
     read_rows,
 )
-from bmaya_bridge.handlers.framing import aim
+from bmaya_bridge.handlers.framing import aim, close_in
 from bmaya_bridge.handlers.mesh import has_geometry, target_meshes
 from bmaya_bridge.projection import Vec, View, project
 
@@ -70,6 +71,8 @@ ROTATIONS = {
 SECTION_VIEWS = {1: ("right", "top", "front"), 2: ("right", "back", "top")}
 STYLES = (*softrender.STYLES, "zebra", "shaded")
 WIRELESS = ("silhouette", "zebra")
+# In the other styles a color is the message, and a darker one would say something else.
+SHADED_BY_DEPTH = ("parts", "materials")
 AXES = "xyz"
 RIG = "bmaya_views"
 ORTHO_MARGIN = 1.3
@@ -79,7 +82,7 @@ MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
 FIT_SHARE = 0.25
 MEASURE_GAP = 14
-ON_LIGHT = (70, 70, 70)
+ON_LIGHT = (104, 112, 126)
 ON_DARK = (235, 235, 235)
 
 Label = tuple[Vec, str, tuple[int, int, int]]
@@ -232,8 +235,11 @@ def frame_ortho(camera: str, box: Box) -> None:
 
 
 @contextlib.contextmanager
-def view_cameras(tiles: list[Tile], box: Box) -> Iterator[dict[str, str]]:
-    """A temporary camera per tile, by label, framed on the box; deleted after."""
+def view_cameras(
+    tiles: list[Tile], box: Box, points: np.ndarray | None = None
+) -> Iterator[dict[str, str]]:
+    """A temporary camera per tile, by label, framed on the box, or a perspective one on the
+    points when they are given; deleted after."""
     rig = cmds.group(empty=True, name=RIG)
     try:
         rig = cmds.ls(rig, long=True)[0]
@@ -250,6 +256,8 @@ def view_cameras(tiles: list[Tile], box: Box) -> Iterator[dict[str, str]]:
             aim(camera, ([*box[0]], [*box[1]]), (1, 1))
             if ortho:
                 frame_ortho(camera, box)
+            else:
+                close_in(camera, np.array(corners(box)) if points is None else points, ORTHO_MARGIN)
             cameras[entry.label] = camera
         yield cameras
     finally:
@@ -284,7 +292,7 @@ def draw_measures(
     ys = [pixel[1] for pixel in pixels if pixel is not None]
     left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
     per_pixel = (view.right - view.left) / tile * unit_per_cm()
-    painter.setPen(gui.QPen(gui.QColor(*color), 1.2))
+    painter.setPen(gui.QPen(gui.QColor(*color), 1.0))
     metrics = painter.fontMetrics()
 
     below = min(tile - metrics.height() - 4, bottom + MEASURE_GAP)
@@ -311,33 +319,6 @@ def draw_measures(
     painter.restore()
 
 
-def legend_strip(parts: list[dict[str, Any]], width: int, tile: int) -> QImage:
-    """The legend as a strip for the foot of the sheet, so it never covers the model."""
-    gui = qt_gui()
-    core = qt_core()
-    font = gui.QFont()
-    font.setPixelSize(max(11, tile // 45))
-    metrics = gui.QFontMetrics(font)
-    row = metrics.height() + 3
-    cell = max(metrics.horizontalAdvance(part["name"]) for part in parts) + 34
-    columns = max(1, width // cell)
-    lines = math.ceil(len(parts) / columns)
-    strip = gui.QImage(width, lines * row + 8, gui.QImage.Format_RGB32)
-    strip.fill(gui.QColor(40, 40, 40))
-    painter = gui.QPainter(strip)
-    try:
-        painter.setFont(font)
-        painter.setPen(gui.QColor(255, 255, 255))
-        for index, part in enumerate(parts):
-            x = 6 + (index % columns) * cell
-            y = 4 + (index // columns) * row
-            painter.fillRect(core.QRectF(x, y + 2, 12, row - 5), gui.QColor(part["color"]))
-            painter.drawText(core.QPointF(x + 17, y + metrics.ascent()), part["name"])
-    finally:
-        painter.end()
-    return strip
-
-
 def draw_labels(painter: QPainter, view: View, labels: list[Label], tile: int) -> None:
     gui = qt_gui()
     core = qt_core()
@@ -346,11 +327,14 @@ def draw_labels(painter: QPainter, view: View, labels: list[Label], tile: int) -
         pixel = project(point, view, tile, tile)
         if pixel is None:
             continue
-        width = metrics.horizontalAdvance(text) + 6
-        box = core.QRectF(pixel[0] + 6, pixel[1] - metrics.height() / 2.0, width, metrics.height())
-        painter.fillRect(box, gui.QColor(255, 255, 255, 190))
-        painter.setPen(gui.QColor(*color))
-        painter.drawText(core.QPointF(box.left() + 3, box.top() + metrics.ascent()), text)
+        width = metrics.horizontalAdvance(text) + 14
+        high = metrics.height() + 2
+        box = core.QRectF(pixel[0] + 6, pixel[1] - high / 2.0, width, high)
+        painter.setPen(gui.QPen(gui.QColor(*color), 1.8))
+        painter.setBrush(gui.QColor(255, 255, 255, 235))
+        painter.drawRoundedRect(box, high / 2.0, high / 2.0)
+        painter.setPen(gui.QColor(*_images.INK))
+        painter.drawText(box, core.Qt.AlignCenter, text)
 
 
 def annotate(
@@ -613,13 +597,18 @@ def get_model_views(
             for name in names[: _paint.LEGEND_LIMIT]
         ]
 
+    every_point = None
+    if frame is None and read.fit is None:
+        every_point = np.concatenate([np.array(each) for row in read.points for each in row])
+        every_point = every_point * per_unit
     offscreen = bool(cmds.about(batch=True))
     hidden = others_hidden(meshes) if not drawn and source != "scene" else []
+    overdrawn = [softrender.CUT, *(mark.color for mark in marks or [])]
     images = []
     drawing = 0
     with (
         scene_kept(),
-        view_cameras(tiles, scene_box) as cameras,
+        view_cameras(tiles, scene_box, every_point) as cameras,
         _state.holding(hidden, None),
     ):
         for row_index, row in enumerate(rows):
@@ -659,6 +648,9 @@ def get_model_views(
                             cut.outline if entry.section and cut else None,
                             marks,
                         )
+                    if style != "silhouette":
+                        hollows = style in SHADED_BY_DEPTH
+                        _finish.finish(canvas, view, scale, hollows, overdrawn)
                     image = to_image(canvas, tile)
                     _highlight.draw_rings(image, canvas, view, breaks, row_index)
                     ink = ON_LIGHT
@@ -685,8 +677,9 @@ def get_model_views(
                 images.append((label, image))
 
     path = _images.new_image_path("views")
-    footer = legend_strip(legend, columns * tile, tile) if legend else None
-    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer)
+    footer = _images.legend_strip(legend, columns * tile, tile) if legend else None
+    images, heights = _images.trimmed(images, columns, tile, alike=len(rows) > 1)
+    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer, heights)
     result: dict[str, Any] = {
         "path": path,
         "width": width,

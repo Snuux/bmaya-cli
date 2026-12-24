@@ -32,7 +32,6 @@ from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers._sampling import up_index
 from bmaya_bridge.handlers.mesh import audit_one, meshes_under, transform_of
 from bmaya_bridge.handlers.modeling import REDUCE_BY_PERCENT
-from bmaya_bridge.handlers.views import legend_strip
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QImage
@@ -233,15 +232,16 @@ def level_nodes(source: str, names: str) -> list[str]:
     return nodes
 
 
-def framed(tile: np.ndarray) -> np.ndarray:
-    red, green, blue = _silhouette.COLORS[_silhouette.LOST]
-    color = 0xFF000000 | (red << 16) | (green << 8) | blue
-    tile = tile.copy()
-    tile[:FRAME, :] = color
-    tile[-FRAME:, :] = color
-    tile[:, :FRAME] = color
-    tile[:, -FRAME:] = color
-    return tile
+def frame(image: QImage) -> None:
+    gui = qt_gui()
+    color = gui.QColor(*_silhouette.COLORS[_silhouette.LOST])
+    width, height = image.width(), image.height()
+    painter = gui.QPainter(image)
+    painter.fillRect(0, 0, width, FRAME, color)
+    painter.fillRect(0, height - FRAME, width, FRAME, color)
+    painter.fillRect(0, 0, FRAME, height, color)
+    painter.fillRect(width - FRAME, 0, FRAME, height, color)
+    painter.end()
 
 
 def to_qimage(pixels: np.ndarray) -> QImage:
@@ -406,27 +406,30 @@ def compare_chain(
         if level.bones:
             row["bones"] = level.bones
         rows.append(row)
-        tiles[index][views.index(worst)] = framed(tiles[index][views.index(worst)])
 
     images = []
     for index, level in enumerate(levels):
         tag = lodcheck.level_tag(display_name(level.node))
         for position, view_name in enumerate(views):
             text = f"{tag} {view_name} {shifts[index][view_name]}px"
-            images.append((text, to_qimage(tiles[index][position])))
+            image = _images.under_label(to_qimage(tiles[index][position]))
+            if view_name == rows[index]["worst"]:
+                frame(image)
+            images.append((text, image))
+    high = images[0][1].height()
     while len(images) % columns:
-        images.append(("", to_qimage(_silhouette.rgb(np.zeros((tile, tile), np.uint8)))))
+        images.append(("", to_qimage(_silhouette.rgb(np.zeros((high, tile), np.uint8)))))
     source_name = display_name(source.node)
     colors = _silhouette.COLORS
     legend = [
         {"name": "same", "color": hex_color(colors[_silhouette.BOTH])},
         {"name": f"lost: only {source_name}", "color": hex_color(colors[_silhouette.LOST])},
         {"name": "added: only the level", "color": hex_color(colors[_silhouette.ADDED])},
-        {"name": f"px: outline off at {REFERENCE} px; red frame: worst", "color": "#282828"},
+        {"name": f"px: outline off at {REFERENCE} px; red frame: worst", "color": ""},
     ]
-    footer = legend_strip(legend, columns * tile, tile)
+    footer = _images.legend_strip(legend, columns * tile, tile)
     path = _images.new_image_path("lod")
-    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer)
+    width, height = _images.compose_sheet(images, columns, (tile, high), path, footer)
 
     source_row: dict[str, Any] = {
         "name": source_name,

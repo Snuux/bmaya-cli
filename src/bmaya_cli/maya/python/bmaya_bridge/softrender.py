@@ -17,28 +17,32 @@ Spot = tuple[float, float, float]
 
 STYLES = ("parts", "silhouette", "xray", "weights", "influence", "materials")
 COLORED = ("weights", "influence")
-BACKGROUND: Color = (236, 236, 236)
-EDGE: Color = (25, 25, 25)
+BACKGROUND: Color = (240, 242, 245)
+EDGE: Color = (30, 34, 44)
+# How much of the edge color a mesh's edges have; the rest is the mesh's own.
+EDGE_SHARE = 0.66
+# Stands for the mesh's own color when its points have different ones.
+NO_COLOR: Color = (110, 114, 122)
 CUT: Color = (220, 30, 30)
 SILHOUETTE: Color = (20, 20, 20)
-LIGHT = (0.35, 0.5, 0.8)
-AMBIENT = 0.6
+LIGHT = (0.35, 0.62, 0.7)
+AMBIENT = 0.66
 BACK_FACE = 0.45
 NOWHERE = -1e300
 DEPTH_BIAS = 0.004
 PALETTE: tuple[Color, ...] = (
-    (31, 119, 180),
-    (255, 127, 14),
-    (44, 160, 44),
-    (214, 39, 40),
-    (148, 103, 189),
-    (140, 86, 75),
-    (227, 119, 194),
-    (127, 127, 127),
-    (188, 189, 34),
-    (23, 190, 207),
-    (255, 187, 120),
-    (152, 223, 138),
+    (104, 151, 208),
+    (242, 155, 76),
+    (101, 178, 118),
+    (222, 98, 94),
+    (156, 130, 206),
+    (173, 128, 102),
+    (232, 150, 192),
+    (150, 156, 166),
+    (201, 188, 84),
+    (82, 186, 190),
+    (248, 203, 160),
+    (173, 218, 166),
 )
 
 
@@ -422,7 +426,7 @@ def render(
                 hidden = pack(mix(part.color, BACKGROUND, 0.35))
                 draw_edges(canvas, part, placed[index], hidden, 1, None)
         for index, part in enumerate(parts):
-            color = scaled(part.color, 0.4) if style == "xray" else EDGE
+            color = scaled(part.color, 0.4) if style == "xray" else edge_color(part)
             draw_edges(canvas, part, placed[index], pack(color), thickness, bias)
 
     for start_point, end_point in outline or []:
@@ -433,6 +437,11 @@ def render(
     for mark in marks or []:
         draw_mark(canvas, mark, view, thickness)
     return canvas
+
+
+def edge_color(part: Part) -> Color:
+    own = NO_COLOR if part.colors else part.color
+    return mix(own, EDGE, EDGE_SHARE)
 
 
 def draw_mark(canvas: Canvas, mark: Mark, view: View, thickness: int) -> None:

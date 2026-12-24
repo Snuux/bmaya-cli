@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from harness import assert_read_only, call, expect_error
+from harness import assert_read_only, call, expect_error, pixels_of
 from maya import cmds
 
 # Tones 0-255 are apart when they cannot be the same stripe with a softer edge.
@@ -16,12 +16,7 @@ ORTHO_MARGIN = 1.3
 
 def tones(path: str) -> np.ndarray:
     """The green channel of a picture, rows by columns."""
-    from bmaya_bridge.handlers._qt import qt_gui
-
-    gui = qt_gui()
-    image = gui.QImage(path).convertToFormat(gui.QImage.Format_RGB32)
-    data = np.frombuffer(image.constBits(), dtype=np.uint8)
-    return data.reshape(image.height(), image.width(), 4)[:, :, 1].astype(int)
+    return pixels_of(path)[:, :, 1]
 
 
 def zebra(name: str, **params: object) -> np.ndarray:
@@ -167,10 +162,11 @@ def check_zebra_rows() -> str:
         assert cmds.ls("bmaya_views*") == [], cmds.ls("bmaya_views*")
 
         picture = tones(sheet["path"])
-        rest, posed = picture[30:400], picture[430:800]
+        # Below the labels of the rows.
+        rest, posed = picture[40:400], picture[440:800]
         changed = share_apart(rest, posed)
         assert changed > 0.001, f"the held shape changed {changed:.2%} of the row"
-        alone = zebra(target, max_size=400)[30:400]
+        alone = zebra(target, max_size=400)[40:400]
         off = np.abs(posed - alone).max()
         assert off == 0, f"the held row is {off} tones off the shape itself"
         return f"the held shape changes {changed:.2%} of its row, shaded like the target mesh"
@@ -179,17 +175,24 @@ def check_zebra_rows() -> str:
 
 
 def check_zebra_refusals() -> str:
+    made = ball("zebra_refused")
+    other = ball("zebra_other")
     refused = {
         "section": ("--style xray --section y=1", {"section": "y=1"}),
-        "compare": ("--compare OTHER --style silhouette", {"compare": "crate"}),
+        "compare": ("--compare OTHER --style silhouette", {"compare": other}),
         "light": ("--style shaded", {"light": "soft"}),
         "joint": ("--style weights", {"joint": "root"}),
     }
-    for hint, params in refused.values():
-        expect_error("get_model_views", hint, names="body", style="zebra", **params)
-    call("get_model_views", names="body", views="front", style="xray", section="y=1", max_size=400)
-    expect_error("get_model_views", "zebra (reflection stripes", names="body", style="stripes")
-    return ", ".join(refused) + " refused with a command that works"
+    try:
+        for hint, params in refused.values():
+            expect_error("get_model_views", hint, names=made, style="zebra", **params)
+        call(
+            "get_model_views", names=made, views="front", style="xray", section="y=1", max_size=400
+        )
+        expect_error("get_model_views", "zebra (reflection stripes", names=made, style="stripes")
+        return ", ".join(refused) + " refused with a command that works"
+    finally:
+        cmds.delete(made, other)
 
 
 def split_triangle(steps: int) -> tuple[Any, np.ndarray, np.ndarray]:

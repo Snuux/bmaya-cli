@@ -5,14 +5,15 @@ from __future__ import annotations
 
 import numpy as np
 
+from bmaya_bridge import softrender
 from bmaya_bridge.projection import View
 
 NONE, BOTH, ADDED, LOST = 0, 1, 2, 3
 COLORS = {
-    NONE: (236, 236, 236),
-    BOTH: (175, 175, 175),
-    ADDED: (31, 119, 180),
-    LOST: (214, 39, 40),
+    NONE: softrender.BACKGROUND,
+    BOTH: (180, 185, 194),
+    ADDED: (52, 118, 196),
+    LOST: (218, 62, 66),
 }
 # Pixel rows of triangles filled in one go: about 100 MB of working arrays.
 BATCH_ROWS = 1_000_000

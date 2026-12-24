@@ -10,10 +10,11 @@ from bmaya_bridge.projection import View
 
 # Dark stripes between a ray that leaves straight down the picture and one straight up.
 STRIPES = 12
-DARK = (30, 34, 44)
-LIGHT = (250, 250, 250)
-# How fast dark turns light at the edge of a stripe: 1 blends over the whole stripe.
-EDGE_GAIN = 8.0
+DARK = (38, 45, 62)
+LIGHT = (253, 253, 252)
+# The edge of a stripe blends over this many pixels, and over this share of a stripe at least.
+EDGE_PIXELS = 1.6
+EDGE_LEAST = 0.05
 # Brightness where the surface turns away from the eye, so the shape reads between the stripes.
 EDGE_ON = 0.55
 BEHIND = (np.nan, np.nan, np.nan)
@@ -44,10 +45,18 @@ def draw(
 
     pixels = np.frombuffer(canvas.pixels, dtype=np.uint32)
     covered = np.flatnonzero(np.frombuffer(canvas.depth) != softrender.NOWHERE)
+    turns = np.full(size * size, np.nan)
+    light = np.empty(len(covered))
     for start in range(0, len(covered), BATCH_PIXELS):
         batch = covered[start : start + BATCH_PIXELS]
         nearest = pixels[batch]
-        pixels[batch] = colors(batch, spots[nearest], turned[nearest], view, size)
+        turns[batch], light[start : start + BATCH_PIXELS] = reflections(
+            batch, spots[nearest], turned[nearest], view, size
+        )
+
+    share = stripe(turns[covered], change(turns.reshape(size, size)).ravel()[covered])
+    tone = np.array(DARK) + (np.array(LIGHT) - np.array(DARK)) * share[:, None]
+    pixels[covered] = packed(tone * light[:, None])
     return canvas
 
 
@@ -81,11 +90,11 @@ def eye_directions(x: np.ndarray, y: np.ndarray, view: View, size: int) -> np.nd
     return unit(np.stack([-across, -up, np.ones(len(x))], axis=1))
 
 
-def colors(
+def reflections(
     pixels: np.ndarray, spots: np.ndarray, normals: np.ndarray, view: View, size: int
-) -> np.ndarray:
-    """Packed colors of the pixels with these numbers, each inside the triangle given by its row
-    of `spots` and `normals`."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Which stripe each pixel reflects, as a running number, and how light the surface is there.
+    A pixel is inside the triangle given by its row of `spots` and `normals`."""
     x = pixels % size + 0.5
     y = pixels // size + 0.5
     areas = corner_areas(spots, x, y)
@@ -102,10 +111,19 @@ def colors(
     front = areas.sum(axis=1) < 0
     light = EDGE_ON + (1.0 - EDGE_ON) * np.abs(facing)
     light = np.where(front, light, light * softrender.BACK_FACE)
+    # All stripes are equally wide in degrees.
+    turns = np.arcsin(np.clip(reflected_up, -1.0, 1.0)) / np.pi * STRIPES
+    return turns, light
 
-    share = stripe(reflected_up)[:, None]
-    tone = np.array(DARK) + (np.array(LIGHT) - np.array(DARK)) * share
-    return packed(tone * light[:, None])
+
+def change(turns: np.ndarray) -> np.ndarray:
+    """How many stripes pass from a pixel to the next. The smaller of both sides counts, so the
+    rim of a shape or a hard edge is not taken for a crowd of stripes."""
+    down = np.abs(np.diff(turns, axis=0, prepend=np.nan, append=np.nan))
+    across = np.abs(np.diff(turns, axis=1, prepend=np.nan, append=np.nan))
+    return np.fmax(
+        np.fmax(np.fmin(down[:-1], down[1:]), np.fmin(across[:, :-1], across[:, 1:])), 0.0
+    )
 
 
 def corner_areas(spots: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -121,12 +139,14 @@ def corner_areas(spots: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
     return areas
 
 
-def stripe(height: np.ndarray) -> np.ndarray:
-    """0 in a dark stripe and 1 in a light one, by how far up a unit ray points. A level ray is in
-    the middle of a light stripe, and all stripes are equally wide in degrees."""
-    turns = np.arcsin(np.clip(height, -1.0, 1.0)) / np.pi * STRIPES
-    from_dark = np.abs(turns % 1.0 - 0.5) * 2.0
-    return np.clip((from_dark - 0.5) * EDGE_GAIN + 0.5, 0.0, 1.0)
+def stripe(turns: np.ndarray, per_pixel: np.ndarray) -> np.ndarray:
+    """0 in a dark stripe and 1 in a light one; a level ray, 0, is in the middle of a light one.
+    Stripes thinner than two pixels melt into an even grey instead of a moire."""
+    from_edge = np.abs(turns % 1.0 - 0.5) - 0.25
+    width = np.maximum(per_pixel * EDGE_PIXELS, EDGE_LEAST)
+    sharp = np.clip(from_edge / width + 0.5, 0.0, 1.0)
+    melted = np.clip(per_pixel * 4.0 - 1.0, 0.0, 1.0)
+    return sharp + (0.5 - sharp) * melted
 
 
 def packed(tones: np.ndarray) -> np.ndarray:

@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds
 
 from bmaya_bridge import framespec
@@ -20,6 +21,7 @@ FIT_CAMERA = "bmaya_fit_cam"
 PLACE_CAMERA = "bmaya_place_cam"
 FOV = 54.43
 NEAR_SHARE = 1e-4
+CENTER_STEPS = 12
 
 Box = tuple[list[float], list[float]]
 
@@ -94,6 +96,41 @@ def aim(camera: str, box: Box, shape: tuple[int, int]) -> None:
     cmds.xform(camera, worldSpace=True, translation=position)
     cmds.setAttr(camera_shape + ".centerOfInterest", distance)
     clip_planes(camera_shape, distance, radius)
+
+
+def close_in(camera: str, points: np.ndarray, margin: float) -> None:
+    """Moves a perspective camera, without turning it, to where the points just fill a square
+    picture less the margin."""
+    camera_lens = lens(camera)
+    left, right, bottom, top = camera_lens.getViewingFrustum(1.0, False, False, True)
+    slope = min(right, -left, top, -bottom) / camera_lens.nearClippingPlane / margin
+    matrix = cmds.xform(camera, query=True, worldSpace=True, matrix=True)
+    turn = np.array(matrix).reshape(4, 4)[:3, :3]
+    center = points.mean(axis=0)
+    across, up, back = ((points - center) @ turn.T).T
+
+    # How far back the camera has to be to see every point, across the picture and up it.
+    needed = [
+        ((along + slope * back).max() - (along - slope * back).min()) / (2.0 * slope)
+        for along in (across, up)
+    ]
+    reach = max(float(np.ptp(each)) for each in (across, up, back)) / 2.0
+    away = max(*needed, float(back.max()) + max(reach * 0.1, 1e-3))
+
+    # Near points move more in the picture than far ones, so the middle is found by steps.
+    depths = away - back
+    middles = []
+    for along in (across, up):
+        middle = float(along.mean())
+        for _ in range(CENTER_STEPS):
+            seen = (along - middle) / depths
+            middle += float(seen.max() + seen.min()) / 2.0 * float(depths.mean())
+        middles.append(middle)
+    place = center + turn.T @ [*middles, away]
+    cmds.xform(camera, worldSpace=True, translation=place.tolist())
+    distance = away - float(back.max() + back.min()) / 2.0
+    cmds.setAttr(camera_lens.fullPathName() + ".centerOfInterest", distance)
+    clip_planes(camera_lens.fullPathName(), distance, max(reach, 1e-3) * math.sqrt(3.0))
 
 
 def clip_planes(camera_shape: str, distance: float, radius: float) -> None:

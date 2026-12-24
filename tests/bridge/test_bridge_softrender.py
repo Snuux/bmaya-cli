@@ -75,7 +75,7 @@ def test_edges_are_drawn_on_top_and_hidden_behind_nearer_faces() -> None:
     near = facing_quad(-0.5, 0.5, -1.0, RED)
     far = facing_quad(-0.3, 0.3, -2.0, BLUE)
     canvas = softrender.render([near, far], ORTHO, SIZE, SIZE)
-    assert canvas.color_at(50, 25) == softrender.EDGE
+    assert canvas.color_at(50, 25) == softrender.edge_color(near)
     assert is_shade_of(canvas.color_at(50, 35), RED)
 
     xray = softrender.render([near, far], ORTHO, SIZE, SIZE, style="xray")
