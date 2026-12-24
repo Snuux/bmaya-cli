@@ -858,18 +858,50 @@ def test_uv_report_compare_and_bake(
     assert baked["got"]["folder"] == (tmp_path / "maps").resolve().as_posix()
 
 
+def test_uv_unwrap_sends_the_seams(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    one_maya(home, make_bridge, echo("unwrap_uv"))
+    plain = run(capsys, "uv", "crate", "--unwrap", "--set", "light")[1]["got"]
+    assert plain == {"name": "crate", "seams": "", "uv_set": "light", "size": 0, "image": False}
+    typed = run(capsys, "uv", "crate", "--unwrap", "--seams", "e:1,4-9")[1]["got"]
+    assert typed["seams"] == "e:1,4-9"
+    listed = tmp_path / "seams.json"
+    listed.write_text("[[0, 1], [1, 5]]", encoding="utf-8-sig")
+    filed = run(capsys, "uv", "crate", "--unwrap", "--seams", str(listed))[1]["got"]
+    assert filed["seams"] == [[0, 1], [1, 5]]
+
+
+@pytest.mark.parametrize("text", [None, "[1, 2", '{"edges": [1]}'])
+def test_uv_unwrap_refuses_a_bad_seams_file(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path, text: str | None
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("unwrap_uv"))
+    listed = tmp_path / "seams.json"
+    if text is not None:
+        listed.write_text(text, encoding="utf-8")
+    assert main(["uv", "crate", "--unwrap", "--seams", str(listed)]) == commands.EXIT_ERROR
+    assert "seams.json" in capsys.readouterr().err
+    assert bridge.requests == []
+
+
 @pytest.mark.parametrize(
     "argv",
     [
         ["uv", "crate", "--bake", "position"],
         ["uv", "crate", "--pose", "bind"],
         ["uv", "crate", "--bake", "position", "-o", "maps", "--texture", "a.png"],
+        ["uv", "crate", "--seams", "auto"],
+        ["uv", "crate", "--unwrap", "--bake", "position", "-o", "maps"],
+        ["uv", "crate", "--unwrap", "--texture", "a.png"],
+        ["uv", "crate", "--unwrap", "--against", "crate_old"],
+        ["uv", "crate", "--unwrap", "--pose", "bind"],
     ],
 )
 def test_uv_refuses_flags_that_do_not_go_together(
     home: Path, make_bridge: BridgeFactory, capsys: Output, argv: list[str]
 ) -> None:
-    bridge = one_maya(home, make_bridge, {**echo("get_uv"), **echo("bake_uv")})
+    bridge = one_maya(home, make_bridge, {**echo("get_uv"), **echo("bake_uv"), **echo("unwrap_uv")})
     assert main(argv) == commands.EXIT_USAGE
     assert bridge.requests == []
     capsys.readouterr()

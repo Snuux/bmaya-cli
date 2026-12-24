@@ -46,18 +46,19 @@ def finite(text: str, whole: str) -> float:
     return value
 
 
-def parse_ids(text: str, whole: str) -> tuple[int, ...]:
+def parse_ids(text: str) -> tuple[int, ...]:
+    """The numbers in `0:20,45`; ValueError says what is wrong with the text."""
     found: list[int] = []
     for item in text.split(","):
         first, colon, last = item.strip().partition(":")
         if not first.isdigit() or (colon and not last.isdigit()):
-            raise bad(whole, "vertex numbers are 12 or a range 0:20")
+            raise ValueError("numbers are 12 or a range 0:20")
         low = int(first)
         high = int(last) if colon else low
         if high < low:
-            raise bad(whole, f"{item} runs backwards")
+            raise ValueError(f"{item} runs backwards")
         if len(found) + high - low > MAX_IDS:
-            raise bad(whole, "too many vertex numbers")
+            raise ValueError("too many numbers")
         found.extend(range(low, high + 1))
     return tuple(sorted(set(found)))
 
@@ -66,7 +67,10 @@ def parse_one(text: str, whole: str) -> Zone:
     if not text:
         raise bad(whole)
     if text.startswith(IDS):
-        return Zone("ids", ids=parse_ids(text[len(IDS) :], whole))
+        try:
+            return Zone("ids", ids=parse_ids(text[len(IDS) :]))
+        except ValueError as exc:
+            raise bad(whole, str(exc)) from exc
     if text.startswith(NEAR):
         node, colon, radius = text[len(NEAR) :].rpartition(":")
         if not colon or not node:

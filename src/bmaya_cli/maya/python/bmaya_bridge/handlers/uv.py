@@ -70,9 +70,9 @@ def uv_sets(shape: str) -> tuple[list[str], str]:
 def pick_set(shape: str, wanted: str) -> str:
     names, current = uv_sets(shape)
     if not names:
+        name = display_name(transform_of(shape))
         raise BridgeError(
-            f"'{display_name(transform_of(shape))}' has no UVs.",
-            hint="Unwrap it first; `bmaya guide` has UV recipes (polyAutoProjection, u3dUnfold).",
+            f"'{name}' has no UVs.", hint=f"Unwrap it first: bmaya uv {name} --unwrap."
         )
     if wanted and wanted not in names:
         raise BridgeError(
@@ -81,12 +81,12 @@ def pick_set(shape: str, wanted: str) -> str:
     return wanted or current
 
 
-def read_layout(shape: str, uv_set: str, points_from: om.MObject | None = None) -> Layout:
+def read_layout(shape: str, uv_set: str, points_from: om.MFnMesh | None = None) -> Layout:
     """UVs corner by corner and the face points, in scene units of the mesh's own space."""
     mesh = om.MFnMesh(dag_path(shape))
     us, vs = mesh.getUVs(uv_set)
     face_uvs = split_by(*mesh.getAssignedUVs(uv_set))
-    source = om.MFnMesh(points_from) if points_from is not None else mesh
+    source = points_from or mesh
     factor = unit_per_cm()
     points = [scaled((p.x, p.y, p.z), factor) for p in source.getPoints()]
     face_points = [list(mesh.getPolygonVertices(face)) for face in range(mesh.numPolygons)]
@@ -369,11 +369,7 @@ def array_owner(layout: Layout, size: int) -> dict[int, list[int]]:
     return out
 
 
-def get_uv(params: dict[str, Any]) -> dict[str, Any]:
-    name = text_param(params, "name")
-    shape = single_mesh(name)
-    uv_set = pick_set(shape, text_param(params, "uv_set"))
-    names, current = uv_sets(shape)
+def refuse_too_many(shape: str) -> None:
     faces = om.MFnMesh(dag_path(shape)).numPolygons
     if faces > MOST_FACES:
         raise BridgeError(
@@ -381,13 +377,27 @@ def get_uv(params: dict[str, Any]) -> dict[str, Any]:
             hint="Check the game mesh or a lower level of detail, or reduce a copy: "
             f"bmaya reduce COPY --tris {MOST_FACES}.",
         )
-    layout = read_layout(shape, uv_set)
+
+
+def texture_size(textures: list[dict[str, Any]]) -> int:
+    """The width of the mesh's largest texture."""
+    return max((entry["size"][0] for entry in textures if entry.get("size")), default=DEFAULT_SIZE)
+
+
+def get_uv(params: dict[str, Any]) -> dict[str, Any]:
+    return uv_report(params)
+
+
+def uv_report(params: dict[str, Any], points_from: om.MFnMesh | None = None) -> dict[str, Any]:
+    name = text_param(params, "name")
+    shape = single_mesh(name)
+    uv_set = pick_set(shape, text_param(params, "uv_set"))
+    names, current = uv_sets(shape)
+    refuse_too_many(shape)
+    layout = read_layout(shape, uv_set, points_from)
     textures = file_nodes(shape)
     given = [path for path in (params.get("textures") or []) if path]
-    size = int_param(params, "size", 0, 16, 8192)
-    if not size:
-        sized = [entry["size"][0] for entry in textures if entry.get("size")]
-        size = max(sized) if sized else DEFAULT_SIZE
+    size = int_param(params, "size", 0, 16, 8192) or texture_size(textures)
     found = uvcheck.shells(layout.uvs, layout.face_uvs, layout.points, layout.face_points)
     shell_of = shell_of_faces(found, len(layout.face_uvs))
     raster = uvcheck.raster(layout.uvs, layout.face_uvs, shell_of, min(size, FIT_SIZE))
@@ -569,9 +579,9 @@ def bake_uv(params: dict[str, Any]) -> dict[str, Any]:
         source = fn.inputShapeAtIndex(fn.indexForOutputShape(dag_path(shape).node()))
     elif pose not in ("bind", "current"):
         raise BridgeError(f"Bad --pose '{pose}'.", hint="--pose bind (default) or current.")
+    mesh = shown = om.MFnMesh(dag_path(shape))
     if source is not None:
-        shown = om.MFnMesh(dag_path(shape))
-        bound = om.MFnMesh(source)
+        mesh = bound = om.MFnMesh(source)
         if (shown.numVertices, shown.numPolygons) != (bound.numVertices, bound.numPolygons):
             raise BridgeError(
                 "The mesh's faces changed after it was skinned, so its bind pose does not "
@@ -579,8 +589,7 @@ def bake_uv(params: dict[str, Any]) -> dict[str, Any]:
                 hint=f"Bake the pose it has now: bmaya uv {name} --bake position --pose current "
                 "-o maps.",
             )
-    layout = read_layout(shape, uv_set, source)
-    mesh = om.MFnMesh(source if source is not None else dag_path(shape))
+    layout = read_layout(shape, uv_set, mesh)
     normals = [(n.x, n.y, n.z) for n in mesh.getNormals()]
     face_normals = split_by(*mesh.getNormalIds())
     baked = uvcheck.bake(

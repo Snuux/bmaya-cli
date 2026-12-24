@@ -28,6 +28,8 @@ FEW_EDGES = 0.002
 PADDING_CAP = 16.0
 OVERLAP_SIZE = 1024
 OVERLAP_ROWS = 2_000_000
+# A face pulled out more than this counts as this much.
+MOST_PULL = 10.0
 
 
 class Shell(NamedTuple):
@@ -54,8 +56,8 @@ def signed_area(corners: Sequence[UV]) -> float:
     return total / 2.0
 
 
-def face_area_3d(points: Sequence[Vec]) -> float:
-    """The area of a polygon in space, concave ones too (Newell's vector area)."""
+def vector_area(points: Sequence[Vec]) -> Vec:
+    """The normal of a polygon in space, as long as its area; concave ones too (Newell)."""
     nx = ny = nz = 0.0
     count = len(points)
     for index in range(count):
@@ -64,7 +66,11 @@ def face_area_3d(points: Sequence[Vec]) -> float:
         nx += (y0 - y1) * (z0 + z1)
         ny += (z0 - z1) * (x0 + x1)
         nz += (x0 - x1) * (y0 + y1)
-    return math.sqrt(nx * nx + ny * ny + nz * nz) / 2.0
+    return nx / 2.0, ny / 2.0, nz / 2.0
+
+
+def face_area_3d(points: Sequence[Vec]) -> float:
+    return math.hypot(*vector_area(points))
 
 
 def shell_faces(face_uvs: Sequence[Sequence[int]]) -> list[list[int]]:
@@ -150,6 +156,55 @@ def stretch(
         else:
             ratios.append(math.sqrt((uv_area / total_uv) / (area / total)))
     return ratios
+
+
+def distortion(
+    uvs: Sequence[UV],
+    face_uvs: Sequence[Sequence[int]],
+    points: Sequence[Vec],
+    face_points: Sequence[Sequence[int]],
+) -> float:
+    """How far the faces are pulled out of shape: 1 when every face keeps its shape and its
+    share of the area, 2 when lengths are on average doubled or halved in some direction."""
+    pulls = []
+    total = 0.0
+    total_uv = 0.0
+    for face, ids in enumerate(face_uvs):
+        corners = [points[point] for point in face_points[face]]
+        for corner in range(1, len(ids) - 1):
+            first, second, third = corners[0], corners[corner], corners[corner + 1]
+            along = math.dist(first, second)
+            area = face_area_3d((first, second, third))
+            if area <= 1e-12 * along * along:
+                continue
+            a = uvs[ids[0]]
+            b = uvs[ids[corner]]
+            c = uvs[ids[corner + 1]]
+            reach = sum((third[k] - first[k]) * (second[k] - first[k]) for k in range(3)) / along
+            high = 2.0 * area / along
+            xu = (b[0] - a[0]) / along
+            xv = (b[1] - a[1]) / along
+            yu = (c[0] - a[0] - xu * reach) / high
+            yv = (c[1] - a[1] - xv * reach) / high
+            spread = xu * xu + xv * xv + yu * yu + yv * yv
+            turned = abs(xu * yv - xv * yu)
+            wide = math.sqrt(spread + 2.0 * turned)
+            narrow = math.sqrt(max(0.0, spread - 2.0 * turned))
+            pulls.append((area, (wide + narrow) / 2.0, (wide - narrow) / 2.0))
+            total += area
+            total_uv += area * turned
+    if not pulls:
+        return 1.0
+    if total_uv <= 0.0:
+        return math.inf
+    even = math.sqrt(total_uv / total)
+    return (
+        sum(
+            area * max(longest / even, even / max(shortest, even / MOST_PULL))
+            for area, longest, shortest in pulls
+        )
+        / total
+    )
 
 
 def fingerprint(uvs: Sequence[UV], face_uvs: Sequence[Sequence[int]]) -> str:
@@ -409,6 +464,35 @@ def segments_cross(
     one, two = side(a, b, c), side(a, b, d)
     three, four = side(c, d, a), side(c, d, b)
     return one * two < 0.0 and three * four < 0.0
+
+
+def folds(uvs: Sequence[UV], face_uvs: Sequence[Sequence[int]]) -> list[int]:
+    """The shells whose outline crosses itself, each named by one of its faces: parts of such
+    a shell lie on each other, however thin."""
+    shell_of: dict[int, int] = {}
+    for faces in shell_faces(face_uvs):
+        for face in faces:
+            shell_of.update(dict.fromkeys(face_uvs[face], faces[0]))
+    segments = border_segments(face_uvs)
+    spans = [math.dist(uvs[one], uvs[two]) for one, two in segments]
+    cell = max(2.0 * sum(spans) / max(1, len(spans)), max(spans, default=0.0) / 64.0, 1e-9)
+    grid: dict[tuple[int, int, int], list[int]] = {}
+    found = set()
+    for index, (one, two) in enumerate(segments):
+        a, b = uvs[one], uvs[two]
+        shell = shell_of[one]
+        columns = range(math.floor(min(a[0], b[0]) / cell), math.floor(max(a[0], b[0]) / cell) + 1)
+        rows = range(math.floor(min(a[1], b[1]) / cell), math.floor(max(a[1], b[1]) / cell) + 1)
+        for column in columns:
+            for row in rows:
+                near = grid.setdefault((shell, column, row), [])
+                if shell not in found and any(
+                    segments_cross(a, b, uvs[segments[other][0]], uvs[segments[other][1]])
+                    for other in near
+                ):
+                    found.add(shell)
+                near.append(index)
+    return sorted(found)
 
 
 def padding(

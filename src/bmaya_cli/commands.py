@@ -538,9 +538,52 @@ def forward_image(args: argparse.Namespace, command: str, params: dict[str, Any]
 MODEL_SUFFIXES = (".fbx", ".glb", ".gltf")
 
 
+def read_seams(spec: str) -> str | list[Any]:
+    """The list out of a .json file; any other text goes to Maya as it is."""
+    if not spec.lower().endswith(".json"):
+        return spec
+    try:
+        found = json.loads(Path(spec).expanduser().read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise CommandFailed(
+            f"Cannot read {spec}: {exc}", logged="cannot read the --seams file"
+        ) from exc
+    except ValueError as exc:
+        raise CommandFailed(
+            f"{spec} is not JSON: {exc}", logged="the --seams file is not JSON"
+        ) from exc
+    if not isinstance(found, list):
+        raise CommandFailed(
+            f"{spec} holds no list.",
+            hint="Write edge numbers or [vertex, vertex] pairs: [12, 15, 20] or [[0, 1], [1, 5]].",
+            logged="the --seams file holds no list",
+        )
+    return found
+
+
+def unwrap(args: argparse.Namespace) -> int:
+    if args.bake or args.texture or args.against:
+        raise usage(
+            "--unwrap takes no --bake, --texture or --against.",
+            f"Unwrap first, then check in a second call: bmaya uv {args.name}",
+        )
+    params = {
+        "name": args.name,
+        "seams": read_seams(args.seams),
+        "uv_set": args.uv_set,
+        "size": args.size,
+        "image": bool(args.output),
+    }
+    return forward_image(args, "unwrap_uv", params)
+
+
 def cmd_uv(args: argparse.Namespace) -> int:
+    if args.seams and not args.unwrap:
+        raise usage("--seams goes with --unwrap.", f"bmaya uv {args.name} --unwrap --seams auto")
     if args.pose and not args.bake:
         raise usage("--pose goes with --bake.", f"bmaya uv {args.name} --bake position -o maps")
+    if args.unwrap:
+        return unwrap(args)
     if args.bake:
         if not args.output:
             raise usage(

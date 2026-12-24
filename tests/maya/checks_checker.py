@@ -260,15 +260,16 @@ def check_checker_rows() -> str:
 def check_checker_leaves_scene() -> str:
     """Materials, UV sets and the nodes of the scene stay, and what it cannot draw is refused."""
     made = card("kept_card")
+    worn = cmds.sets(renderable=True, noSurfaceShader=True, empty=True, name="kept_cardSG")
     try:
-        cmds.sets(made, edit=True, forceElement="box_matSG")
+        cmds.sets(made, edit=True, forceElement=worn)
         nodes = cmds.ls()
         cmds.file(modified=False)
         checker(made, views="front,persp")
         assert cmds.ls() == nodes, set(cmds.ls()) ^ set(nodes)
         assert not cmds.file(query=True, modified=True), "the scene is marked as changed"
         shape = cmds.listRelatives(made, shapes=True)[0]
-        assert cmds.listSets(object=shape) == ["box_matSG"], cmds.listSets(object=shape)
+        assert cmds.listSets(object=shape) == [worn], cmds.listSets(object=shape)
 
         refused = {"section": "--style xray --section x", "compare": "--style silhouette"}
         for option, hint in refused.items():
@@ -276,7 +277,7 @@ def check_checker_leaves_scene() -> str:
             expect_error("get_model_views", hint, names=made, style="checker", **{option: given})
         return "no node, material or flag changed; --section and --compare refused"
     finally:
-        cmds.delete(made)
+        cmds.delete(made, worn)
 
 
 def check_checker_degenerate() -> str:

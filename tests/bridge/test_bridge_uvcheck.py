@@ -180,3 +180,30 @@ def test_texture_fit_allows_for_a_crowded_band() -> None:
                 band[y * size + x] = 1
     found = uvcheck.texture_fit(painted, size, band)
     assert found.verdict == "unclear" and found.lift is not None
+
+
+SQUARE = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+
+
+def distortion_of(uvs: list[tuple[float, float]]) -> float:
+    points = [(u, 0.0, -v) for u, v in SQUARE]
+    return uvcheck.distortion(uvs, [[0, 1, 2, 3]], points, [[0, 1, 2, 3]])
+
+
+def test_distortion_sees_shear_and_not_size_or_turn() -> None:
+    assert abs(distortion_of(SQUARE) - 1.0) < 1e-9
+    assert abs(distortion_of([(5.0 - 3.0 * v, 3.0 * u) for u, v in SQUARE]) - 1.0) < 1e-9
+    assert abs(distortion_of([(2.0 * u, v / 2.0) for u, v in SQUARE]) - 2.0) < 1e-9
+    assert distortion_of([(u + v, v) for u, v in SQUARE]) > 1.5
+    assert distortion_of([(u, 0.0) for u, _ in SQUARE]) == math.inf
+
+
+def test_folds_name_the_shells_whose_outline_crosses_itself() -> None:
+    arms = [(0.0, 0.0), (4.0, 0.0), (4.0, 1.0), (0.0, 1.0), (1.0, -1.0), (1.0, 2.0), (2.0, 2.0)]
+    arms += [(2.0, -1.0), (6.0, 0.0), (6.0, 1.0)]
+    corner = [[0, 1, 2, 3], [1, 8, 9, 2]]
+    assert uvcheck.folds(arms, corner) == []
+    back_over = [*corner, [8, 7, 4, 9]]
+    assert uvcheck.folds(arms, back_over) == [0]
+    beside = [*corner, [4, 7, 6, 5]]
+    assert uvcheck.folds(arms, beside) == [], "a shell on another one is no fold"
