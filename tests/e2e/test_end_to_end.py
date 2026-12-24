@@ -134,6 +134,7 @@ def test_normal_call_and_session_listing(home: Path, spawn: Spawn) -> None:
     started = [record for record in journal_of(home, bridge) if record["event"] == "start"]
     assert started[0]["client"] == "agent-a"
     assert started[0]["command"] == "execute_maya_code"
+    assert started[0]["uses"] == ["exec"]
 
 
 def test_code_with_quotes_and_other_alphabets_survives_stdin(home: Path, spawn: Spawn) -> None:

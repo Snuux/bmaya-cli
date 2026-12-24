@@ -111,6 +111,7 @@ class SessionManager:
         override: str = "",
         deadline: float | None = None,
         reply_wait: float | None = None,
+        uses: list[str] | None = None,
     ) -> None:
         self.home = home or bmaya_home()
         self.label = label
@@ -120,6 +121,9 @@ class SessionManager:
         self.override = override.strip()
         self.deadline = deadline
         self.reply_wait = reply_wait
+        # The list of the parsed command line itself: emptied once sent, so a command that
+        # asks Maya several times, through one manager or more, counts once.
+        self.uses = [] if uses is None else uses
         self._late_client: BridgeClient | None = None
         # A command went to a Maya, so its journal has it.
         self.sent = False
@@ -263,8 +267,10 @@ class SessionManager:
             if command == "late_result":
                 return session, self._late_reply(client)
             self.sent = True
+            uses = self.uses.copy()
+            self.uses.clear()
             try:
-                return session, client.request(command, params, wait=self.reply_wait)
+                return session, client.request(command, params, wait=self.reply_wait, uses=uses)
             except BridgeCommandError as error:
                 if error.type != "Timeout" or self._seconds_left() <= 0:
                     raise

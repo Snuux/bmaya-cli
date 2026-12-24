@@ -62,6 +62,7 @@ class Client:
         params: dict[str, Any] | None = None,
         token: str | None = None,
         wait: float | None = None,
+        uses: object = None,
     ) -> dict[str, Any]:
         self.next_id += 1
         request = {
@@ -73,6 +74,8 @@ class Client:
         }
         if wait is not None:
             request["wait"] = wait
+        if uses is not None:
+            request["uses"] = uses
         self.sock.sendall(encode_frame(request))
         body = read_frame(self.sock)
         assert body is not None

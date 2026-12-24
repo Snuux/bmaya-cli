@@ -61,6 +61,7 @@ class Job:
         handler: Handler,
         params: dict[str, Any],
         undo_chunk: bool = True,
+        uses: list[str] | None = None,
     ) -> None:
         self.request_id = request_id
         self.client = client
@@ -68,6 +69,7 @@ class Job:
         self.handler = handler
         self.params = params
         self.undo_chunk = undo_chunk
+        self.uses = uses
         self.started = ""
         self.begun = threading.Event()
         self.done = threading.Event()
@@ -117,11 +119,12 @@ class Dispatcher:
         undo_chunk: bool = True,
         wait: float | None = None,
         late_hint: str = WAIT_HINT,
+        uses: list[str] | None = None,
     ) -> Job:
         """`wait` is how long the caller will wait for the reply, when less than the timeout;
         `late_hint` is what to tell it when the reply does not come by then."""
         seconds = self.timeout if wait is None else max(0.0, min(self.timeout, wait))
-        job = Job(request_id, client, command, handler, params, undo_chunk)
+        job = Job(request_id, client, command, handler, params, undo_chunk, uses)
         with self._queue_lock:
             self._queue.append(job)
         self._schedule(self._run_next)
@@ -195,7 +198,7 @@ class Dispatcher:
         started = time.perf_counter()
         details = ""
         try:
-            self.journal.start(job.request_id, job.client, job.command, job.params)
+            self.journal.start(job.request_id, job.client, job.command, job.params, job.uses)
             with clients.acting(job.client, self.clients):
                 if job.undo_chunk:
                     with self._undo_chunk(clients.chunk_name(job.client, job.command)):

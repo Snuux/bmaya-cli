@@ -50,6 +50,25 @@ bmaya logs --session 1234 --tail 50
 
 ## What agents ran
 
-`bmaya logs --stats` counts every command: how often each ran and failed, its median time, and the last 14 days that had commands, one line each. Which clients sent them and the errors that came back most are from the kept journals only. The newest 30 journals that ran a command are kept. Before an older one is deleted, its counts go into `logs/usage.json`, per day, up to 365 days: command names, numbers and times, nothing a caller typed. A journal of a Maya that ran none is deleted after a day.
+`bmaya logs --stats` shows what gets in the agents' way over the last 14 days, today included (`--days N` for another period):
+
+```bash
+bmaya logs --stats
+bmaya logs --stats --days 3
+```
+
+It starts with what is worth a look, and leaves out what has nothing to say:
+
+- commands that failed at least 3 times and in at least 10% of their runs, with the message that came back most;
+- failures repeated right after the same failure: the same client ran the same command again and it failed again;
+- kinds of work done with `exec` scripts for which there is a bmaya command;
+- commands that took 10 seconds or more;
+- commands nobody used, and options nobody used of the commands used at least 5 times. Commands that never send a Maya anything to journal (`guide`, `sessions`, `status`, `inspect`, `logs` and the like) and `stop --kill` cannot be counted and are not listed.
+
+Then come the counts per command (runs, failures, median time) and per day, the kinds of `exec` work, the clients and errors, and the refusals. Crashes are the sessions that ended without being stopped or killed.
+
+Which command and options were typed, and what kind of work a script did (uv, materials, skin, keys and so on), are tags the command line takes from its own tables and writes into the `start` line as `uses`. No value, path, name or code is in a tag. Journals written by an older bmaya have none, and the report then says since when uses are counted.
+
+The newest 30 journals that ran a command are kept. Before an older one is deleted, its counts go into `logs/usage.json`, per day, up to 365 days: command names, tags, numbers and times, nothing a caller typed. A journal of a Maya that ran none is deleted after a day; if that Maya crashed, the crash is counted first. Which clients sent the commands and the errors that came back are from the kept journals only.
 
 A call that fails before any Maya gets it (an unknown command or option, flags that do not go together, no usable session, a Maya still starting) is in no journal. It gets a line in `logs/refused.log`: time, client, command, kind and a fixed message. Code, paths, node and scene names and option values are not written; a mistyped option name and a plain word taken for a command are. `bmaya logs --refused` lists the latest, `--stats` counts them by command and kind, and the file keeps about the newest 2000.

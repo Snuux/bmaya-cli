@@ -11,6 +11,7 @@ from typing import Any
 from bmaya_cli import __version__, pngtext
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
 from bmaya_cli.contents import ModelFileError
+from bmaya_cli.execkinds import kinds
 from bmaya_cli.identity import client_label, sanitize
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
 from bmaya_cli.processes import pid_alive
@@ -136,6 +137,7 @@ def manager_for(args: argparse.Namespace, autostart: bool = True) -> SessionMana
         override=getattr(args, "session", "") or "",
         deadline=getattr(args, "started", time.monotonic()) + getattr(args, "wait", 0),
         reply_wait=getattr(args, "wait", None),
+        uses=getattr(args, "uses", None),
     )
     MANAGERS.append(manager)
     return manager
@@ -297,7 +299,9 @@ def read_code(args: argparse.Namespace) -> str:
 
 
 def cmd_exec(args: argparse.Namespace) -> int:
-    return forward(args, "execute_maya_code", {"code": read_code(args)})
+    code = read_code(args)
+    args.uses += [f"exec: {kind}" for kind in kinds(code)]
+    return forward(args, "execute_maya_code", {"code": code})
 
 
 def shot_target(output: str) -> Path:
