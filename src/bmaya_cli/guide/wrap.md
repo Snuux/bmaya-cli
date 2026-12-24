@@ -91,10 +91,12 @@ bmaya wrap body belly_big --in-place --morph --keep shape --name belly -o check.
 bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png    # you name it
 ```
 
+- Every changed part is judged on its own: the belly is laid evenly, a slightly fuller cheek next to it goes to closest points. Skin a hair off TARGET, because TARGET's triangles run otherwise, only settles on it.
 - `layout` in the reply: `method` (`even` or `nearest`), for `even` also `parts`, `vertices` and `growth` (the largest growth in area). When a part did not suit, `not_even` says why and `advice` what to do.
 - A part suits when it has one outline, lies on TARGET along that outline, and is neither a whole closed piece nor a ring around a limb. `--layout even` insists: it fails with the reason instead of falling back. `--layout nearest` always follows closest points.
 - Set points inside the part land exactly and bring the skin around them along: a nipple or a navel goes where you put it. Without points the top of BASE's part goes about to the middle of the volume, not to its tip.
-- The mesh stretches as much as the skin grows: a chest 5 times larger has quads about twice as long. Add loops to BASE first if that is too coarse.
+- The mesh stretches as much as the skin grows: a chest 5 times larger has quads about twice as long. Add loops to BASE first if that is too coarse: with a few vertices between two set points a deep fold between them stays bridged.
+- On a symmetric BASE pass `--symmetry`: both sides come out alike, and the part is found alike on both.
 - `--preset` changes nothing here.
 
 ## Presets

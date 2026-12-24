@@ -7,7 +7,7 @@ from bmaya_bridge.wrapping.align import Similarity
 from bmaya_bridge.wrapping.cutting import CutError, border_loops, cut_out, euler, split_fans
 from bmaya_bridge.wrapping.even import lay_changed
 from bmaya_bridge.wrapping.mesh import Mesh, Points, face_normals, mirror_twins
-from bmaya_bridge.wrapping.parts import ChartError
+from bmaya_bridge.wrapping.parts import ChartError, moving, skins
 from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.solver import Marks, Masks
 from bmaya_bridge.wrapping.surface import Surface
@@ -130,6 +130,16 @@ def test_a_part_around_most_of_the_body_keeps_its_border(base: Mesh, fine: Mesh)
     assert laid.parts == 1 and not laid.moved.all()
 
 
+def test_twin_sides_do_not_close_a_part_into_a_ring(base: Mesh) -> None:
+    around = np.degrees(np.arctan2(base.points[:, 1], base.points[:, 0])) % 360
+    changed = (np.abs(base.points[:, 2]) < 0.2) & ((around < 240) | (around > 285))
+    twins, _ = mirror_twins(base)
+    movable = moving(base, changed, np.ones(len(changed), dtype=bool), twins)
+
+    (triangles, _), *rest = skins(base, movable)
+    assert not rest and len(border_loops(triangles)) == 1
+
+
 def test_a_part_that_hardly_grows_goes_to_the_closest_points(base: Mesh, fine: Mesh) -> None:
     down = np.clip((-fine.points[:, 2:] - np.cos(EDGE)) / (1 - np.cos(EDGE)), 0, 1)
     target = fine.moved(bulged(fine.points, SIZE) * (1 + 0.1 * down))
@@ -205,6 +215,21 @@ def test_a_cut_is_a_disc_with_the_loop_as_its_border(fine: Mesh) -> None:
     assert cut.points[:, 2].min() > 0.55, "the piece reaches past the loop"
     piece = Mesh(cut.points, cut.triangles)
     assert (np.einsum("ij,ij->i", face_normals(piece), piece.points[cut.triangles[:, 0]]) > 0).all()
+
+
+def test_a_loop_that_turns_a_hair_from_a_vertex_is_followed() -> None:
+    x, y = np.meshgrid(np.arange(6.0), np.arange(6.0))
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(36)], axis=1)
+    corner = (np.arange(5)[:, None] * 6 + np.arange(5)).ravel()
+    halves = [corner, corner + 1, corner + 7], [corner, corner + 7, corner + 6]
+    sheet = Mesh.of(points, np.concatenate([np.stack(half, axis=1) for half in halves]))
+    loop = np.array([[1, 1, 0], [4, 1, 0], [4, 4, 0], [1, 4, 0]], dtype=float)
+    loop[1] += [0.9e-4, -0.9e-4, 0]
+    up = np.tile([0.0, 0.0, 1.0], (4, 1))
+
+    triangles = Surface(sheet).closest(loop).triangles
+    cut = cut_out(sheet.points, sheet.triangles, loop, triangles, up, np.ones(4, dtype=bool))
+    assert cut.left_out == 0 and euler(cut.triangles) == 1
 
 
 def test_a_knot_in_the_loop_is_left_out(fine: Mesh) -> None:

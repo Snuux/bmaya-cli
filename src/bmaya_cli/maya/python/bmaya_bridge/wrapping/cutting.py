@@ -21,7 +21,7 @@ from scipy.spatial import cKDTree
 from bmaya_bridge.wrapping.mesh import Faces, Index, Points
 from bmaya_bridge.wrapping.surface import closest_on_triangles
 
-ON_CORNER = 1e-4
+ON_CORNER = 5e-3
 """A loop point or a crossing this near an existing vertex or edge, as a share, falls on it."""
 LEFT_OUT = 1 / 3
 """The share of loop points that may be left out before the loop counts as folded."""

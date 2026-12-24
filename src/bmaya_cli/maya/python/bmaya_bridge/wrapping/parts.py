@@ -68,10 +68,9 @@ def moving(
         choices = []
         for margin in MARGINS:
             part = (away <= margin * radius) & allowed
-            part = _with_enclosed(base.triangles, part, allowed, None)
+            part = _with_enclosed(base.triangles, part, allowed, mirror)
             choices.append(part)
-            triangles = base.triangles[part[base.triangles].any(axis=1)]
-            if len(border_loops(split_fans(triangles)[0])) == 1:
+            if all(len(border_loops(triangles)) == 1 for triangles, _ in skins(base, part)):
                 break
         else:
             part = choices[0]
