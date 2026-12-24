@@ -12,7 +12,7 @@ from maya import cmds
 
 from bmaya_bridge import seams, topology, uvcheck
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _uvwrite
+from bmaya_bridge.handlers import _uvwrite, pack
 from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
@@ -23,10 +23,17 @@ from bmaya_bridge.handlers._common import (
     undo_off,
 )
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
-from bmaya_bridge.handlers.uv import file_nodes, refuse_too_many, texture_size, uv_report, uv_sets
+from bmaya_bridge.handlers.uv import (
+    file_nodes,
+    refuse_too_many,
+    scene_size,
+    texture_size,
+    uv_report,
+    uv_sets,
+)
 from bmaya_bridge.seams import Pieces
 from bmaya_bridge.topology import Edge, Vec
-from bmaya_bridge.uvcheck import UV
+from bmaya_bridge.uvcheck import UV, Layout
 
 Island = list[list[int]]
 
@@ -46,16 +53,12 @@ MOST_CROWDED = 0.2
 # Hard edges that leave more islands than this per shell and per face leave crumbs.
 ISLANDS_PER_SHELL = 6
 ISLANDS_PER_FACE = 0.25
-# The gap between islands in texels, on a texture no larger than PADDING_SIZE.
-PADDING = 4.0
-PADDING_SIZE = 1024
-MOST_PADDING = 1.0 / 32.0
-LAYOUT_MAP = 256
 FOLDS_SHOWN = 5
 
 
 class Rest(NamedTuple):
-    """The undeformed mesh; `edges` gives the two points of each edge by its number."""
+    """The undeformed mesh as large as it stands in the scene; `edges` gives the two points of
+    each edge by its number."""
 
     points: list[Vec]
     faces: list[list[int]]
@@ -79,8 +82,8 @@ class Flat(NamedTuple):
     poor: list[Island]
 
 
-def read_rest(mesh: om.MFnMesh) -> Rest:
-    points = [(point.x, point.y, point.z) for point in mesh.getPoints()]
+def read_rest(mesh: om.MFnMesh, matrix: om.MMatrix) -> Rest:
+    points = [(at.x, at.y, at.z) for at in (point * matrix for point in mesh.getPoints())]
     faces = _uvwrite.faces_of(mesh)
     edges = [topology.edge_key(*mesh.getEdgeVertices(edge)) for edge in range(mesh.numEdges)]
     return Rest(points, faces, seams.edge_sides(faces), edges)
@@ -302,40 +305,6 @@ def unfold(mesh: om.MFnMesh, rest: Rest, spec: str | list[Any], name: str) -> Fl
     return lay_flat(rest, "auto", auto_seams(rest), mend=True)
 
 
-def packed(flat: Flat, size: int) -> list[UV]:
-    gap = min(PADDING / min(size, PADDING_SIZE), MOST_PADDING)
-    with loose_mesh(flat.points, flat.pieces.corners, flat.uvs) as shape:
-        unfold3d(
-            "u3dLayout",
-            shape,
-            resolution=LAYOUT_MAP,
-            preScaleMode=0,
-            preRotateMode=1,
-            shellSpacing=gap,
-            tileMargin=gap,
-            packBox=(0.0, 1.0, 0.0, 1.0),
-        )
-        return loose_layout(shape)[0]
-
-
-def refuse_unfit(shape: str, name: str) -> None:
-    if cmds.referenceQuery(shape, isNodeReferenced=True):
-        raise BridgeError(
-            f"'{name}' is from a referenced file, and a new layout would be lost on save.",
-            hint="Unwrap it in its own file; the reference brings the layout in.",
-        )
-    mesh = om.MFnMesh(dag_path(shape))
-    if not mesh.numPolygons:
-        raise BridgeError(
-            f"'{name}' has no faces to unwrap.", hint="`bmaya scene --type mesh` lists the meshes."
-        )
-    if mesh.getHoles():
-        raise BridgeError(
-            f"'{name}' has faces with holes in them, which cannot be unfolded.",
-            hint=f"Triangulate it first: bmaya exec \"cmds.polyTriangulate('{name}')\".",
-        )
-
-
 def crowded_edges(rest: Rest) -> int:
     return sum(1 for uses in rest.sides.values() if len(uses) > 2)
 
@@ -383,24 +352,27 @@ def unwrap_uv(params: dict[str, Any]) -> dict[str, Any]:
     shape = single_mesh(text_param(params, "name"))
     name = display_name(transform_of(shape))
     refuse_too_many(shape)
-    refuse_unfit(shape, name)
+    _uvwrite.refuse_unfit(shape, name)
     uv_set = text_param(params, "uv_set") or uv_sets(shape)[1] or UV_SET
     size = int_param(params, "size", 0, 16, 8192) or texture_size(file_nodes(shape))
+    padding = pack.padding_of(params, size)
     base = _uvwrite.base_of(shape, uv_set)
     selection = cmds.ls(selection=True, long=True) or []
     clean = not cmds.file(query=True, modified=True)
     with undo_off():
         try:
             mesh = _uvwrite.mesh_at(base.entry)
-            rest = read_rest(mesh)
+            rest = read_rest(mesh, scene_size(shape))
             refuse_crumbs(rest, name)
             flat = unfold(mesh, rest, params.get("seams", ""), name)
-            uvs = packed(flat, size)
+            corners = flat.pieces.corners
+            layout = Layout(uv_set, flat.uvs, corners, rest.points, rest.faces)
+            packed = pack.laid_out([layout], size, padding, pack.up_of(params))
         finally:
             select_only(selection)
             if clean:
                 cmds.file(modified=False)
-    _uvwrite.write_layout(shape, base, uv_set, uvs, flat.pieces.corners)
+    _uvwrite.write_layouts([_uvwrite.Rewrite(shape, base, uv_set, packed.uvs[0], corners)])
     seconds = round(time.perf_counter() - started, 2)
 
     with undo_off():
@@ -408,8 +380,15 @@ def unwrap_uv(params: dict[str, Any]) -> dict[str, Any]:
         select_only(selection)
         # Measured on the shape that was unfolded, not on the pose it is in now.
         unfolded = _uvwrite.mesh_at(base.entry)
-        report = uv_report({**params, "uv_set": uv_set, "size": size}, unfolded)
+        asked = {"uv_set": uv_set, "size": size, "padding": padding}
+        report = uv_report({**params, **asked}, unfolded)
     report["issues"] += unwrap_issues(flat, rest, report["flipped"])
+    gap = pack.least(report["padding"]["between"], report["padding"]["edge"])
+    report["issues"] += pack.pack_issues(packed, [name], padding, gap)
+    done = [layout._replace(uvs=packed.uvs[0])]
+    limit = pack.held_back(done, [name], size, padding, report["coverage"])
+    if limit:
+        report["note"] = limit
     report["unwrapped"] = {
         "seams": flat.source,
         "edges": len(flat.cuts),

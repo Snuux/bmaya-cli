@@ -39,6 +39,14 @@ class Shell(NamedTuple):
     box: tuple[float, float, float, float]
 
 
+class Layout(NamedTuple):
+    uv_set: str
+    uvs: list[UV]
+    face_uvs: list[list[int]]
+    points: list[Vec]
+    face_points: list[list[int]]
+
+
 class Raster(NamedTuple):
     """Which face covers each texel (-1 for none), and the pairs of shells that share one."""
 
@@ -104,6 +112,7 @@ def shells(
     points: Sequence[Vec],
     face_points: Sequence[Sequence[int]],
 ) -> list[Shell]:
+    """In the order of `shell_faces`: a shell keeps its number however its UVs move."""
     out = []
     for faces in shell_faces(face_uvs):
         uv_area = 0.0
@@ -118,7 +127,6 @@ def shells(
                 low_u, low_v = min(low_u, u), min(low_v, v)
                 high_u, high_v = max(high_u, u), max(high_v, v)
         out.append(Shell(faces, uv_area, area, (low_u, low_v, high_u, high_v)))
-    out.sort(key=lambda shell: -shell.uv_area)
     return out
 
 
