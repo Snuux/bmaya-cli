@@ -23,7 +23,7 @@ from bmaya_bridge.handlers._common import (
     undo_off,
 )
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
-from bmaya_bridge.handlers.uv import file_nodes, get_uv, refuse_too_many, texture_size, uv_sets
+from bmaya_bridge.handlers.uv import file_nodes, refuse_too_many, texture_size, uv_report, uv_sets
 from bmaya_bridge.seams import Pieces
 from bmaya_bridge.topology import Edge, Vec
 from bmaya_bridge.uvcheck import UV
@@ -406,7 +406,9 @@ def unwrap_uv(params: dict[str, Any]) -> dict[str, Any]:
     with undo_off():
         # A polyMapCut node adds its edges to the selection when it first runs.
         select_only(selection)
-        report = get_uv({**params, "uv_set": uv_set, "size": size})
+        # Measured on the shape that was unfolded, not on the pose it is in now.
+        unfolded = _uvwrite.mesh_at(base.entry)
+        report = uv_report({**params, "uv_set": uv_set, "size": size}, unfolded)
     report["issues"] += unwrap_issues(flat, rest, report["flipped"])
     report["unwrapped"] = {
         "seams": flat.source,

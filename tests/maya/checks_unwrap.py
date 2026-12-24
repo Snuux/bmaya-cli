@@ -170,6 +170,7 @@ def check_unwrap_skinned() -> str:
     with nothing_left_over():
         report = unwrap(body, "hard")
     assert report["hash"] == wanted["hash"], "the layout is not the rest shape's"
+    assert report["stretch"] == wanted["stretch"], "the stretch is measured on the pose"
     assert rigged(body) == before, "something but the UVs changed"
 
     cmds.delete(body, constructionHistory=True)
