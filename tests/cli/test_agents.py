@@ -1,0 +1,139 @@
+from pathlib import Path
+
+import pytest
+
+from bmaya_cli import agents
+from bmaya_cli.cli import main
+
+SHARED = Path(".agents/skills/bmaya/SKILL.md")
+CLAUDE = Path(".claude/skills/bmaya/SKILL.md")
+
+
+@pytest.fixture
+def user(home: Path) -> Path:
+    """A machine with Claude Code on it, and none of the other agents with their own folder."""
+    user = home / "user"
+    (user / ".claude").mkdir(parents=True)
+    return user
+
+
+def update_bmaya(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    newer = tmp_path / "newer.md"
+    text = agents.packaged_text() + "- One more rule.\n"
+    newer.write_text(text, encoding="utf-8")
+    monkeypatch.setattr(agents, "PACKAGED", newer)
+    return text
+
+
+def test_the_skill_goes_to_the_shared_folder_and_to_agents_found_here(user: Path) -> None:
+    assert main(["install", "--agents"]) == 0
+    for file in (SHARED, CLAUDE):
+        assert agents.state_of(user / file) == agents.CURRENT
+    assert not (user / ".trae").exists()
+
+
+def test_a_copy_keeps_its_front_matter_valid(user: Path) -> None:
+    main(["install", "--agents"])
+    _, front, body = (user / SHARED).read_text(encoding="utf-8").split("---\n", 2)
+    assert front.startswith("name: bmaya\ndescription: ")
+    assert '\nmetadata:\n  installed-by: bmaya install --agents\n  checksum: "' in front
+    assert body == agents.packaged_text().split("---\n", 2)[2]
+
+
+def test_claude_code_with_a_folder_of_its_own(user: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    moved = user / "elsewhere"
+    moved.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(moved))
+    main(["install", "--agents"])
+    assert (moved / "skills" / "bmaya" / "SKILL.md").is_file()
+    assert not (user / CLAUDE).exists()
+
+
+def test_named_folders_get_the_skill_and_the_others_do_not(
+    user: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = user / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    assert main(["install", "--agents", ".claude/skills"]) == 0
+    assert agents.state_of(project / CLAUDE) == agents.CURRENT
+    assert not (user / SHARED).exists()
+    assert main(["uninstall", "--agents", ".claude/skills"]) == 0
+    assert not (project / CLAUDE).exists()
+
+
+def test_a_folder_that_holds_no_skills_is_refused(
+    user: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["install", "--agents", str(user)]) == 2
+    assert "takes skills folders" in capsys.readouterr().err
+    assert main(["install", "--agents", "--gltf"]) == 2
+    assert "goes alone" in capsys.readouterr().err
+
+
+def test_a_plain_install_updates_the_copies_it_wrote(
+    user: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    plain = ["install", "--maya-app-dir", str(tmp_path / "maya")]
+    main(plain)
+    assert "`bmaya install --agents`" in capsys.readouterr().out
+    assert not (user / SHARED).exists()
+
+    main(["install", "--agents"])
+    text = update_bmaya(monkeypatch, tmp_path)
+    assert agents.state_of(user / CLAUDE) == agents.OUTDATED
+    main(plain)
+    assert (user / CLAUDE).read_text(encoding="utf-8") == agents.stamped(text)
+
+
+def test_a_copy_changed_by_hand_is_never_lost(
+    user: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["install", "--agents"])
+    copy = user / SHARED
+    mine = copy.read_text(encoding="utf-8") + "- My own rule.\n"
+    copy.write_text(mine, encoding="utf-8")
+    update_bmaya(monkeypatch, tmp_path)
+
+    main(["install", "--maya-app-dir", str(tmp_path / "maya")])
+    assert copy.read_text(encoding="utf-8") == mine
+    capsys.readouterr()
+    main(["uninstall", "--agents"])
+    assert "changed by hand" in capsys.readouterr().out
+    assert copy.read_text(encoding="utf-8") == mine
+
+    main(["install", "--agents"])
+    assert agents.state_of(copy) == agents.CURRENT
+    assert copy.with_name("SKILL.md.old").read_text(encoding="utf-8") == mine
+    copy.write_text("again", encoding="utf-8")
+    main(["install", "--agents"])
+    assert copy.with_name("SKILL.md.old").read_text(encoding="utf-8") == mine
+    assert copy.with_name("SKILL.md.old2").read_text(encoding="utf-8") == "again"
+
+
+def test_uninstall_leaves_other_skills_alone(
+    user: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = user / ".agents" / "skills" / "other" / "SKILL.md"
+    other.parent.mkdir(parents=True)
+    other.write_text("other", encoding="utf-8")
+    main(["install", "--agents"])
+    assert main(["uninstall", "--agents"]) == 0
+    assert not (user / SHARED).parent.exists()
+    assert other.is_file()
+    capsys.readouterr()
+    assert main(["uninstall", "--agents"]) == 0
+    assert "not installed for any agent" in capsys.readouterr().out
+
+
+def test_doctor_names_the_state_of_every_copy(
+    user: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doctor = ["doctor", "--maya-app-dir", str(tmp_path / "maya")]
+    main(["install", "--agents"])
+    (user / SHARED).unlink()
+    capsys.readouterr()
+    main(doctor)
+    out = capsys.readouterr().out
+    assert "Claude Code: up to date" in out
+    assert "most others: not there" in out

@@ -5,6 +5,8 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Every test, asking for it or not, keeps its state out of the real ~/.bmaya."""
+    """Every test, asking for it or not, keeps out of the real ~/.bmaya and agent folders."""
     monkeypatch.setenv("BMAYA_HOME", str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "user")
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     return tmp_path

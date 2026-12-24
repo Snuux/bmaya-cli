@@ -3,7 +3,7 @@ import sys
 import time
 from pathlib import Path
 
-from bmaya_cli import __version__, gltflib
+from bmaya_cli import __version__, agents, gltflib
 from bmaya_cli.install import (
     InstallError,
     default_maya_app_dir,
@@ -34,7 +34,103 @@ def resolve_app_dir(app_dir: Path | None) -> Path:
     return (app_dir or default_maya_app_dir()).expanduser().resolve()
 
 
+def refused_agents(args: argparse.Namespace) -> bool:
+    """Prints what is wrong with the arguments of --agents, if something is."""
+    if args.maya_app_dir or args.gltf or getattr(args, "draco", False):
+        print("error: --agents has nothing to do with a Maya; it goes alone.", file=sys.stderr)
+        print("hint: Two calls: one with --agents, one without.", file=sys.stderr)
+        return True
+    wrong = [folder for folder in args.agents if folder.name != "skills"]
+    if wrong:
+        print(f"error: --agents takes skills folders, not '{wrong[0]}'.", file=sys.stderr)
+        print(
+            "hint: `--agents` alone finds the agents on this machine; a folder of your own ends "
+            "in skills, like .claude/skills.",
+            file=sys.stderr,
+        )
+        return True
+    return False
+
+
+def install_skill(folders: list[Path]) -> int:
+    places = agents.places_of(folders)
+    failed = False
+    print("The bmaya skill for your agents:")
+    for place in places:
+        try:
+            kept = agents.put(place.file)
+        except OSError as exc:
+            print(f"Install failed: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(f"  {place.file}" + (f"  ({place.agents})" if place.agents else ""))
+        if kept:
+            print(f"    it was changed by hand; that text is now in {kept.name}")
+    print()
+    print("An agent sees it in its next session.")
+    if folders:
+        print("Run this again after an update of bmaya.")
+    else:
+        print("`bmaya install` keeps these copies up to date.")
+        print("An agent with another skills folder: `bmaya install --agents FOLDER/skills`.")
+    return 1 if failed else 0
+
+
+def refresh_skill() -> None:
+    """Brings the copies that bmaya wrote up to date; the others are only named."""
+    states = [(place, agents.state_of(place.file)) for place in agents.known_places()]
+    if all(state == agents.MISSING for _, state in states):
+        print("Tell your agents about bmaya: `bmaya install --agents`.")
+        return
+    for place, state in states:
+        if state == agents.OUTDATED:
+            try:
+                agents.put(place.file)
+            except OSError as exc:
+                print(f"The agent skill was not updated: {exc}", file=sys.stderr)
+                continue
+            print(f"Updated the agent skill {place.file}")
+        if state == agents.CHANGED:
+            print(f"The agent skill {place.file} was changed by hand and stays as it is.")
+
+
+def uninstall_skill(folders: list[Path]) -> int:
+    found = False
+    for place in agents.places_of(folders):
+        state = agents.state_of(place.file)
+        if state == agents.MISSING:
+            continue
+        found = True
+        if state == agents.CHANGED:
+            print(f"Left {place.file}: it was changed by hand. Delete it yourself.")
+            continue
+        try:
+            agents.remove(place.file)
+        except OSError as exc:
+            print(f"Uninstall failed: {exc}", file=sys.stderr)
+            return 1
+        print(f"Removed {place.file}")
+    if not found:
+        print("The bmaya skill is not installed for any agent.")
+    return 0
+
+
+def report_skill() -> None:
+    says = {
+        agents.CURRENT: "up to date",
+        agents.OUTDATED: "from another bmaya; `bmaya install` updates it",
+        agents.CHANGED: "changed by hand; `bmaya install --agents` replaces it and keeps your text",
+        agents.MISSING: "not there; `bmaya install --agents` adds it",
+    }
+    print("Skill for agents:")
+    for place in agents.known_places():
+        print(f"  {place.agents}: {says[agents.state_of(place.file)]}")
+        print(f"    {place.file}")
+
+
 def cmd_install(args: argparse.Namespace) -> int:
+    if args.agents is not None:
+        return 2 if refused_agents(args) else install_skill(args.agents)
     target = resolve_app_dir(args.maya_app_dir)
     if args.gltf or args.draco:
         return install_gltf(target, args.draco)
@@ -53,6 +149,8 @@ def cmd_install(args: argparse.Namespace) -> int:
     print("once in Maya's Script Editor (Python) and mark it to auto-load:")
     print('  cmds.loadPlugin("bmaya_plugin.py")')
     print('  cmds.pluginInfo("bmaya_plugin.py", edit=True, autoload=True)')
+    print()
+    refresh_skill()
     return 0
 
 
@@ -87,6 +185,8 @@ def install_gltf(target: Path, draco: bool = False) -> int:
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
+    if args.agents is not None:
+        return 2 if refused_agents(args) else uninstall_skill(args.agents)
     target = resolve_app_dir(args.maya_app_dir)
     what = gltflib.NAME if args.gltf else "bmaya"
     try:
@@ -155,6 +255,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         print(f"Module: installed, version {version}, in {paths.module_dir}")
     report_gltf(target)
+    report_skill()
 
     can_start = report_autostart()
     live = report_sessions(home)

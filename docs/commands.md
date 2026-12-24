@@ -46,9 +46,9 @@ Every command of `bmaya`. `bmaya COMMAND --help` explains each one with examples
 | `bmaya status` | The running Mayas as `sessions` lists them, and under `scene` what `file status` says for the one your commands talk to. Never starts a Maya. |
 | `bmaya sessions`, `bmaya use ID` | Lists the running Mayas, picks the one to talk to. |
 | `bmaya start [--gui] [--scene FILE]`, `bmaya stop [ID] [--discard\|--force] [--kill]` | Starts a Maya, stops one that runs without a window. `--discard` drops the unsaved changes of a scene only you worked in. `--kill` ends it at once when its command hangs; unsaved work is lost. |
-| `bmaya guide [TOPIC]` | Prints the manual for agents: the core without a topic; `look`, `code`, `model`, `uv`, `skin`, `bones`, `anim`, `export`, `sessions`, `blender` for one area; `all` for everything. |
+| `bmaya guide [TOPIC]` | Prints the manual for agents: the core without a topic; `look`, `code`, `model`, `uv`, `wrap`, `skin`, `bones`, `anim`, `export`, `sessions`, `blender` for one area; `all` for everything. |
 | `bmaya logs [--session PID] [--tail N] [--crashes] [--stats [--days N]] [--code N] [--refused]` | The command journal of a Maya, its crashes, `--stats` (the last 14 days or `--days N`: first what fails often, is slow or was never used, then commands with failures and median time, by day, `exec` scripts by kind of work, clients, errors and refusals; deleted journals included), `--code N`, the whole script of the Nth latest `exec`, or `--refused`, the calls that failed before they reached a Maya (no code, paths or values in them). |
-| `bmaya install`, `uninstall`, `doctor`, `logs` | Maya module, health check, command journal. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
+| `bmaya install`, `uninstall`, `doctor`, `logs` | Maya module, health check, command journal. `install --agents [FOLDER ...]` puts the bmaya [skill](agent-skill.md) where AI agents look for one, `uninstall --agents` takes it away. `install --gltf` adds the glTF library, `install --draco` also its Draco decoder. |
 
 ## Zones
 

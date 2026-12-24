@@ -1991,14 +1991,27 @@ def build_parser() -> argparse.ArgumentParser:
     install = add(
         "install",
         "cmd_install",
-        "install the Maya module, so a Maya you open has the bridge",
-        "Copies the bmaya module into the Maya user folder.\n"
+        "install the Maya module, or with --agents the skill for AI agents",
+        "Copies the bmaya module into the Maya user folder, so a Maya you open has the bridge.\n\n"
+        "--agents instead tells the AI agents on this machine about bmaya: it writes the bmaya\n"
+        "skill (SKILL.md, agentskills.io) into ~/.agents/skills, which Codex, Cursor, Gemini\n"
+        "CLI, Copilot, OpenCode and most others read, and into the folder of every agent found\n"
+        "here that reads only its own, like Claude Code. Name a skills folder for any other\n"
+        "agent, or for one project. Later a plain `bmaya install` updates these copies along\n"
+        "with the module. A copy you changed by hand is not lost: a plain install leaves it\n"
+        "alone, --agents renames it to SKILL.md.old.\n\n"
         "--gltf instead downloads maya-glb-io, the library behind .glb and .gltf export and\n"
         "import, at the release this bmaya pins (checked by its checksum), and installs it as\n"
         "its own Maya module. bmaya works without it; only glTF needs it.\n"
         "--draco does the same and adds the Draco decoder (the DracoPy wheel, from PyPI, with\n"
         "Maya's own pip) inside that module: importing a Draco-compressed .glb needs it.",
-        examples("bmaya install", "bmaya install --gltf", "bmaya install --draco"),
+        examples(
+            "bmaya install",
+            "bmaya install --agents                  # every agent on this machine",
+            "bmaya install --agents .claude/skills   # one project",
+            "bmaya install --gltf",
+            "bmaya install --draco",
+        ),
         module="admin",
         for_maya=False,
     )
@@ -2011,12 +2024,30 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="--gltf plus the Draco decoder, for importing Draco-compressed files",
     )
+    install.add_argument(
+        "--agents",
+        nargs="*",
+        type=Path,
+        metavar="FOLDER",
+        help="install the bmaya skill for AI agents instead: all found, or these skills folders",
+    )
 
     uninstall = add(
-        "uninstall", "cmd_uninstall", "remove the Maya module", module="admin", for_maya=False
+        "uninstall",
+        "cmd_uninstall",
+        "remove the Maya module, or with --agents the skill for AI agents",
+        module="admin",
+        for_maya=False,
     )
     uninstall.add_argument("--maya-app-dir", type=Path, help="Maya user folder (MAYA_APP_DIR)")
     uninstall.add_argument("--gltf", action="store_true", help="remove maya-glb-io instead")
+    uninstall.add_argument(
+        "--agents",
+        nargs="*",
+        type=Path,
+        metavar="FOLDER",
+        help="remove the skill for AI agents instead, from all or from these skills folders",
+    )
 
     doctor = add(
         "doctor",
