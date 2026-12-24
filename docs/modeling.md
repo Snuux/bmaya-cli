@@ -23,6 +23,7 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 | `materials` | A color per material (the surface shader's name), edges on top; a mesh with several materials is cut into one part per material. `parts` in the result lists materials with `meshes`, `shown` and `total` count materials. |
 | `weights` | One joint's skin weights (`--joint J`), blue for none to red for all. See [skin weights](skin.md). |
 | `influence` | A color per joint, blended where joints share a vertex. |
+| `zebra` | Reflection stripes, to see how a surface catches a highlight. See [below](#zebra-stripes). |
 | `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|day\|scene` as in `bmaya shot`. |
 
 All styles but `shaded` are drawn by bmaya itself with a depth buffer, from the mesh data. They look the same in a Maya with or without a window, need no GPU, and leave the scene untouched. They draw only the named meshes. `shaded` goes through the viewport renderer: it hides every other mesh, curve and surface while it draws (`hidden` in the result counts them; one whose visibility is locked or driven stays), framed on the named nodes. Lights stay as they are. With no names and no selection it draws the scene as it is.
@@ -32,6 +33,25 @@ Edges are left out when they would merge into a blob: past about 10000 triangles
 `--section x`, `y` or `z` cuts the model with a plane across that world axis, through the middle of the model or at a position (`--section y=12.5`), and adds a tile that looks at the cut from the plus side. The cut line is red. In `shaded` the cut is the camera's near clip plane.
 
 A mesh with no geometry (a skinned mesh whose Orig shape was deleted) is left out with a `note`; when nothing else is named, the error says so.
+
+### Zebra stripes
+
+`--style zebra` shows a surface as if it were polished and stood among dark and light stripes, the way car modellers check a body. A bad highlight that a grey picture hides stands out:
+
+| In the picture | On the surface |
+|---|---|
+| Stripes flow evenly | Smooth. |
+| A kink, a step or a pinched knot | A dent, a crease or a bad normal. |
+| Stripes crowd | It curves fast. |
+| Stripes widen | It is close to flat. A flat face in a straight-on view is one even tone. |
+| A jump exactly on an edge | A hard edge. |
+
+The stripes follow the normal of every face corner, so hard edges and locked normals show as they do in a game. Normal maps are not in the picture. A face seen from behind is dark, as in `parts`. Edges are not drawn, and `--section`, `--compare` and `--light` are refused. `--row`, `--with`, `--at`, `--frames` and `--clip` draw the shape and the normals of the pose:
+
+```bash
+bmaya views head --style zebra --views front,right,persp -o zebra.png
+bmaya views head --style zebra --row "" --row face.smile=1 --views front,persp -o smile.png
+```
 
 ## Comparing shapes
 

@@ -8,17 +8,19 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds
 
-from bmaya_bridge import framespec, skinweights, softrender, statespec, zonespec
+from bmaya_bridge import framespec, softrender, statespec, zonespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _images,
     _offscreen,
+    _paint,
     _sampling,
-    _skin,
     _state,
     _timeline,
+    _zebra,
     _zone,
     framing,
     viewport,
@@ -60,7 +62,8 @@ ROTATIONS = {
 }
 # The view whose camera sits on the plus side of each world axis, by up axis.
 SECTION_VIEWS = {1: ("right", "top", "front"), 2: ("right", "back", "top")}
-STYLES = (*softrender.STYLES, "shaded")
+STYLES = (*softrender.STYLES, "zebra", "shaded")
+WIRELESS = ("silhouette", "zebra")
 AXES = "xyz"
 RIG = "bmaya_views"
 ORTHO_MARGIN = 1.3
@@ -68,8 +71,6 @@ SMOOTH_TILE = 800
 SMOOTH_WORK = 600_000
 MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
-LEGEND_LIMIT = 12
-NO_MATERIAL = "no material"
 MAX_ROWS = 8
 ROW_LABEL = 48
 FIT_SHARE = 0.25
@@ -126,92 +127,10 @@ def parse_style(raw: str) -> str:
             hint="Use --style parts (a color per mesh, edges on top), silhouette, xray "
             "(see through to the inside), materials (a color per material), "
             "weights --joint J (one joint's skin weights), "
-            "influence (a color per joint) or shaded (Maya's own render with materials).",
+            "influence (a color per joint), zebra (reflection stripes, to see dents and creases) "
+            "or shaded (Maya's own render with materials).",
         )
     return style
-
-
-def skin_rows(shape: str) -> list[skinweights.Row] | None:
-    clusters = _skin.clusters_of(shape)
-    if not clusters:
-        return None
-    return _skin.read_skin(clusters[0], shape).rows
-
-
-def joint_named(joint: str, counts: dict[str, int]) -> str:
-    if joint in counts:
-        return joint
-    matches = [name for name in counts if name.rsplit("|", 1)[-1].rsplit(":", 1)[-1] == joint]
-    if len(matches) == 1:
-        return matches[0]
-    ranked = sorted(counts, key=lambda name: (-counts[name], name))
-    raise BridgeError(
-        f"'{joint}' is not an influence of these meshes." if joint else "Which joint?",
-        hint="--style weights shows one joint's weights: --joint "
-        + (ranked[0] if ranked else "NAME")
-        + ". The influences, most vertices first: "
-        + ", ".join(ranked[:LEGEND_LIMIT])
-        + (f" and {len(ranked) - LEGEND_LIMIT} more" if len(ranked) > LEGEND_LIMIT else "")
-        + ".",
-    )
-
-
-def colored_parts(
-    meshes: list[str], parts: list[softrender.Part], style: str, joint: str
-) -> tuple[list[softrender.Part], list[dict[str, Any]], dict[str, Any]]:
-    """Parts painted with skin weights, the legend for them and what the result reports."""
-    rows_by_mesh = [skin_rows(shape) for shape in meshes]
-    if all(rows is None for rows in rows_by_mesh):
-        raise BridgeError(
-            "None of these meshes is skinned.",
-            hint="`bmaya skin` lists the skinned meshes; --style parts draws any mesh.",
-        )
-    counts: dict[str, int] = {}
-    for rows in rows_by_mesh:
-        for row in rows or []:
-            for name in row:
-                counts[name] = counts.get(name, 0) + 1
-    ranked = sorted(counts, key=lambda name: (-counts[name], name))
-    unskinned = any(rows is None for rows in rows_by_mesh)
-    painted = []
-    report: dict[str, Any] = {}
-    if style == "weights":
-        joint = joint_named(joint, counts)
-        for index, rows in enumerate(rows_by_mesh):
-            if rows is None:
-                colors = [skinweights.NO_SKIN] * len(parts[index].points)
-            else:
-                colors = [skinweights.heat(row.get(joint, 0.0)) for row in rows]
-            painted.append(parts[index]._replace(colors=colors))
-        legend = [
-            {"name": f"{joint} {share:g}", "color": hex_color(skinweights.heat(share))}
-            for share in (1.0, 0.75, 0.5, 0.25, 0.0)
-        ]
-        report["joint"] = joint
-    else:
-        palette = {name: softrender.part_color(index) for index, name in enumerate(ranked)}
-        for index, rows in enumerate(rows_by_mesh):
-            if rows is None:
-                colors = [skinweights.NO_SKIN] * len(parts[index].points)
-            else:
-                colors = [skinweights.mixed_color(row, palette) for row in rows]
-            painted.append(parts[index]._replace(colors=colors))
-        legend = [
-            {"name": name, "color": hex_color(palette[name])} for name in ranked[:LEGEND_LIMIT]
-        ]
-        report["influences"] = {
-            "items": legend,
-            "shown": len(legend),
-            "total": len(ranked),
-        }
-        if len(ranked) > len(softrender.PALETTE):
-            report["note"] = (
-                f"{len(ranked)} influences share {len(softrender.PALETTE)} colors; "
-                "name fewer meshes or use --style weights --joint J for one joint"
-            )
-    if unskinned:
-        legend = legend + [{"name": "no skin", "color": hex_color(skinweights.NO_SKIN)}]
-    return painted, legend, report
 
 
 def parse_section(raw: str, box: Box) -> Section | None:
@@ -276,6 +195,19 @@ def read_points(shape: str) -> list[Vec]:
     return [(point.x, point.y, point.z) for point in mesh.getPoints(om.MSpace.kWorld)]
 
 
+def read_corner_normals(shape: str) -> np.ndarray:
+    """The world normal of every face corner: several per vertex at hard edges."""
+    mesh = om.MFnMesh(_sampling.dag_path(shape))
+    normals = np.array([(each.x, each.y, each.z) for each in mesh.getNormals(om.MSpace.kWorld)])
+    return normals[np.array(mesh.getNormalIds()[1], dtype=np.int64)]
+
+
+def read_triangle_corners(shape: str) -> np.ndarray:
+    """The face corner at every item of the triangles `read_part` reads."""
+    mesh = om.MFnMesh(_sampling.dag_path(shape))
+    return np.array(mesh.getTriangleOffsets()[1], dtype=np.int64)
+
+
 def read_part(
     shape: str, index: int, with_edges: bool, points: list[Vec] | None = None
 ) -> softrender.Part:
@@ -287,53 +219,6 @@ def read_part(
     if with_edges:
         edges = [tuple(mesh.getEdgeVertices(edge)) for edge in range(mesh.numEdges)]
     return softrender.Part(points, list(triangles), edges, softrender.part_color(index))
-
-
-def material_triangles(shape: str) -> dict[str, list[int]]:
-    """Each material of a mesh with the point indices of the triangles that wear it."""
-    mesh = om.MFnMesh(_sampling.dag_path(shape))
-    engines, polygon_engine = mesh.getConnectedShaders(0)
-    names = []
-    for engine in engines:
-        shaders = cmds.listConnections(
-            om.MFnDependencyNode(engine).name() + ".surfaceShader", source=True, destination=False
-        )
-        names.append(shaders[0] if shaders else NO_MATERIAL)
-    counts, points = mesh.getTriangles()
-    split: dict[str, list[int]] = {}
-    start = 0
-    for polygon, count in enumerate(counts):
-        index = polygon_engine[polygon]
-        name = names[index] if index >= 0 else NO_MATERIAL
-        split.setdefault(name, []).extend(points[start * 3 : (start + count) * 3])
-        start += count
-    return split
-
-
-def paint_materials(
-    shapes: list[str], row_parts: list[list[softrender.Part]]
-) -> tuple[list[list[softrender.Part]], list[dict[str, Any]], int]:
-    """Each mesh cut into one part per material, colored by material, and the legend for them."""
-    splits = [material_triangles(shape) for shape in shapes]
-    counts: dict[str, int] = {}
-    for split in splits:
-        for name in split:
-            counts[name] = counts.get(name, 0) + 1
-    ranked = sorted(counts, key=lambda name: (-counts[name], name))
-    colors = {name: softrender.part_color(index) for index, name in enumerate(ranked)}
-    painted = [
-        [
-            row[index]._replace(triangles=triangles, color=colors[name])
-            for index, split in enumerate(splits)
-            for name, triangles in split.items()
-        ]
-        for row in row_parts
-    ]
-    legend = [
-        {"name": name, "color": hex_color(colors[name]), "meshes": counts[name]}
-        for name in ranked[:LEGEND_LIMIT]
-    ]
-    return painted, legend, len(ranked)
 
 
 def part_name(shape: str) -> str:
@@ -657,16 +542,20 @@ def plan_tiles(views: list[str], section: Section | None) -> list[Tile]:
 
 
 def read_rows(
-    rows: list[Row], meshes: list[str], fit_text: str, per_unit: float
-) -> tuple[list[list[list[Vec]]], list[dict[str, Any]], Box | None]:
-    """Every row's mesh points and held state, and the box `--fit` asks for over all rows."""
+    rows: list[Row], meshes: list[str], fit_text: str, per_unit: float, with_normals: bool
+) -> tuple[list[list[list[Vec]]], list[list[np.ndarray]], list[dict[str, Any]], Box | None]:
+    """Every row's mesh points, corner normals and held state, and the box `--fit` asks for over
+    all rows."""
     row_points: list[list[list[Vec]]] = []
+    row_normals: list[list[np.ndarray]] = []
     row_states: list[dict[str, Any]] = []
     fit_box: Box | None = None
     picked, plain = fit_targets(fit_text, meshes)
     for row in rows:
         with _state.holding(row.sets, row.frame) as report:
             points = [read_points(shape) for shape in meshes]
+            if with_normals:
+                row_normals.append([read_corner_normals(shape) for shape in meshes])
             if plain:
                 found = framing.bounds(plain, [cmds.currentTime(query=True)])
                 found_box = (
@@ -680,7 +569,7 @@ def read_rows(
                 fit_box = grown(fit_box, (spot, spot))
         row_points.append(points)
         row_states.append(report)
-    return row_points, row_states, fit_box
+    return row_points, row_normals, row_states, fit_box
 
 
 def dense_note(triangles: int, drawings: int, section: bool) -> str:
@@ -723,12 +612,17 @@ def get_model_views(
             "--joint goes with --style weights.",
             hint=f"bmaya views NAME --style weights --joint {joint}",
         )
+    section_text = text_param(params, "section")
+    if section_text and style == "zebra":
+        raise BridgeError(
+            "--section does not go with --style zebra.",
+            hint=f"bmaya views NAME --style xray --section {section_text}",
+        )
     meshes, source = shown_meshes(text_param(params, "names"))
     notes: list[str] = []
     meshes = drawable(meshes, notes)
     rows = plan_rows(params)
     fit_text = text_param(params, "fit")
-    section_text = text_param(params, "section")
     tile_count = len(views) + (1 if section_text else 0)
     if len(rows) > 1:
         columns = tile_count
@@ -749,7 +643,7 @@ def get_model_views(
         style = "shaded"
         notes.append(dense_note(triangles, drawings, bool(section_text)))
     drawn = style != "shaded"
-    wire = drawn and style != "silhouette" and not bool_param(params, "no_wire")
+    wire = drawn and style not in WIRELESS and not bool_param(params, "no_wire")
     if wire and not softrender.wire_fits(triangles, tile):
         wire = False
         notes.append(
@@ -759,15 +653,19 @@ def get_model_views(
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
     per_unit = unit_per_cm()
-    row_points, row_states, fit_box = read_rows(rows, meshes, fit_text, per_unit)
+    zebra = style == "zebra"
+    row_points, row_normals, row_states, fit_box = read_rows(
+        rows, meshes, fit_text, per_unit, with_normals=zebra
+    )
 
     parts = [
         read_part(shape, index, wire, row_points[0][index]) for index, shape in enumerate(meshes)
     ]
+    triangle_corners = [read_triangle_corners(shape) for shape in meshes] if zebra else []
     painted: dict[str, Any] = {}
     legend: list[dict[str, Any]] = []
     if style in softrender.COLORED:
-        parts, legend, painted = colored_parts(meshes, parts, style, joint)
+        parts, legend, painted = _paint.colored_parts(meshes, parts, style, joint)
     if paint:
         by_path = {cmds.ls(shape, long=True)[0]: colors for shape, colors in paint.items()}
         parts = [
@@ -790,7 +688,7 @@ def get_model_views(
             f"bmaya views {stacked[0]} --compare {stacked[1]} draws them side by side"
         )
     if style == "materials":
-        row_parts, legend, material_total = paint_materials(meshes, row_parts)
+        row_parts, legend, material_total = _paint.paint_materials(meshes, row_parts)
         if material_total > len(softrender.PALETTE):
             notes.append(
                 f"{material_total} materials share {len(softrender.PALETTE)} colors; "
@@ -815,7 +713,10 @@ def get_model_views(
         colors: dict[str, softrender.Color] = {}
         for index, shape in enumerate(meshes):
             colors.setdefault(part_name(shape), parts[index].color)
-        legend = [{"name": name, "color": hex_color(colors[name])} for name in names[:LEGEND_LIMIT]]
+        legend = [
+            {"name": name, "color": hex_color(colors[name])}
+            for name in names[: _paint.LEGEND_LIMIT]
+        ]
 
     offscreen = bool(cmds.about(batch=True))
     hidden = others_hidden(meshes) if not drawn and source != "scene" else []
@@ -847,17 +748,22 @@ def get_model_views(
                     )
                 if drawn:
                     view = _sampling.camera_view(camera, tile, tile)
-                    canvas = softrender.render(
-                        cut.parts if entry.section and cut else shown_parts,
-                        view,
-                        tile * scale,
-                        tile * scale,
-                        style,
-                        wire,
-                        scale,
-                        cut.outline if entry.section and cut else None,
-                        marks,
-                    )
+                    pixels = tile * scale
+                    if zebra:
+                        normals = row_normals[row_index]
+                        canvas = _zebra.draw(shown_parts, normals, triangle_corners, view, pixels)
+                    else:
+                        canvas = softrender.render(
+                            cut.parts if entry.section and cut else shown_parts,
+                            view,
+                            pixels,
+                            pixels,
+                            style,
+                            wire,
+                            scale,
+                            cut.outline if entry.section and cut else None,
+                            marks,
+                        )
                     image = to_image(canvas, tile)
                     ink = ON_LIGHT
                 else:
