@@ -31,6 +31,10 @@ GAP = 1.0
 
 COVER_SAMPLES = 20000
 
+ON_TARGET = 0.3
+"""A face lies on the target when its middle is this close, as a share of its own edges."""
+FACING_CANDIDATES = 64
+
 
 @dataclass
 class Quality:
@@ -60,9 +64,7 @@ def measure(
     distance = surface.closest(result).distances / unit
     far = checked & (distance > LIMITS["distance_max"])
 
-    before = face_normals(base, unit=False)
-    after = face_normals(wrapped, unit=False)
-    flipped = np.einsum("ij,ij->i", before, after) < 0
+    flipped = _flipped(base, wrapped, surface, checked)
     flipped_vertices = np.zeros(len(result), dtype=bool)
     flipped_vertices[base.triangles[flipped].ravel()] = True
 
@@ -110,6 +112,30 @@ def measure(
     ):
         problems.extend(_spots(kind, mask, wrapped, distance, spots))
     return Quality(metrics, problems, distance)
+
+
+def _flipped(
+    base: Mesh, wrapped: Mesh, surface: Surface, pulled: NDArray[np.bool_]
+) -> NDArray[np.bool_]:
+    """The faces that are inside out.
+
+    A face lying on the target faces the way the target does there: the side of a big bulge
+    rightly looks elsewhere than the flat skin it grew from. Every other face is compared with
+    its own direction on the base.
+    """
+    after = face_normals(wrapped)
+    out = np.asarray(np.einsum("ij,ij->i", face_normals(base), after) < 0)
+
+    corners = wrapped.points[wrapped.triangles]
+    middles = corners.mean(axis=1)
+    size = np.linalg.norm(corners - np.roll(corners, -1, axis=1), axis=2).mean(axis=1)
+    near = ON_TARGET * size
+    ask = np.flatnonzero(pulled[base.triangles].any(axis=1) & (size > 0))
+    away = surface.closest(middles[ask]).distances
+    ask, away = ask[away <= near[ask]], away[away <= near[ask]]
+    same = surface.closest(middles[ask], FACING_CANDIDATES, facing=after[ask]).distances
+    out[ask] = same > np.maximum(2 * away, near[ask])
+    return out
 
 
 @dataclass(frozen=True)
