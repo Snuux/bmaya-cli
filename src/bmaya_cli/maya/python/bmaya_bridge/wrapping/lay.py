@@ -25,6 +25,7 @@ from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
 from bmaya_bridge.wrapping.inside import unfold
 from bmaya_bridge.wrapping.levels import fields
+from bmaya_bridge.wrapping.lids import Rows
 from bmaya_bridge.wrapping.mesh import (
     MIRROR_SHARE,
     Index,
@@ -73,6 +74,8 @@ HINT_PULL = 1.5
 """A hint against the same surface. At 3, as a mark, the found fingertips took the palm
 of a fist along by 0.31 % of its diagonal, 0.28 % now; at 1 a finger bent by 200 degrees falls
 short."""
+RIM_PULL = 1.0
+"""A lid or a lip against its rim on the target, for the pull of the surface on one vertex 1."""
 MARK_SPREAD = 4.0
 """In a morph a mark takes along the skin within so many times its own move."""
 MARK_FIRM = 1000.0
@@ -121,6 +124,7 @@ class _Asked:
     pulled: Mask
     marks: Marks | None
     hints: Marks | None
+    rims: Rows | None
     masks: Masks
     aside: Points
     """Where each vertex should lie, seen from the target: off it next to a kept border."""
@@ -142,6 +146,7 @@ class _Job:
     """Left free by the caller, not because it is the inside of a mouth."""
     marks: tuple[sp.csr_matrix, Points] | None
     hints: tuple[sp.csr_matrix, Points] | None
+    rims: Rows | None
     twins: Masks | None
     borders: list[Index]
     hidden: list[Index]
@@ -160,6 +165,7 @@ def lay(
     progress: Progress | None = None,
     counterpart: bool = False,
     hints: Marks | None = None,
+    rims: Rows | None = None,
 ) -> Laid:
     """New positions for the base vertices, lying on the target, which shares their frame and
     comes without its turned-in ends (`turnups.outer`).
@@ -168,6 +174,8 @@ def lay(
     `counterpart` says it is this very part, with its pockets: they are pulled too.
     `hints` are marks nobody has confirmed: they lead the control nodes, and once every vertex is
     free the target alone decides.
+    `rims` are lids and lips of the base with the rims of the target they belong on, found by
+    shape as well: they are led there softly at every level.
     A symmetric base on a symmetric target is laid symmetrically without being asked.
     """
     masks = masks or Masks()
@@ -223,7 +231,10 @@ def lay(
             raise Cancelled
 
     pulled &= ~keep & ~rides
-    asked = _Asked(keep, pulled, placed, hinted, masks, off, lying, counterpart, _ends(outer))
+    edges = None if rims is None else rims.moved(center, 1.0 / unit)
+    asked = _Asked(
+        keep, pulled, placed, hinted, edges, masks, off, lying, counterpart, _ends(outer)
+    )
     out, rim = _skin(rest, asked, rides, target, tick)
     pockets |= rim
 
@@ -312,6 +323,7 @@ def _skin(
         np.zeros(len(ids), dtype=bool) if masks.free is None else masks.free[ids],
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
+        None if asked.rims is None else asked.rims.within(place),
         twins,
         [place[rim] for rim in ends if asked.pulled[rim].all()],
         [place[rim] for rim in ends if not asked.pulled[rim].all()],
@@ -391,7 +403,9 @@ def _solve(
 
     pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)
-    weight /= max(weight.sum(), 1e-30)
+    whole = max(weight.sum(), 1e-30)
+    weight /= whole
+    rim_pull = None if job.rims is None else RIM_PULL * cells.mass[job.rims.vertices] / whole
     free = np.flatnonzero(movable)
 
     nodes = []
@@ -408,7 +422,8 @@ def _solve(
             basis = fields(net, movable, count, pulls.area) if count else None
             for _ in range(ROUNDS_NODES if count else ROUNDS_FREE):
                 before = x
-                x = _round(job, stiff if count else cells, pulls, weight, strength, reach, basis, x)
+                shape = stiff if count else cells
+                x = _round(job, shape, pulls, weight, rim_pull, strength, reach, basis, x)
                 tick(f"{count} nodes" if count else "every vertex", share, x)
                 step = np.linalg.norm(x - before, axis=1)[free] / net.shortest[free]
                 if np.quantile(step, 0.95) < AT_REST:
@@ -478,6 +493,7 @@ def _round(
     cells: Cells,
     pulls: Pulls,
     weight: Values,
+    rim_pull: Values | None,
     strength: float,
     reach: float,
     basis: sp.csr_matrix | None,
@@ -502,6 +518,10 @@ def _round(
         pull = np.concatenate([np.full(len(to), hard) for _, to, hard in led])
         mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free), pull))
         matrix = matrix + rows.T @ mark_weight @ rows
+    if job.rims is not None:
+        rims = job.rims.wishes(x)
+        rim_weight = sp.diags(strength * rim_pull)
+        matrix = matrix + rims.rows.T @ rim_weight @ rims.rows
     matrix = matrix.tocsr()
 
     if basis is None:
@@ -519,6 +539,8 @@ def _round(
         right += firm @ job.net.points
         if led:
             right += rows.T @ (mark_weight @ places)
+        if job.rims is not None:
+            right += rims.rows.T @ (rim_weight @ rims.goal(x))
         gap = right - matrix @ x
         if basis is None:
             x = x.copy()

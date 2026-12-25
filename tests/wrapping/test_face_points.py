@@ -4,9 +4,19 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from bmaya_bridge.wrapping.face import DOUBTED, LINES, Face, lines_on_rims, paired, read_face
+from bmaya_bridge.wrapping.face import (
+    DOUBTED,
+    LINES,
+    ON_RIM,
+    Face,
+    lines_on_rims,
+    paired,
+    read_face,
+    rows,
+)
 from bmaya_bridge.wrapping.frame import Frame, Seen
-from bmaya_bridge.wrapping.landmarks import Reading, kind_of, match
+from bmaya_bridge.wrapping.landmarks import Reading, hints, kind_of, match
+from bmaya_bridge.wrapping.lids import rows_onto
 from bmaya_bridge.wrapping.mesh import Mesh, Points
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.points import CHECK_BELOW
@@ -216,3 +226,41 @@ def test_a_line_is_offered_where_a_row_of_edges_runs_along_the_rim(holed: Mesh) 
     assert {"lid_upper_l", "lid_lower_l", "lid_upper_r", "lid_lower_r"} <= set(offered)
     far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
     assert not lines_on_rims(Face(face.frame, face.places, far, face.read), net)
+
+
+def test_a_row_of_edges_runs_along_each_lid_from_corner_to_corner(holed: Mesh) -> None:
+    face = read_face(holed)
+
+    found = rows(face, holed)
+
+    assert set(found) == set(LINES)
+    for name, row in found.items():
+        assert [row[0], row[-1]] == [face.places[LINES[name][k]].vertex for k in (0, 2)]
+        away = np.linalg.norm(holed.points[row][:, None] - face.rims[name][None], axis=2).min(
+            axis=1
+        )
+        assert away.max() < ON_RIM * face.frame.unit, name
+    far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
+    assert not rows(Face(face.frame, face.places, far, face.read), holed)
+
+
+def test_lids_are_led_onto_an_eye_in_the_same_state_with_both_corners_sure(holed: Mesh) -> None:
+    face = read_face(holed)
+    landings = {name: seen.point for name, seen in face.places.items()}
+    shut = Face(face.frame, face.places, face.rims, face.read | {"eye_l": "shut"})
+    unsure = {name: at for name, at in landings.items() if name != "eye_outer_r"}
+
+    assert set(rows_onto(face, face, holed, landings)) == set(LINES)
+    assert not [name for name in rows_onto(face, shut, holed, landings) if name.endswith("_l")]
+    assert not [name for name in rows_onto(face, face, holed, unsure) if name.endswith("_r")]
+    for name, row in rows_onto(face, face, holed, landings).items():
+        first = landings[LINES[name][0]]
+        assert np.linalg.norm(row.onto[0] - first) < np.linalg.norm(row.onto[-1] - first), name
+
+
+def test_a_face_leads_a_wrap_without_points_by_its_sure_places_and_its_lids(holed: Mesh) -> None:
+    led = hints(holed, holed)
+
+    assert led.marks is not None and led.rims is not None
+    assert {"nose_tip", "eye_inner_l", "lid_upper_l", "lid_lower_r"} <= set(led.names)
+    assert len(led.rims.rows) == len(LINES)

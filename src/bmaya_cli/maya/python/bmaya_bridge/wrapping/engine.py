@@ -160,7 +160,8 @@ def run(
     with some parts changed; what already matches stays. Without marks and
     without `morph` a base that is a hand alone is led by the fingertips found
     on both meshes; the sides of fingers that the target has grown together
-    are left free.
+    are left free. A base with a face is led by the places both faces show,
+    its lids and lips onto the rims of the target's.
     """
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
@@ -177,8 +178,8 @@ def run(
     found = hints(base.mesh, placement.target) if marks is None and not morph else None
     if found is not None and len(found.between):
         masks = left_free(masks or Masks(), found.between, len(base.mesh.points))
-    led = None if found is None else found.marks
-    laid = lay(base, surface, marks, masks, morph, progress, hints=led)
+    led, rims = (None, None) if found is None else (found.marks, found.rims)
+    laid = lay(base, surface, marks, masks, morph, progress, hints=led, rims=rims)
 
     free = laid.pockets.copy()
     for part in laid.riding:

@@ -133,14 +133,14 @@ def solve(case: Case, find: bool = True) -> Points:
     twins = mirror_twins(case.base)[0] if case.mirror else None
     masks = Masks(keep=case.keep, mirror=twins)
     net = Net.of(case.points, case.counts, case.indices)
-    led = None
+    led, rims = None, None
     if find and case.marks is None and not case.morph:
         found = hints(case.base, case.target)
-        led = found.marks
+        led, rims = found.marks, found.rims
         if len(found.between):
             masks = left_free(masks, found.between, len(case.points))
     surface = Surface(case.target) if case.morph else outer(Surface(case.target))
-    return lay(net, surface, case.marks, masks, case.morph, hints=led).points
+    return lay(net, surface, case.marks, masks, case.morph, hints=led, rims=rims).points
 
 
 def work(
