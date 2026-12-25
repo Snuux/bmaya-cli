@@ -18,7 +18,7 @@ from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.face import NAMES as FACE
-from bmaya_bridge.wrapping.face import Face, paired, read_face
+from bmaya_bridge.wrapping.face import Face, paired, read_face, with_corners_of
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
@@ -294,6 +294,7 @@ def _faces(read: Reading, target: Mesh) -> Matched:
     """The places both faces show. The face of the target is looked for where the base's is, then
     anywhere. The places the target does not show come back as `alone`."""
     here, there = _both_faces(read, target)
+    here = with_corners_of(here, read.mesh)
     found = paired(here, there, read.mesh.points)
     pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
     alone = [name for name in here.places if name not in pairs]
@@ -436,7 +437,7 @@ def hints(base: Mesh, target: Mesh) -> Hints:
         here, there = _both_faces(read, target)
     except ValueError:
         return nothing
-    found = paired(here, there, base.points)
+    found = paired(with_corners_of(here, base), there, base.points)
     pairs = _sure({name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()})
     landings = {name: pair.target for name, pair in pairs.items()}
     led = rows_onto(here, there, base, landings)

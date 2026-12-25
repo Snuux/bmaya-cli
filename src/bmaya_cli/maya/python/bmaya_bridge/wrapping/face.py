@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 import scipy.sparse as sp
+from numpy.typing import NDArray
 from scipy import ndimage
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import ConvexHull
@@ -495,8 +496,38 @@ def lines_on_rims(face: Face, net: Net) -> list[str]:
 def rows(face: Face, mesh: Mesh) -> dict[str, Index]:
     """The lids and the lips of a face that have a rim, each as the row of vertices of the skin
     along it, from one corner to the other. A rim no row of edges stays on is left out, and one
-    whose row turns back on its way across the face: there the corner was not read where the lids
-    of the net meet. A row never goes round a corner of a polygon it can cut."""
+    whose row turns back on its way across the face. A row never goes round a corner of a polygon
+    it can cut."""
+    out = {}
+    for name, row in _rows(face, mesh).items():
+        if np.diff(_across(face, mesh, row)).min() > -1.0:
+            out[name] = row
+    return out
+
+
+def with_corners_of(face: Face, mesh: Mesh) -> Face:
+    """The face with every corner of an eye or a mouth where the rows of edges along its lids or
+    lips meet. A lash or a step in the lid hides that place from the front, and the corner was
+    read a few millimeters inside: the row went past the true one and came back."""
+    places = dict(face.places)
+    for name, row in _rows(face, mesh).items():
+        across = _across(face, mesh, row)
+        past_start, past_end = across[0] - across, across - across[-1]
+        for place, past in ((LINES[name][0], past_start), (LINES[name][2], past_end)):
+            if past.max() > 1.0:
+                vertex = int(row[past.argmax()])
+                places[place] = replace(places[place], vertex=vertex, point=mesh.points[vertex])
+    return replace(face, places=places)
+
+
+def _across(face: Face, mesh: Mesh, row: Index) -> NDArray[np.float64]:
+    """How far across the face each vertex of a row lies, growing from its start to its end, by
+    what the reading of a corner may be off."""
+    aside = mesh.points[row] @ face.frame.left
+    return np.asarray(aside * np.sign(aside[-1] - aside[0]) / (HUG * face.frame.unit))
+
+
+def _rows(face: Face, mesh: Mesh) -> dict[str, Index]:
     skin = Mesh(mesh.points, mesh.triangles[_skin(mesh)])
     first, second = edges(skin).T
     middles = 0.5 * (mesh.points[first] + mesh.points[second])
@@ -516,11 +547,8 @@ def rows(face: Face, mesh: Mesh) -> dict[str, Index]:
         if row[-1] != start:
             continue
         joined = graph[row[:-2], row[2:]].A1 > 0.0
-        row = np.array(row[::-1], dtype=np.int64)[np.concatenate([[True], ~joined[::-1], [True]])]
-        aside = (mesh.points[row] - face.frame.origin) @ face.frame.left
-        back = -np.diff(aside) * np.sign(aside[-1] - aside[0])
-        if back.max() < HUG * face.frame.unit:
-            out[name] = row
+        uncut = np.concatenate([[True], ~joined[::-1], [True]])
+        out[name] = np.array(row[::-1], dtype=np.int64)[uncut]
     return out
 
 
