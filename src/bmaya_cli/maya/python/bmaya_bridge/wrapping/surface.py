@@ -211,49 +211,36 @@ def closest_on_triangles(
     p: Points, a: Points, ab: Points, ac: Points
 ) -> tuple[Points, NDArray[np.int8]]:
     """Closest point on each triangle (a, a+ab, a+ac) to each row of p (Ericson 5.1.5)."""
-    b = a + ab
-    c = a + ac
     ap = p - a
-    bp = p - b
-    cp = p - c
-    d1 = np.einsum("ij,ij->i", ab, ap)
-    d2 = np.einsum("ij,ij->i", ac, ap)
-    d3 = np.einsum("ij,ij->i", ab, bp)
-    d4 = np.einsum("ij,ij->i", ac, bp)
-    d5 = np.einsum("ij,ij->i", ab, cp)
-    d6 = np.einsum("ij,ij->i", ac, cp)
-    vc = d1 * d4 - d3 * d2
-    vb = d5 * d2 - d1 * d6
-    va = d3 * d6 - d5 * d4
+    across = _dot(ab, ac)
+    d1, d2 = _dot(ab, ap), _dot(ac, ap)
+    d3, d4 = d1 - _dot(ab, ab), d2 - across
+    d5, d6 = d1 - across, d2 - _dot(ac, ac)
+    va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
 
-    out = np.empty_like(p)
+    total = va + vb + vc
+    v, w = _ratio(vb, total), _ratio(vc, total)
     region = np.full(len(p), INSIDE, dtype=np.int8)
-    todo = np.ones(len(p), dtype=bool)
 
-    def take(mask: NDArray[np.bool_], value: Points, code: int) -> None:
-        out[mask] = value
-        region[mask] = code
-        todo[mask] = False
+    # where two cases hold, on a flat triangle or a tie, the later one stands
+    m = np.flatnonzero((va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0))
+    w[m] = _ratio(d4[m] - d3[m], (d4[m] - d3[m]) + (d5[m] - d6[m]))
+    v[m], region[m] = 1.0 - w[m], EDGE_BC
+    m = np.flatnonzero((vb <= 0) & (d2 >= 0) & (d6 <= 0))
+    v[m], w[m], region[m] = 0.0, _ratio(d2[m], d2[m] - d6[m]), EDGE_CA
+    m = np.flatnonzero((vc <= 0) & (d1 >= 0) & (d3 <= 0))
+    v[m], w[m], region[m] = _ratio(d1[m], d1[m] - d3[m]), 0.0, EDGE_AB
+    m = (d6 >= 0) & (d5 <= d6)
+    v[m], w[m], region[m] = 0.0, 1.0, CORNER_C
+    m = (d3 >= 0) & (d4 <= d3)
+    v[m], w[m], region[m] = 1.0, 0.0, CORNER_B
+    m = (d1 <= 0) & (d2 <= 0)
+    v[m], w[m], region[m] = 0.0, 0.0, CORNER_A
+    return a + v[:, None] * ab + w[:, None] * ac, region
 
-    m = todo & (d1 <= 0) & (d2 <= 0)
-    take(m, a[m], CORNER_A)
-    m = todo & (d3 >= 0) & (d4 <= d3)
-    take(m, b[m], CORNER_B)
-    m = todo & (d6 >= 0) & (d5 <= d6)
-    take(m, c[m], CORNER_C)
-    m = todo & (vc <= 0) & (d1 >= 0) & (d3 <= 0)
-    take(m, a[m] + _ratio(d1[m], d1[m] - d3[m])[:, None] * ab[m], EDGE_AB)
-    m = todo & (vb <= 0) & (d2 >= 0) & (d6 <= 0)
-    take(m, a[m] + _ratio(d2[m], d2[m] - d6[m])[:, None] * ac[m], EDGE_CA)
-    m = todo & (va <= 0) & (d4 - d3 >= 0) & (d5 - d6 >= 0)
-    w = _ratio(d4[m] - d3[m], (d4[m] - d3[m]) + (d5[m] - d6[m]))
-    take(m, b[m] + w[:, None] * (c[m] - b[m]), EDGE_BC)
-    m = todo
-    total = va[m] + vb[m] + vc[m]
-    v = _ratio(vb[m], total)
-    w = _ratio(vc[m], total)
-    take(m, a[m] + v[:, None] * ab[m] + w[:, None] * ac[m], INSIDE)
-    return out, region
+
+def _dot(a: Points, b: Points) -> NDArray[np.float64]:
+    return np.asarray(np.einsum("ij,ij->i", a, b))
 
 
 def _ratio(top: NDArray[np.float64], bottom: NDArray[np.float64]) -> NDArray[np.float64]:
