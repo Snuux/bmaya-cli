@@ -7,6 +7,7 @@ The math is in `bmaya_bridge.wrapping`, which needs scipy; nothing here imports 
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import json
 import re
@@ -28,18 +29,22 @@ from bmaya_bridge.handlers.transfer import first_blend_shape
 if TYPE_CHECKING:
     from bmaya_bridge.wrapping.align import Similarity
     from bmaya_bridge.wrapping.engine import Placement
+    from bmaya_bridge.wrapping.landmarks import Reading
     from bmaya_bridge.wrapping.mesh import Mesh, Points
     from bmaya_bridge.wrapping.net import Net
     from bmaya_bridge.wrapping.points import Spec
 
 KEEPS = ("mesh", "shape", "none")
 SHOWS = ("", "pairs", "overview")
+KINDS = ("body", "hands")
+"""What `--add` finds by itself; the math has the same list, read only once scipy is there."""
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
 SPEC_HINT = (
     "A spot is VIEW:U,V on the overview sheet (front, back, left, right, top, bottom; "
     "U left to right, V top to bottom, 0-1), crop:U,V inside the point's own crop, "
-    "vtx:ID (of BASE for --add, of TARGET for --set), or X,Y,Z in the base's object space."
+    "vtx:ID (of BASE for --add, of TARGET for --set), or X,Y,Z in the base's object space. "
+    "--add body and --add hands find the points themselves."
 )
 LINE_HINT = (
     "A line goes along the edges of BASE through its points, in order: "
@@ -259,6 +264,11 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
         if summary["fit"]["ambiguous_facing"]
         else ""
     )
+    if summary.get("fused"):
+        facing += (
+            f"The target has one lump for {', '.join(summary['fused'])}: the sides between "
+            "these fingers keep the base's shape. "
+        )
     if summary["ok"]:
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
@@ -303,19 +313,27 @@ def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
         )
         return f"No points yet. {sheet} and add them with --add NAME=front:U,V."
     check = summary["to_check"]
+    fused = summary.get("fused")
+    if fused:
+        grown = (
+            f"{summary['target']} has one lump for {', '.join(fused)}: their points have no "
+            "landing, and a wrap leaves the sides between these fingers in the base's shape. "
+        )
+    else:
+        grown = ""
     if check:
-        return (
+        return grown + (
             f"Check {', '.join(check)} on the pairs sheet: --set NAME=crop:U,V moves a target "
             "point inside its crop, --accept NAME keeps a proposal as it is."
         )
     waiting = [line["name"] for line in summary["lines"] if line["state"] == "waits"]
     if summary["proposed"]:
-        return (
+        return grown + (
             "Proposals look sound. --accept all keeps them; only set points pin the wrap"
             f"{', and a line once all its points are set' if waiting else ''}. "
             f"Then `bmaya wrap {pair} -o check.png`."
         )
-    return f"Every point is set. `bmaya wrap {pair} -o check.png` wraps with them."
+    return f"{grown}Every point is set. `bmaya wrap {pair} -o check.png` wraps with them."
 
 
 class PointSession:
@@ -340,6 +358,15 @@ class PointSession:
         self.scale = float_param(params, "scale") or 1.0
         self.flip = bool_param(params, "flip")
         self.transform = Similarity.identity() if bool_param(params, "in_place") else None
+        self.params = params
+        self.fused: list[str] = []
+        self.alone: list[str] = []
+
+    @functools.cached_property
+    def reading(self) -> Reading:
+        from bmaya_bridge.wrapping.landmarks import Reading
+
+        return Reading(self.base_mesh)
 
     def stored(self) -> str:
         return json.dumps(_wrappoints.dump(self.base_mesh, self.pairs), sort_keys=True)
@@ -368,6 +395,60 @@ class PointSession:
                 here = crop(self.pairs.base[name].on(self.base_mesh), self.view(name), self.size)
             self.pairs.base[name] = resolve(spec, self.base_mesh, here, self.size, self.notes)
             self.pairs.target.pop(name, None)  # a moved base point needs its landing found again
+
+    def find(self, kinds: list[str]) -> None:
+        """Points at the places the base shows by its shape; a name that is taken keeps its."""
+        from bmaya_bridge.wrapping.points import Spot, parse_spec, resolve
+
+        for kind in kinds:
+            try:
+                places = self.reading.find(kind).places
+            except ValueError as exc:
+                raise BridgeError(
+                    f"--add {kind}: {text_param(self.params, 'base')} has none to find, {exc}.",
+                    hint=f"Put the points by hand. {SPEC_HINT}",
+                ) from exc
+            taken = [name for name in places if name in self.pairs.lines]
+            if taken:
+                raise BridgeError(
+                    f"--add {kind}: {', '.join(taken)} are lines already.",
+                    hint=f"--remove {','.join(taken)} first.",
+                )
+            for name, place in places.items():
+                if name in self.pairs.base:
+                    continue
+                spec = parse_spec(f"vtx:{place.vertex}")
+                found: Spot = resolve(spec, self.base_mesh, None, self.size, self.notes)
+                self.pairs.base[name] = found
+
+    def land_by_shape(self, placement: Placement, again: bool) -> None:
+        """Landings for the points that stand where the shape of the base puts them, where the
+        target shows the same place. A point moved by hand is left to the wrap to propose."""
+        from bmaya_bridge.wrapping.landmarks import KINDS, Reading, kind_of, match
+
+        pairs = self.pairs
+        missing = [
+            name
+            for name in pairs.base
+            if name not in pairs.target or (again and not pairs.target[name].set)
+        ]
+        kinds = [kind for kind in KINDS if any(kind_of(name) == kind for name in missing)]
+        if not kinds:
+            return
+        sim = placement.fit.transform
+        other = Reading(placement.target)
+        for kind in kinds:
+            try:
+                found = match(self.reading, other, kind)
+            except ValueError:
+                continue
+            self.fused += found.fused
+            self.alone += found.alone
+            for name, pair in found.pairs.items():
+                if name not in missing or pairs.base[name].corner(self.base_mesh) != pair.base:
+                    continue
+                at = self.frames.base_to_target(sim.inverse().apply(pair.target[None]))[0]
+                pairs.target[name] = _wrappoints.Landing(at.tolist(), False, pair.sure)
 
     def add_lines(self, specs: dict[str, str]) -> None:
         for name, text in specs.items():
@@ -478,6 +559,7 @@ class PointSession:
         pairs = self.pairs
         open_names = [n for n in pairs.base if n not in pairs.target or not pairs.target[n].set]
         asked = [n for n in open_names if again or n not in pairs.target]
+        asked = [n for n in asked if n not in self.alone]
         if not asked:
             return None, 0.0
         result = engine.run(
@@ -577,7 +659,10 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
     base, target = base_and_target(params)
     image = bool_param(params, "image")
     show = (text_param(params, "show") or "pairs") if image else ""
-    add = named_specs(params, "add", "SPEC", SPEC_HINT)
+    entries = [str(entry).strip() for entry in params.get("add") or []]
+    kinds = [entry for entry in entries if entry in KINDS]
+    named = [entry for entry in entries if entry not in KINDS]
+    add = named_specs({"add": named}, "add", "SPEC", SPEC_HINT)
     set_ = named_specs(params, "set", "SPEC", SPEC_HINT)
     lines = named_specs(params, "line", "A,B,C", LINE_HINT)
     hint = SPEC_HINT if add or set_ else LINE_HINT if lines else NEUTRAL_HINT
@@ -589,6 +674,7 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         session = PointSession(base, target, params)
         before = session.stored()
         session.add_points(add)
+        session.find(kinds)
         session.add_lines(lines)
         session.remove(split_names(text_param(params, "remove")))
         if bool_param(params, "mirror"):
@@ -598,7 +684,9 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         if set_:
             placement = session.set_landings(set_, placement)
         session.accept(split_names(text_param(params, "accept")))
-        proposal, seconds = session.propose(bool_param(params, "propose"))
+        again = bool_param(params, "propose")
+        session.land_by_shape(placement, again)
+        proposal, seconds = session.propose(again)
         placement = proposal or placement
         if session.stored() != before:
             with _wrapscene.writing(hint):
@@ -616,6 +704,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             "fit": placement.summary(),
             "frame": "the base's object space; the target placed beside the base",
         }
+        if session.fused:
+            summary["fused"] = session.fused
         if seconds:
             summary["seconds"] = round(seconds, 2)
         if session.notes:

@@ -29,12 +29,15 @@ from wrapping.heads_and_hands import (
     FINGERS,
     MOUTH,
     arm_sdf,
+    between_fingers,
     bust_sdf,
     curl,
     hand_sdf,
     head_sdf,
+    mitten_sdf,
     open_mouth,
     other_head,
+    press,
 )
 from wrapping.stand_score import Case, Mask
 
@@ -322,6 +325,48 @@ def hand_grip() -> Case:
     return marked(case, finger_spots())
 
 
+def hand_fist() -> Case:
+    """Every finger rolled in by a right angle, with no points: the wrap finds the tips itself."""
+
+    def bend(p: Points) -> Points:
+        return curl(p, (95.0, 100.0, 90.0, 85.0, 80.0))
+
+    return _bent("hand_fist", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
+
+
+def hand_point() -> Case:
+    """The forefinger straight, the others rolled in."""
+
+    def bend(p: Points) -> Points:
+        return curl(p, (95.0, 95.0, 90.0, 1.0, 60.0))
+
+    return _bent("hand_point", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
+
+
+def hand_pressed() -> Case:
+    """The four fingers lean together until they lie side by side, and bend a little."""
+
+    def bend(p: Points) -> Points:
+        return curl(press(p), (20.0, 20.0, 20.0, 20.0, 25.0))
+
+    return _bent("hand_pressed", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
+
+
+MITTEN = (0, 1, 2, 3)
+
+
+def hand_mitten() -> Case:
+    """The target's four fingers are one lump, bent a little. The fingers of the base stay fingers
+    inside it; nothing of the target says where the skin between them goes."""
+
+    def bend(p: Points) -> Points:
+        return curl(p, (30.0, 30.0, 30.0, 30.0, 20.0))
+
+    lump = mitten_sdf(MITTEN)
+    case = _bent("hand_mitten", "hands", hand_sdf, HAND, (0.004, 0.0026), bend, target_sdf=lump)
+    return replace(case, loose=between_fingers(case.points, MITTEN))
+
+
 def hand_of_body() -> Case:
     """A hand alone; the target is a bigger, slightly bent one that still has its arm and torso."""
 
@@ -501,6 +546,10 @@ CASES: dict[str, Callable[[], Case]] = {
         head_shut,
         hand,
         hand_grip,
+        hand_fist,
+        hand_point,
+        hand_pressed,
+        hand_mitten,
         hair,
         skirt,
         cape,
