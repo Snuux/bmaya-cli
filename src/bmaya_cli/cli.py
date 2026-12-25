@@ -1505,7 +1505,7 @@ def build_parser() -> argparse.ArgumentParser:
     motion = add(
         "motion",
         "cmd_motion",
-        "check motion: pops, flips, foot slide, loop seam, key problems",
+        "check motion, and measure it: joint angles, foot contacts, stride",
         "Samples the world position and rotation of nodes on every frame, the way playback\n"
         "shows them (IK, constraints, expressions), and reports per node the path length,\n"
         "height range and peak speed, plus problems with their measurements:\n"
@@ -1516,15 +1516,29 @@ def build_parser() -> argparse.ArgumentParser:
         "  euler_jump      a rotate curve jumps more than 180 between keys\n"
         "  clip_edge       a channel has no key on a clip's first or last frame\n"
         "  subframe_keys, stray_keys  keys between frames, or outside every clip\n"
+        "It measures the motion too:\n"
+        "  joints    how far each joint bends against its parent: smallest and largest angle,\n"
+        "            peak speed in degrees per second and its frame. 0 is the rest pose, bending\n"
+        "            is positive: knee, elbow, thigh and arm forward, toes up, back forward.\n"
+        "            Against `ground`: the tilt of a contact, heel up positive. By default the\n"
+        "            legs of the --contacts, else the 8 that turn most; --joints picks others.\n"
+        "            `rest` says where 0 comes from: bind (the skin), zero (rotate values at 0)\n"
+        "            or built (the rig has no rest pose: limbs straight down, feet flat)\n"
+        "  contacts  the frames a foot stands from heel to toe, their share of the time, and\n"
+        "            how far it slipped in one stance\n"
+        "  cycle     with --loop: frames, seconds, stride, leg length and stride_to_leg\n"
         "Thresholds scale with the size of what is checked; `size` and `limits` say what\n"
         "was used. Distances are scene units, speeds scene units per second, turns degrees.\n"
         "Name what you check: a group stands for everything under it, a skeleton's top\n"
         "joint for the whole skeleton. Without names it checks the selection, else every\n"
         "joint and animated object, which mixes in other characters.\n\n"
         "--values adds the world position of each node per frame; --attrs lists those\n"
-        "attributes instead. Both keep to 3000 numbers by taking every Nth frame.",
+        "attributes instead. Both keep to 3000 numbers by taking every Nth frame.\n"
+        "--save FILE.json writes the whole report, FILE.csv one row per frame, for work\n"
+        "outside Maya; the reply stays short.",
         examples(
             "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r",
+            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
             "bmaya motion hand_r spine_02 --frames 0:48",
             'bmaya motion "*_ctrl" --frames 20000:20960:2',
             "bmaya motion hand_r --clip zombie_walk --values",
@@ -1550,6 +1564,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     motion.add_argument(
         "--attrs", default="", metavar="A,B", help="list these attributes per frame instead"
+    )
+    motion.add_argument(
+        "--joints",
+        default="",
+        metavar="A,B",
+        help="measure the angles of these joints (default: the legs of the --contacts, else "
+        "those that turn most)",
+    )
+    motion.add_argument(
+        "--save",
+        default="",
+        metavar="FILE",
+        help="write the measurements to FILE.json (all of it) or FILE.csv (a row per frame)",
     )
 
     export = add(

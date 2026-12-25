@@ -290,16 +290,10 @@ def contact_report(
     issues: list[dict[str, Any]] = []
     for track in contacts:
         heights = [p[setup.up] for p in track.positions]
-        entry: dict[str, Any] = {"lowest": rnd(min(heights) * setup.unit)}
-        steps = planted[track.path]
-        entry["planted"] = [
-            [label(setup.frames[run[0]]), label(setup.frames[run[-1] + 1])]
-            for run in index_runs(steps)
-        ]
-        report[track.name] = entry
+        report[track.name] = {"lowest": rnd(min(heights) * setup.unit)}
 
         slides = []
-        for index in steps:
+        for index in planted[track.path]:
             drift = sub(horizontal(velocity(track, setup, index), setup.up), belt)
             slides.append((index, math.hypot(*drift)))
         sliding = [index for index, speed in slides if speed > SLIDE_SPEED * setup.size]

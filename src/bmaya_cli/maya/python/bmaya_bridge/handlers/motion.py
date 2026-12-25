@@ -7,7 +7,7 @@ from maya import cmds
 
 from bmaya_bridge import framespec, motioncheck
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _sampling
+from bmaya_bridge.handlers import _motionreport, _sampling
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -53,7 +53,7 @@ def unique(items: list[str]) -> list[str]:
     return list(dict.fromkeys(items))
 
 
-def named_nodes(names: list[str]) -> list[str]:
+def matching(names: list[str]) -> list[str]:
     found = []
     for name in names:
         matches = cmds.ls(name, long=True, type="transform") or []
@@ -62,9 +62,12 @@ def named_nodes(names: list[str]) -> list[str]:
                 f"No transform or joint matches '{name}'.",
                 hint="`bmaya scene --query NAME` finds names; * and ? work in names.",
             )
-        for match in matches:
-            found.extend(group_members(match))
+        found.extend(matches)
     return unique(found)
+
+
+def named_nodes(names: list[str]) -> list[str]:
+    return unique([member for match in matching(names) for member in group_members(match)])
 
 
 def is_top_joint(node: str) -> bool:
@@ -295,18 +298,29 @@ def attr_values(nodes: list[str], frames: list[float], attrs: list[str]) -> dict
 
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
+    target = text_param(params, "save")
     nodes, source = pick_nodes(params)
     sampled_total = len(nodes)
     nodes = nodes[:MAX_NODES]
     frames, clip = pick_frames(params)
     contacts = contact_paths(params)
+    asked = matching(split_names(text_param(params, "joints")))
     loop = bool_param(params, "loop")
     unit = unit_per_cm()
     ground = (number_text(params, "ground") or 0.0) / unit
 
     root = common_root(nodes + contacts) if loop else ""
     hidden = [path for path in [root] + contacts if path and path not in nodes]
-    paths = nodes + hidden
+    step = framespec.uniform_step(frames)
+    even = bool(step) and step <= MOTION_STEP
+    if not even and (asked or target):
+        raise BridgeError(
+            "Joint angles need evenly spaced frames at most 2 apart.",
+            hint="Use --frames A:B, --frames A:B:2 or --clip NAME.",
+        )
+    groups = _motionreport.groups_of(asked + contacts, nodes) if even else []
+    parts = [path for group in groups for path in group.parents]
+    paths = unique(nodes + hidden + parts)
     attrs = split_names(text_param(params, "attrs"))
     with scene_kept():
         poses = _sampling.sample_poses(paths, frames, _sampling.deadline_after())
@@ -325,7 +339,6 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     all_clips = [(float(c["range"][0]), float(c["range"][1])) for c in clips()]
     near = overlapping(all_clips, frames)
     size = reference_size(shown, nodes, unit)
-    step = framespec.uniform_step(frames)
     setup = motioncheck.Setup(
         frames, motioncheck.spans(frames, near), size, unit, _sampling.up_index(), fps()
     )
@@ -354,7 +367,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         result["nodes"]["sampled"] = MAX_NODES
         result["nodes"]["total"] = sampled_total
 
-    if step and step <= MOTION_STEP:
+    if even:
         issues.extend(motioncheck.pop_issues(shown, setup))
         if contacts:
             report, found = motioncheck.contact_report(
@@ -381,11 +394,22 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     window = (frames[0], frames[-1])
     issues.extend(motioncheck.key_issues(curves, window, all_clips or [anim_range], near))
 
-    issues = sort_issues(motioncheck.fold_children(issues, list(tracks.values())))
+    known = [tracks[path] for path in nodes + hidden]
+    issues = sort_issues(motioncheck.fold_children(issues, known))
+    if even:
+        measured = _motionreport.measure(
+            clip, groups, tracks, asked, contacts, nodes, setup, loop, issues
+        )
+        found = _motionreport.summary(measured)
+        for name, entry in found.pop("contacts", {}).items():
+            result["contacts"][name].update(entry)
+        result.update(found)
     counts: dict[str, int] = {}
     for issue in issues:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
+    if target:
+        result["saved"] = _motionreport.save(measured.report, target)
     if table:
         result["values"] = table
     elif bool_param(params, "values"):

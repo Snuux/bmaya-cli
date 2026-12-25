@@ -89,8 +89,7 @@ def test_a_walk_in_place_has_a_treadmill_but_no_slide() -> None:
     report, issues = mc.contact_report([left, right], setup(frames_to(20)), 0.0)
     assert issues == []
     assert report["treadmill_speed"] == 48
-    assert report["foot_l"] == {"lowest": 0, "planted": [[0, 10]]}
-    assert report["foot_r"]["planted"] == [[10, 20]]
+    assert report["foot_l"] == {"lowest": 0}
 
 
 def test_a_planted_foot_that_drifts_sideways_slides() -> None:

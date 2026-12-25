@@ -195,6 +195,8 @@ ECHOES = (
     ("zone", "zone", "--zone"),
     ("only", "only", "--only"),
     ("namespace", "namespace", "--namespace"),
+    ("joints", "joints", "--joints"),
+    ("save", "saved", "--save"),
 )
 
 
@@ -996,6 +998,11 @@ def cmd_transfer(args: argparse.Namespace) -> int:
 
 
 def cmd_motion(args: argparse.Namespace) -> int:
+    if args.save and Path(args.save).suffix.lower() not in (".json", ".csv"):
+        raise usage(
+            "--save writes .json or .csv.",
+            "walk.json holds the whole report, walk.csv one row per frame.",
+        )
     params = {
         "names": ",".join(args.names),
         "frames": args.frames,
@@ -1005,6 +1012,8 @@ def cmd_motion(args: argparse.Namespace) -> int:
         "ground": args.ground,
         "values": args.values,
         "attrs": args.attrs,
+        "joints": args.joints,
+        "save": absolute(args.save) if args.save else "",
     }
     return forward(args, "get_motion", params)
 

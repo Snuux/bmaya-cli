@@ -47,6 +47,8 @@ def echoed(params: dict[str, Any]) -> dict[str, Any]:
         ("zone", "zone"),
         ("fit", "fitted"),
         ("namespace", "namespace"),
+        ("joints", "joints"),
+        ("save", "saved"),
     ):
         if params.get(key):
             result[answer] = params[key]
@@ -149,11 +151,29 @@ def test_motion_maps_names_frames_and_checks(
         "ground": "",
         "values": False,
         "attrs": "",
+        "joints": "",
+        "save": "",
     }
     clip = run(capsys, "motion", "--clip", "walk", "--ground", "0")[1]["got"]
     assert (clip["names"], clip["clip"], clip["ground"]) == ("", "walk", "0")
     listed = run(capsys, "motion", "hand", "--values", "--attrs", "rx,ik")[1]["got"]
     assert (listed["values"], listed["attrs"]) == (True, "rx,ik")
+
+
+def test_motion_saves_where_the_caller_stands(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    monkeypatch.chdir(tmp_path)
+    got = run(capsys, "motion", "--joints", "knee_l", "--save", "out/walk.csv")[1]["got"]
+    assert got["joints"] == "knee_l"
+    assert got["save"] == str(tmp_path.resolve() / "out" / "walk.csv").replace("\\", "/")
+    code, _, err = run(capsys, "motion", "--save", "walk.xlsx")
+    assert code == 2 and ".json or .csv" in err
 
 
 def test_anim_plot_moves_the_png_and_needs_a_name(

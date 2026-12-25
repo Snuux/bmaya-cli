@@ -1,0 +1,284 @@
+"""The motion report of a clip: the skeleton under the checked nodes, its rest pose, the file."""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import os
+from typing import Any, NamedTuple
+
+import maya.api.OpenMaya as om
+from maya import cmds
+
+from bmaya_bridge import gait, motionreport
+from bmaya_bridge.handlers._common import frame, listing, rnd
+from bmaya_bridge.handlers._sampling import pose_of
+from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
+from bmaya_bridge.jointmotion import (
+    Node,
+    Place,
+    built_rest,
+    default_joints,
+    joint_angles,
+    limb,
+    stands,
+)
+from bmaya_bridge.motioncheck import Setup, Track, reference_size
+from bmaya_bridge.motionreport import Contact, Joint, Report
+
+SKELETON_LIMIT = 1000
+JOINT_LIMIT = 20
+BIND = "bind"
+ZERO = "zero"
+BUILT = "built"
+
+
+class Group(NamedTuple):
+    """One skeleton with what hangs in it, or one loose node with its parent. `rest` holds the
+    world matrix of each node at the rest pose, `source` says where that pose comes from."""
+
+    parents: dict[str, str]
+    rest: dict[str, om.MMatrix]
+    source: str
+
+
+class Measured(NamedTuple):
+    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+
+    report: Report
+    rest: str
+
+
+def dag_parent(node: str) -> str:
+    return (cmds.listRelatives(node, parent=True, fullPath=True) or [""])[0]
+
+
+def is_joint(node: str) -> bool:
+    return cmds.nodeType(node) == "joint"
+
+
+def top_joint(node: str) -> str:
+    """The highest joint at or above the node, past plain transforms in between; "" for none."""
+    top = ""
+    while node:
+        if is_joint(node):
+            top = node
+        node = dag_parent(node)
+    return top
+
+
+def turned_by_something(node: str) -> bool:
+    plugs = [f"{node}.{attr}" for attr in ("rotate", "rotateX", "rotateY", "rotateZ")]
+    return any(cmds.listConnections(plug, source=True, destination=False) for plug in plugs)
+
+
+def unturned(node: str) -> om.MMatrix:
+    """The node's own matrix with its rotate values at zero. A plain transform that nothing
+    turns is an offset, so it keeps them."""
+    own = om.MMatrix(cmds.getAttr(node + ".matrix"))
+    attrs = ["rotateAxis"]
+    if is_joint(node):
+        attrs.append("jointOrient")
+    elif not turned_by_something(node):
+        return own
+    turn = om.MQuaternion()
+    for attr in attrs:
+        angles = [math.radians(value) for value in cmds.getAttr(f"{node}.{attr}")[0]]
+        turn = turn * om.MEulerRotation(*angles).asQuaternion()
+    matrix = om.MTransformationMatrix(own)
+    matrix.setRotation(turn)
+    return matrix.asMatrix()
+
+
+def bound_pose(joints: list[str]) -> dict[str, om.MMatrix]:
+    """Where the joints stood when their skin was bound: by the skin, and by its bind pose node
+    for the joints that carry no weights."""
+    bound, _ = bind_matrices(joints)
+    if not bound:
+        return {}
+    wanted = set(joints)
+    for pose in cmds.dagPose(next(iter(bound)), query=True, bindPose=True) or []:
+        for index in cmds.getAttr(pose + ".members", multiIndices=True) or []:
+            member = cmds.listConnections(f"{pose}.members[{index}]", destination=False) or []
+            path = (cmds.ls(member, long=True) or [""])[0]
+            if path in wanted and path not in bound:
+                bound[path] = om.MMatrix(cmds.getAttr(f"{pose}.worldMatrix[{index}]"))
+    return bound
+
+
+def skeleton_group(top: str, others: list[str]) -> Group:
+    """The skeleton under its top joint, with other nodes that hang in it."""
+    joints = joints_below(top)
+    members = sorted({*joints, *others}, key=lambda path: (path.count("|"), path))
+    parents: dict[str, str] = {}
+    own: dict[str, om.MMatrix] = {}
+    for member in members:
+        matrix = unturned(member)
+        above = dag_parent(member)
+        while above and above not in parents:
+            matrix = matrix * om.MMatrix(cmds.getAttr(above + ".matrix"))
+            above = dag_parent(above)
+        parents[member] = above
+        own[member] = matrix
+
+    rest = bound_pose(joints)
+    source = BIND if rest else ZERO
+    for member in reversed(members):
+        parent = parents[member]
+        if member in rest and parent and parent not in rest:
+            rest[parent] = own[member].inverse() * rest[member]
+    for member in members:
+        if member not in rest:
+            parent = parents[member]
+            rest[member] = own[member] * rest[parent] if parent else own[member]
+    return Group(parents, rest, source)
+
+
+def loose_group(node: str) -> Group:
+    parent = dag_parent(node)
+    if not parent:
+        return Group({node: ""}, {node: unturned(node)}, ZERO)
+    above = world_matrix(parent)
+    return Group({parent: "", node: parent}, {parent: above, node: unturned(node) * above}, ZERO)
+
+
+def groups_of(needed: list[str], more: list[str]) -> list[Group]:
+    """The skeletons and the loose nodes behind the nodes; those behind `more` while they fit."""
+    skeletons: dict[str, list[str]] = {}
+    loose = []
+    for node in dict.fromkeys(needed + more):
+        top = top_joint(node)
+        if top:
+            skeletons.setdefault(top, []).append(node)
+        else:
+            loose.append(node)
+
+    groups = []
+    total = 0
+    wanted = set(needed)
+    for top, nodes in skeletons.items():
+        group = skeleton_group(top, nodes)
+        total += len(group.parents)
+        if total <= SKELETON_LIMIT or wanted.intersection(nodes):
+            groups.append(group)
+    for node in loose:
+        groups.append(loose_group(node))
+    return groups
+
+
+def measure(
+    clip: str,
+    groups: list[Group],
+    tracks: dict[str, Track],
+    asked: list[str],
+    contacts: list[str],
+    candidates: list[str],
+    setup: Setup,
+    loop: bool,
+    issues: list[dict[str, Any]],
+) -> Measured:
+    skeleton: dict[str, Node] = {}
+    rest: dict[str, Place] = {}
+    sources = []
+    parts = []
+    for group in groups:
+        nodes = {
+            path: Node(path, tracks[path].name, parent, *tracks[path][2:])
+            for path, parent in group.parents.items()
+        }
+        places = {path: Place(*pose_of(matrix)) for path, matrix in group.rest.items()}
+        standing = [path for path in contacts if path in nodes]
+        source = group.source
+        if source == ZERO and len(nodes) > 2 and not stands(places, nodes, setup.up):
+            places = built_rest(nodes, standing, setup)
+            source = BUILT
+        parts.append((nodes, places, standing))
+        sources.append(source)
+        for path in nodes:
+            if path not in skeleton:
+                skeleton[path] = nodes[path]
+                rest[path] = places[path]
+
+    if contacts:
+        body = next(nodes for nodes, _, standing in parts if standing)
+        size = reference_size([node.positions[0] for node in body.values()])
+        setup = setup._replace(size=max(size, 1.0) if len(body) > 2 else setup.size)
+    picked = asked
+    if not picked:
+        legs = [path for path in contacts if len(limb(skeleton, rest, path)) > 1]
+        known = [path for path in candidates if path in skeleton]
+        picked = default_joints(skeleton, rest, legs, known)
+
+    joints = []
+    counted_from = ZERO
+    for (nodes, places, standing), source in zip(parts, sources, strict=True):
+        here = [path for path in picked if path in nodes and skeleton[path] is nodes[path]]
+        if not here:
+            continue
+        joints += joint_angles(nodes, places, here, standing, setup, loop)
+        counted_from = source
+    stances, cycle = gait.measure(skeleton, rest, contacts, setup, loop)
+
+    scene = cmds.file(query=True, sceneName=True, shortName=True)
+    unit = cmds.currentUnit(query=True, linear=True)
+    up = "z" if setup.up == 2 else "y"
+    report = Report(
+        scene, clip, unit, up, setup.fps, setup.frames, loop, joints, stances, cycle, issues
+    )
+    return Measured(report, counted_from)
+
+
+def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
+    fastest = max(range(len(frames)), key=lambda index: abs(joint.speed[index]))
+    return {
+        "name": joint.name,
+        "against": "ground" if joint.kind == "ground" else joint.parent or "world",
+        "min": rnd(min(joint.angle), 1),
+        "max": rnd(max(joint.angle), 1),
+        "peak_speed": rnd(abs(joint.speed[fastest]), 0),
+        "peak_at": frame(frames[fastest]),
+    }
+
+
+def contact_entry(contact: Contact) -> dict[str, Any]:
+    return {
+        "planted": [[frame(first), frame(last)] for first, last in contact.planted],
+        "share": rnd(contact.share, 2),
+        "slide": rnd(max(contact.slide), 2),
+    }
+
+
+def summary(measured: Measured) -> dict[str, Any]:
+    """What the reply says of the report: `joints`, `contacts` by name, `cycle`; each only when
+    there is something to say."""
+    report = measured.report
+    out: dict[str, Any] = {}
+    if report.joints:
+        entries = [joint_entry(joint, report.frames) for joint in report.joints]
+        out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": measured.rest}
+    if report.contacts:
+        out["contacts"] = {contact.name: contact_entry(contact) for contact in report.contacts}
+    if report.cycle:
+        cycle = report.cycle
+        out["cycle"] = {"frames": frame(cycle.frames), "seconds": rnd(cycle.seconds, 3)}
+        if cycle.stride or report.contacts:
+            out["cycle"]["stride"] = rnd(cycle.stride, 2)
+        if cycle.leg:
+            out["cycle"]["leg"] = rnd(cycle.leg, 2)
+            out["cycle"]["stride_to_leg"] = rnd(cycle.stride / cycle.leg, 2)
+    return out
+
+
+def save(report: Report, path: str) -> dict[str, Any]:
+    folder = os.path.dirname(path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
+    partial = path + ".partial"
+    with open(partial, "w", encoding="utf-8", newline="") as handle:
+        if path.lower().endswith(".csv"):
+            csv.writer(handle, lineterminator="\n").writerows(motionreport.table(report))
+        else:
+            json.dump(motionreport.to_dict(report), handle, separators=(",", ":"))
+    os.replace(partial, path)
+    return {"path": path, "size": os.path.getsize(path), "frames": len(report.frames)}
