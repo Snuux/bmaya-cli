@@ -244,6 +244,20 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+UNFIT = {
+    "coarse": (
+        "coarse: TARGET has folds smaller than the polygons of BASE there, the vertices lie on it "
+        "and the polygons between them cannot. Points do not help: subdivide BASE at these "
+        "places, or wrap onto a smoothed TARGET."
+    ),
+    "parts": (
+        "parts: BASE is made of separate parts and TARGET has no part of its own for most of "
+        "them, so they were laid as pieces of one skin. Wrap a BASE made as one shell, or cut "
+        "TARGET into the same parts first."
+    ),
+}
+
+
 def next_step(summary: dict[str, Any], drawn: bool) -> str:
     facing = (
         "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
@@ -260,10 +274,11 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
         return f"{facing}No problems found. {look}{store}"
     kinds = sorted({problem["kind"] for problem in summary["problems"]})
+    unfit = "".join(f" {advice}" for kind, advice in UNFIT.items() if kind in kinds)
     return (
         f"{facing}Look at: {', '.join(kinds)}. The problems list centers (base object space) and "
         "vertex ids; zoom there with bmaya shot. Points (--points) pin what landed on the wrong "
-        "place."
+        f"place.{unfit}"
     )
 
 
