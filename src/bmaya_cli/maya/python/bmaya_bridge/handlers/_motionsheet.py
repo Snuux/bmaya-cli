@@ -147,7 +147,7 @@ def draw_footer(board: Board, report: Report, compared: Comparison | None) -> No
     baseline = motionlayout.HEIGHT - 20
     left, right = motionlayout.MARGIN, motionlayout.WIDTH - motionlayout.MARGIN
     marks = ", orange marks its issues" if report.issues else ""
-    sample, more = legend_words(compared) if compared else ("", "")
+    sample, more = legend_words(report, compared) if compared else ("", "")
     board.text(left, baseline, f"Red is this clip{sample}{marks}.{more}")
 
     beside = cycle_against(report, compared) if compared and report.cycle else {}

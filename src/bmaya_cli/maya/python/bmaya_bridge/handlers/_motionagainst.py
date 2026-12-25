@@ -17,7 +17,7 @@ from bmaya_bridge.handlers._timeline import find_clip, span
 from bmaya_bridge.motioncompare import Sample
 from bmaya_bridge.motionreport import Report
 
-SAVE_HINT = "`bmaya motion ... --save before.json` writes one: run it before the change."
+SAVE = "`bmaya motion ... --save before.json`"
 
 Measure = Callable[[str, list[float], float], Report]
 
@@ -41,7 +41,8 @@ def named(names: list[str], clip: str, step: float, most: int) -> list[Named]:
         if name == clip:
             raise BridgeError(
                 f"'{name}' is the clip itself, so there is nothing to compare.",
-                hint=f"To see what a change does: {SAVE_HINT} Then pass --against before.json.",
+                hint=f"To see what a change does, run {SAVE} before it and pass "
+                "--against before.json after it.",
             )
         found.append(Named(name, None, clip_frames(name, step, most)))
     return found
@@ -52,9 +53,12 @@ def read_file(path: str) -> Report:
         with open(path, encoding="utf-8") as handle:
             report = motionreport.from_dict(json.load(handle))
     except FileNotFoundError as exc:
-        raise BridgeError(f"There is no file {path}.", hint=SAVE_HINT) from exc
+        raise BridgeError(f"There is no file {path}.", hint=f"{SAVE} writes one.") from exc
     except (OSError, ValueError) as exc:
-        raise BridgeError(f"{path} cannot be compared: {exc}.", hint=SAVE_HINT) from exc
+        raise BridgeError(
+            f"{path} cannot be compared: {exc}.",
+            hint=f"Name a file of {SAVE}, or save that clip again.",
+        ) from exc
 
     unit = cmds.currentUnit(query=True, linear=True)
     if report.unit == unit:

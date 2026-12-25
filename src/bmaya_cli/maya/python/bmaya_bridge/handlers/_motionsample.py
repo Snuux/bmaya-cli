@@ -15,6 +15,7 @@ from bmaya_bridge.motioncompare import (
     contact_against,
     departures,
     joint_against,
+    sample_entry,
 )
 from bmaya_bridge.motionlayout import Axis, Plan, Plot, Rect, fixed, text_number
 from bmaya_bridge.motionreport import Report, joint_entry
@@ -114,13 +115,16 @@ def draw_legend(board: Board, report: Report, compared: Comparison, room: Rect) 
     return right
 
 
-def legend_words(compared: Comparison) -> tuple[str, str]:
+def legend_words(report: Report, compared: Comparison) -> tuple[str, str]:
     """What the foot of the sheet says of the colors, and the sentences after it."""
     alone = len(compared.names) == 1
     who = compared.names[0] if alone else f"the range of {len(compared.names)} samples"
     more = " A red number is out of the range under it."
     if alone:
         more = " A red number differs from the blue one under it."
+        end = sample_entry(compared.aligned[0], report).get("to")
+        if end is not None:
+            more += f" {who} lasts to frame {text_number(end)}."
     moved = [aligned.sample.name for aligned in compared.aligned if not aligned.same_skeleton]
     if moved:
         those = moved[0] if len(moved) == 1 else f"{len(moved)} of them"

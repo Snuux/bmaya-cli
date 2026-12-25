@@ -53,6 +53,8 @@ COMPARED_ROW = 40.0
 TABLES_SHARE = 0.6
 """What compared tables take of a block they share with the issues."""
 TRAIL_MIN = 170.0
+MUCH_LARGER = 1.25
+"""By how much two trails side by side have to be larger: they leave the room over them empty."""
 TRAIL_TITLE = 50.0
 """The title of a trail and room above the leg for a mark there."""
 TRAIL_FLOOR = 14.0
@@ -505,7 +507,7 @@ def side_by_side(
 
 
 def trail_places(legs: list[Contact], block: Rect) -> list[tuple[Contact, Rect]]:
-    """Room for one leg or two: under each other or side by side, whichever draws them larger."""
+    """Room for one leg or two: under each other, or side by side where that is much larger."""
     if len(legs) == 1:
         return [(legs[0], block)]
     wide, high = trail_size(legs[0])
@@ -513,7 +515,7 @@ def trail_places(legs: list[Contact], block: Rect) -> list[tuple[Contact, Rect]]
     first, second = halves(block)
     under = max(wide / block.width, high / (half - TRAIL_TITLE - TRAIL_FLOOR))
     beside = max(wide / first.width, high / trail_area(first).height)
-    if under <= beside:
+    if under <= MUCH_LARGER * beside:
         first = block._replace(bottom=block.top + half)
         second = block._replace(top=block.bottom - half)
     if min(first.height, second.height) < TRAIL_MIN:

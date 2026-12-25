@@ -225,6 +225,9 @@ def check_against_sheet_says_the_same() -> str:
     cycle = result["against"]["cycle"]["sample"]
     assert f"({cycle['frames']}, {cycle['seconds']})" in words, (cycle, words[-12:])
 
+    _, words = words_of(clip="slow", against="walk", loop=False)
+    assert any("walk lasts to frame 124." in line for line in words), words[-12:]
+
     result, words = words_of(clip="walk", against="slow,low")
     low, high = by_name(result["against"])[KNEE]["sample"]["max"]
     assert f"{low:.1f}–{high:.1f}°" in words, (low, high)
