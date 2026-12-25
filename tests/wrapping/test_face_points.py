@@ -176,8 +176,8 @@ def test_a_target_is_read_where_the_base_stands_and_paired_by_name(head: Mesh) -
     for name, truth in (("nose_tip", TIP), ("chin", CHIN), ("mouth_l", CORNER)):
         pair = found.pairs[name]
         assert np.linalg.norm(pair.target - other_head(truth[None])[0] @ TURN.T) < 0.012, name
-    assert found.lines["lip_upper"] == LINES["lip_upper"]
-    assert "lid_upper_l" not in found.lines
+    assert set(LINES["lip_upper"]) <= set(found.pairs)
+    assert "lid_top_l" not in found.pairs
     assert kind_of("lid_top_l") == "face"
 
 

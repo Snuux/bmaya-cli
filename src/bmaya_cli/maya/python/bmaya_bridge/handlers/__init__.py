@@ -32,6 +32,7 @@ from bmaya_bridge.handlers import (
     viewport,
     views,
     wrap,
+    wrap_points,
 )
 from bmaya_bridge.handlers._common import undo_off
 
@@ -111,7 +112,7 @@ COMMANDS: dict[str, Handler] = {
     "unwrap_uv": unwrap.unwrap_uv,
     "pack_uv": pack.pack_uv,
     "wrap_mesh": wrap.wrap_mesh,
-    "wrap_points": wrap.wrap_points,
+    "wrap_points": wrap_points.wrap_points,
     "edit_clip": clips.edit_clip,
     "scene_file": scene.scene_file,
     "import_gltf": scene.import_gltf,

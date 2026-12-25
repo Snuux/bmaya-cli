@@ -17,7 +17,6 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
-from bmaya_bridge.wrapping.face import LINES as FACE_LINES
 from bmaya_bridge.wrapping.face import NAMES as FACE
 from bmaya_bridge.wrapping.face import Face, paired, read_face
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
@@ -105,8 +104,6 @@ class Matched:
     alone: list[str] = field(default_factory=list)
     """The places of those fingers, and the places of a face the target does not show: it has no
     place of its own for them."""
-    lines: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    """The lids and lips whose places are all paired: each line with the places it runs through."""
 
 
 class Reading:
@@ -293,9 +290,8 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
 
 
 def _faces(read: Reading, target: Mesh) -> Matched:
-    """The places both faces show, and the lines that run through paired places only. The face
-    of the target is looked for where the base's is, then anywhere. The places the target does
-    not show come back as `alone`."""
+    """The places both faces show. The face of the target is looked for where the base's is, then
+    anywhere. The places the target does not show come back as `alone`."""
     here = read.seen_face
     there = None
     with contextlib.suppress(ValueError):
@@ -304,13 +300,8 @@ def _faces(read: Reading, target: Mesh) -> Matched:
         there = read_face(target)
     found = paired(here, there, read.mesh.points)
     pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
-    lines = {
-        name: through
-        for name, through in FACE_LINES.items()
-        if all(place in pairs for place in through)
-    }
     alone = [name for name in here.places if name not in pairs]
-    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone, lines)
+    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone)
 
 
 def _checked(
