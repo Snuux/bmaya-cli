@@ -225,7 +225,7 @@ class PointSession:
         if not kinds:
             return
         sim = placement.fit.transform
-        other = Reading(placement.target)
+        other = Reading(placement.whole)
         for kind in kinds:
             try:
                 found = match(self.reading, other, kind)

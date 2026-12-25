@@ -172,7 +172,7 @@ class Reading:
 
     @cached_property
     def face(self) -> Found:
-        seen = self.seen_face.places
+        seen = with_corners_of(self.seen_face, self.mesh).places
         return Found({name: Place(at.vertex, at.sure) for name, at in seen.items()})
 
     def find(self, kind: str) -> Found:
