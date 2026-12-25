@@ -7,6 +7,7 @@ import pytest
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.mesh import Mesh, Points, edges
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.riding import carry, riders, twins
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -94,9 +95,11 @@ def lock(turn: float, long: float, rows: int) -> tuple[Net, Points]:
     return Net.of(grid, np.full(len(quads), 4), np.ravel(quads)), np.stack(points, axis=1)
 
 
-def with_locks(long: float, rows: int, lean: float = 0.0) -> Net:
+def with_locks(
+    long: float, rows: int, lean: float = 0.0, turns: tuple[float, ...] = (0.0, 0.25, 0.5, 2.0)
+) -> Net:
     skin = ball(8)
-    locks = [lock(turn, long, rows) for turn in (0.0, 0.25, 0.5, 2.0)]
+    locks = [lock(turn, long, rows) for turn in turns]
     leant = [(net, points + np.outer(lean * points[:, 1] ** 2, [1, 0, 0])) for net, points in locks]
     return together((skin, skin.points), *leant)
 
@@ -127,6 +130,17 @@ def test_a_lock_grows_evenly_along_its_own_lock_and_stays_at_the_cap() -> None:
         assert middle[-1, 1] == pytest.approx(0.0, abs=0.02)
         assert middle[0, 1] == pytest.approx(-1.6, abs=0.04)
         assert steps.max() < 1.3 * steps.min()
+
+
+def test_locks_on_a_target_without_locks_are_reported() -> None:
+    around = tuple(np.linspace(0.0, 2 * np.pi, 16, endpoint=False))
+    base = with_locks(1.6, 6, turns=around)
+    lump = Surface(ball(20).mesh.moved(1.1 * ball(20).points))
+    same = Surface(with_locks(1.6, 20, turns=around).mesh)
+
+    found = measure(base, base.points, lump).problems
+    assert {"kind": "parts", "parts": 16, "matched": 0} in found
+    assert "parts" not in {problem["kind"] for problem in measure(base, base.points, same).problems}
 
 
 def test_a_brow_follows_the_bend_of_the_skin() -> None:
