@@ -432,11 +432,11 @@ class PointSession:
                 self.find_face_lines()
 
     def find_face_lines(self) -> None:
-        """The lids and the lips of the base that have an opening, each as a line through its
-        points; a name that is taken keeps what it has."""
-        from bmaya_bridge.wrapping.face import LINES
+        """The lids and the lips of the base that have an opening and a row of edges along it,
+        each as a line through its points; a name that is taken keeps what it has."""
+        from bmaya_bridge.wrapping.face import LINES, lines_on_rims
 
-        for name in self.reading.seen_face.rims:
+        for name in lines_on_rims(self.reading.seen_face, self.base_net):
             taken = name in self.pairs.lines or name in self.pairs.base
             if not taken and all(point in self.pairs.base for point in LINES[name]):
                 self.pairs.lines[name] = list(LINES[name])

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from bmaya_bridge.wrapping.face import DOUBTED, LINES, Face, paired, read_face
+from bmaya_bridge.wrapping.face import DOUBTED, LINES, Face, lines_on_rims, paired, read_face
 from bmaya_bridge.wrapping.frame import Frame, Seen
 from bmaya_bridge.wrapping.landmarks import Reading, kind_of, match
 from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.points import CHECK_BELOW
 from scipy.spatial.transform import Rotation
 
@@ -162,7 +163,7 @@ def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: M
     rim = rim_of_hole(with_eye_holes(built()), RIGHT)
     assert off(whole, face, "lid_top_r", rim["lid_top"]) < 0.03
     assert off(whole, face, "lid_bottom_r", rim["lid_bottom"]) < 0.03
-    assert off(whole, face, "eye_outer_r", rim["eye_outer"]) < 0.03
+    assert off(whole, face, "eye_outer_r", rim["eye_outer"]) < NEAR
     assert face.places["lid_top_r"].vertex < len(holed.points)
 
 
@@ -204,3 +205,14 @@ def test_a_pair_whose_ends_lie_at_different_spots_of_their_faces_is_left_to_chec
     _, _, sure = paired(here, there, np.array([[0.15, 0.2, 0.0]]))["lid_top_l"]
 
     assert sure == DOUBTED < CHECK_BELOW
+
+
+def test_a_line_is_offered_where_a_row_of_edges_runs_along_the_rim(holed: Mesh) -> None:
+    face = read_face(holed)
+    net = Net.of(holed.points, np.full(len(holed.triangles), 3), holed.triangles.ravel())
+
+    offered = lines_on_rims(face, net)
+
+    assert {"lid_upper_l", "lid_lower_l", "lid_upper_r", "lid_lower_r"} <= set(offered)
+    far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
+    assert not lines_on_rims(Face(face.frame, face.places, far, face.read), net)

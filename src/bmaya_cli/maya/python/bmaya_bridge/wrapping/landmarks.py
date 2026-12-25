@@ -8,6 +8,7 @@ a target and says how far each pair can be trusted: a pair is only as sure as it
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import combinations
@@ -293,9 +294,10 @@ def _faces(read: Reading, target: Mesh) -> Matched:
     of the target is looked for where the base's is, then anywhere. The places the target does
     not show come back as `alone`."""
     here = read.seen_face
-    try:
+    there = None
+    with contextlib.suppress(ValueError):
         there = read_face(target, like=here.frame)
-    except ValueError:
+    if there is None or "nose_tip" not in there.places:
         there = read_face(target)
     found = paired(here, there, read.mesh.points)
     pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}

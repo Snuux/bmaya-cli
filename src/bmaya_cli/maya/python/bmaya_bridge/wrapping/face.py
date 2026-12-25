@@ -20,7 +20,9 @@ from bmaya_bridge.wrapping.folds import Cuts, Opening, Rim, Zone
 from bmaya_bridge.wrapping.frame import RING, Frame, Seen, alike, seen
 from bmaya_bridge.wrapping.halves import Plane, mirror_plane
 from bmaya_bridge.wrapping.limbs import graph_of, piece_of
+from bmaya_bridge.wrapping.lines import Line
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, components, face_areas, sample_surface
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.profile import Profile, Tip
 from bmaya_bridge.wrapping.shown import SEEN, Through
 from bmaya_bridge.wrapping.surface import Surface
@@ -61,6 +63,13 @@ other. Heads differ in their proportions too, by the second share of how far the
 place is from the nose: an ear lies three times farther than a lip."""
 FARTHER = 0.15
 DOUBTED = 0.5
+UNEVEN = 0.04
+"""A place and its twin on the other side mirror each other within this, 9 mm, or neither is
+called sure: the plane the head mirrors itself in was found first."""
+ON_RIM = 0.02
+"""A line is offered when its row of edges stays within this of the rim, 4 mm. Rows on the stand
+lie within 0.006 of it, or 0.025 and more off where a lid has no edge loop along its rim; the
+rows of a built slit with parallel walls, where the rim is no line, 0.018."""
 SHUT = 0.01
 """An opening whose rims lie nearer than this over most of its length, 2 mm, is shut."""
 VAGUE = 0.8
@@ -87,8 +96,8 @@ class Face:
     frame: Frame
     places: dict[str, Seen]
     rims: dict[str, Points]
-    """The lids and the lips that have an opening, each as a row of points from the right of the
-    picture to its left: `lid_upper_l`, `lip_lower`."""
+    """The lids and the lips that have an opening, each as a row of points from corner to corner,
+    from the right of the picture to its left: `lid_upper_l`, `lip_lower`."""
     read: dict[str, str]
     """Whether each opening found is `open` or `shut`: `eye_l`, `eye_r` and `mouth`."""
 
@@ -138,9 +147,23 @@ def read_face(mesh: Mesh, like: Frame | None = None) -> Face:
     _mouth(part, frame, sure, places, rims, through, read)
     _eyes(part, frame, sure, places, rims, through, read)
     ears(whole, frame, sure, places)
+    _doubt_uneven(frame, places)
     places = {name: seen for name, seen in places.items() if seen.sure >= OFFER}
     rims = {name: rim for name, rim in rims.items() if all(end in places for end in LINES[name])}
     return Face(frame, places, rims, read)
+
+
+def _doubt_uneven(frame: Frame, places: dict[str, Seen]) -> None:
+    """A place of the left and its twin of the right that do not mirror each other are both
+    left to be checked."""
+    for name in [name for name in places if name.endswith("_l")]:
+        twin = f"{name[:-2]}_r"
+        if twin not in places:
+            continue
+        mine, other = (frame.local(places[each].point[None])[0] for each in (name, twin))
+        if np.linalg.norm(mine - other * [-1.0, 1.0, 1.0]) > UNEVEN:
+            for each in (name, twin):
+                places[each] = replace(places[each], sure=min(places[each].sure, DOUBTED))
 
 
 def _skin(mesh: Mesh) -> Index:
@@ -236,22 +259,27 @@ def _at_rim(mesh: Mesh, rim: Rim, sure: float) -> Seen:
 
 
 def _on_profile(profile: Profile, mesh: Mesh, frame: Frame, sure: float) -> dict[str, Seen]:
-    """The root of the nose and the chin, each looked for along the profile from the tip on."""
+    """The root of the nose, looked for along the profile from the tip up, and the chin, on
+    whichever line of the profile it lies: an open mouth cuts the profile in two."""
     nearest = [
         np.linalg.norm(chain.points - frame.origin, axis=1).min() for chain in profile.chains
     ]
     chain = int(np.argmin(nearest))
     points = profile.chains[chain].points
     tip = int(np.argmin(np.linalg.norm(points - frame.origin, axis=1)))
-    upward = _upward(profile, chain, tip, frame.up)
+    way = profile.way(chain, tip, _upward(profile, chain, tip, frame.up))
     out = {}
-    for name, direction, find in (("nose_root", upward, _root), ("chin", -upward, _chin)):
-        way = profile.way(chain, tip, direction)
-        found = find(frame.local(points[way])[:, 1:], profile.step / frame.unit)
+    root = _root(frame.local(points[way])[:, 1:])
+    if root is not None:
+        out["nose_root"] = seen(mesh, points[way[root[0]]], VAGUE * RING * sure * root[1])
+
+    chins = []
+    for line in profile.chains:
+        found = _chin(frame.local(line.points)[:, 1:], profile.step / frame.unit)
         if found is not None:
-            out[name] = seen(mesh, points[way[found[0]]], RING * sure * found[1])
-    if "nose_root" in out:
-        out["nose_root"] = replace(out["nose_root"], sure=VAGUE * out["nose_root"].sure)
+            chins.append((found[1], line.points[found[0]]))
+    if chins:
+        out["chin"] = seen(mesh, max(chins, key=lambda each: each[0])[1], RING * sure)
     return out
 
 
@@ -261,7 +289,7 @@ def _upward(profile: Profile, chain: int, at: int, up: Points) -> int:
     return 1 if (ahead[0] - profile.chains[chain].points[at]) @ up > 0 else -1
 
 
-def _root(line: Points, step: float) -> tuple[int, float] | None:
+def _root(line: Points) -> tuple[int, float] | None:
     """Where the root of the nose is on the profile from the tip up, given as (up, front), and
     how clear it is: the deepest place under a ruler laid on the nose and the forehead."""
     high = line[:, 0] > BROW
@@ -285,8 +313,9 @@ def _root(line: Points, step: float) -> tuple[int, float] | None:
 
 
 def _chin(line: Points, step: float) -> tuple[int, float] | None:
-    """Where the chin is on the profile from the tip down, given as (up, front): the place that
-    juts out most forward and down, of those nothing near on the profile juts out more than."""
+    """Where the chin is on a line of the profile, given as (up, front), and how far it juts
+    out: the place that juts out most forward and down, of those nothing near on the line juts
+    out more than."""
     (low, high), behind = CHIN
     jut = line[:, 1] - line[:, 0]
     around = 2 * int(round(JAW / step)) + 1
@@ -295,7 +324,8 @@ def _chin(line: Points, step: float) -> tuple[int, float] | None:
     there = peak & (line[:, 0] > low) & (line[:, 0] < high) & (line[:, 1] > behind)
     if not there.any():
         return None
-    return int(np.argmax(np.where(there, jut, -np.inf))), 1.0
+    best = int(np.argmax(np.where(there, jut, -np.inf)))
+    return best, float(jut[best])
 
 
 def _zone(frame: Frame, heights: tuple[float, float], behind: float) -> Zone:
@@ -334,8 +364,9 @@ def _mouth(
     places["lip_bottom"] = _at_rim(mesh, middle.bottom, RING * sure * even)
     for side, found in sides.items():
         places[f"mouth_{side}"] = _corner(mesh, frame, found, sure * even, -1)
-    rims["lip_upper"] = np.concatenate([right.tops[::-1], left.tops[1:]])
-    rims["lip_lower"] = np.concatenate([right.bottoms[::-1], left.bottoms[1:]])
+    ends = [places["mouth_r"].point[None], places["mouth_l"].point[None]]
+    rims["lip_upper"] = np.concatenate([ends[0], right.tops[::-1], left.tops[1:], ends[1]])
+    rims["lip_lower"] = np.concatenate([ends[0], right.bottoms[::-1], left.bottoms[1:], ends[1]])
 
 
 def _eyes(
@@ -368,8 +399,9 @@ def _eyes(
         places[f"lid_top_{side}"] = _at_rim(mesh, eye.folds[half].top, RING * mine)
         places[f"lid_bottom_{side}"] = _at_rim(mesh, eye.folds[half].bottom, RING * mine)
         order = slice(None) if side == "l" else slice(None, None, -1)
-        rims[f"lid_upper_{side}"] = eye.tops[order]
-        rims[f"lid_lower_{side}"] = eye.bottoms[order]
+        ends = [places[f"eye_{end}_{side}"].point[None] for end in ("inner", "outer")]
+        for line, rim in ((f"lid_upper_{side}", eye.tops), (f"lid_lower_{side}", eye.bottoms)):
+            rims[line] = np.concatenate([ends[0], rim, ends[1]])[order]
 
 
 def _open_or_shut(frame: Frame, opening: Opening) -> str:
@@ -390,10 +422,13 @@ def _an_eye(frame: Frame, opening: Opening) -> bool:
 
 
 def _corner(mesh: Mesh, frame: Frame, opening: Opening, sure: float, end: int) -> Seen:
-    """The corner at one end of an opening: between its last two rims, on the vertex of their
-    edges nearest to it."""
+    """The corner at one end of an opening: between its last two rims, on the nearest vertex of
+    the edges they lie on. Rims read off a picture name whole triangles, which on a coarse mesh
+    reach far: the nearest vertex of the skin is taken then."""
     last = opening.folds[end]
     point = 0.5 * (last.top.point + last.bottom.point)
+    if len(last.top.edge) != 2:
+        return seen(mesh, point, sure)
     return seen(mesh, point, sure, np.unique(np.concatenate([last.top.edge, last.bottom.edge])))
 
 
@@ -423,6 +458,31 @@ def paired(here: Face, there: Face, points: Points) -> dict[str, tuple[int, Poin
         sure = min(mine.sure, other.sure)
         out[name] = (mine.vertex, at, min(sure, DOUBTED) if doubted else sure)
     return out
+
+
+def lines_on_rims(face: Face, net: Net) -> list[str]:
+    """The lines of a face whose row of edges, from each of their places to the next, stays on
+    the rim that was found. On a head whose lid has no edge loop along its rim the shortest row
+    cuts across, and a wrap pinned along it is worse than one without."""
+    out = []
+    for name, rim in face.rims.items():
+        row = Line(name, tuple(face.places[place].vertex for place in LINES[name]))
+        try:
+            on_base = net.points[np.concatenate(row.spans(net))]
+        except ValueError:
+            continue
+        if _off_row(on_base, rim).max() < ON_RIM * face.frame.unit:
+            out.append(name)
+    return out
+
+
+def _off_row(points: Points, row: Points) -> Points:
+    """How far each point is from a row of points joined by straight pieces."""
+    start, piece = row[:-1], np.diff(row, axis=0)
+    long = np.maximum((piece * piece).sum(axis=1), 1e-30)
+    share = np.clip(np.einsum("psd,sd->ps", points[:, None] - start[None], piece) / long, 0.0, 1.0)
+    near = start[None] + share[..., None] * piece[None]
+    return np.asarray(np.linalg.norm(points[:, None] - near, axis=2).min(axis=1))
 
 
 def _opening(name: str) -> str:

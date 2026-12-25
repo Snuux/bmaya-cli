@@ -25,6 +25,9 @@ than half of an eyeball, and a seventh still of the eye of a doll."""
 SEEN = (0.4, (-0.55, 0.5))
 """The face is drawn from the front this far to each side of the nose and between these
 heights."""
+THIN = 3
+"""What shows through a gap narrower than so many cells is left out: a tooth that pokes through
+a cheek, the strand that would join it to the mouth."""
 RIM = 3
 """The rim of an opening that shows a part from inside is the skin within so many cells of it."""
 
@@ -70,7 +73,8 @@ class Through:
             return None
         there = (side * self.aside >= aside[0]) & (side * self.aside <= aside[1])
         window = (self.up[:, None] > heights[0]) & (self.up[:, None] < heights[1]) & there[None]
-        blobs, count = ndimage.label(self.shows & window)
+        wide = ndimage.binary_opening(self.shows, np.ones((THIN, THIN), dtype=bool))
+        blobs, count = ndimage.label(wide & window)
         if not count:
             return None
         sizes = ndimage.sum(np.ones_like(blobs), blobs, np.arange(1, count + 1))

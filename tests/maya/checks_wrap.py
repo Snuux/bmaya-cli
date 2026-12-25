@@ -519,8 +519,8 @@ def check_wrap_finds_face() -> str:
 
     before = set(cmds.ls(long=True))
     try:
-        built("found_head", head_sdf, 0.005, None, HEAD)
-        built("found_other", head_sdf, 0.004, other_head, HEAD)
+        built("found_head", head_sdf, 0.003, None, HEAD)
+        built("found_other", head_sdf, 0.003, other_head, HEAD)
         built("found_shut", shut, 0.004, None, HEAD)
         other = {"base": "found_head", "target": "found_other", "in_place": True}
 
