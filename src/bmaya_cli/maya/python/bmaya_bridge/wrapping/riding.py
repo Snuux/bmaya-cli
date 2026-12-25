@@ -32,6 +32,15 @@ SOFTNESS = 3.0
 """Skin so many times farther than the part itself stands off still has a say. At 1 an eyeball
 followed a closing lid."""
 MOST_AROUND = 512
+TOUCH = 0.1
+"""A part is attached where it comes this close to the rest of its mesh, as a share of its size."""
+TWIN_NEAR = 0.1
+"""The twin of an attached part lies within this share of its size at the place it is attached.
+Pairs are taken while each is the nearest left for the other: two rows of locks stand 0.02 apart,
+so one that is nearest for two parts goes to the one that has nothing nearer."""
+TWIN_SIZE = 3.0
+"""A twin is at most so many times bigger or smaller."""
+NEIGHBOURS = 32
 
 
 def riders(mesh: Mesh) -> list[Index]:
@@ -73,6 +82,69 @@ def counterparts(mesh: Mesh, parts: list[Index], target: Mesh) -> list[Index | N
     for row, column in zip(rows, columns):  # noqa: B905
         if fits[row, column]:
             out[row] = owned[column]
+    return out
+
+
+def loose(mesh: Mesh) -> list[Index]:
+    """The vertices of every separate part but the biggest."""
+    welded, place = weld(mesh, 1e-6 * mesh.diagonal)
+    label = components(welded)[place]
+    area = np.bincount(label[mesh.triangles[:, 0]], weights=face_areas(mesh))
+    return [np.flatnonzero(label == name) for name in np.argsort(-area)[1:] if area[name] > 0]
+
+
+def twins(mesh: Mesh, parts: list[Index], target: Mesh) -> list[Index | None]:
+    """The triangles of the target's own shell for each of `parts`, None where none is clearly it.
+
+    A part is told by where it is attached to the rest of its mesh: there its twin begins too.
+    The shell that the rest of the base lies on is nobody's twin.
+    """
+    out: list[Index | None] = [None] * len(parts)
+    welded, place = weld(target, 1e-6 * target.diagonal)
+    label = components(welded)[place]
+    shell = label[target.triangles[:, 0]]
+    if not parts or label.max() == 0:
+        return out
+    used = np.unique(target.triangles)
+    tree = cKDTree(target.points[used])
+    apart = np.concatenate(parts)
+    rest = np.setdiff1d(np.arange(len(mesh.points)), apart)
+    under = label[used[tree.query(mesh.points[rest])[1]]]
+    main = np.bincount(under, minlength=label.max() + 1).argmax()
+
+    names = np.setdiff1d(np.unique(shell), [main])
+    column = np.full(label.max() + 1, -1, dtype=np.int64)
+    column[names] = np.arange(len(names))
+    low = np.full((label.max() + 1, 3), np.inf)
+    high = np.full((label.max() + 1, 3), -np.inf)
+    np.minimum.at(low, label[used], target.points[used])
+    np.maximum.at(high, label[used], target.points[used])
+    shell_size = np.linalg.norm(high - low, axis=1)[names]
+
+    body = cKDTree(mesh.points[rest]) if len(rest) else None
+    cost = np.full((len(parts), len(names)), np.inf)
+    for row, part in enumerate(parts):
+        points = mesh.points[part]
+        size = np.linalg.norm(np.ptp(points, axis=0))
+        if body is not None:
+            joined = body.query(points)[0] <= TOUCH * size
+            points = points[joined] if joined.sum() >= 3 else points
+        _, near = tree.query(points, min(NEIGHBOURS, len(used)))
+        for name in np.unique(column[label[used[near]]]):
+            ratio = max(size, shell_size[name]) / max(min(size, shell_size[name]), 1e-30)
+            if name >= 0 and ratio <= TWIN_SIZE:
+                there = Surface(Mesh(target.points, target.triangles[shell == names[name]]))
+                cost[row, name] = there.closest(points).distances.mean() / size
+
+    cost[cost > TWIN_NEAR] = np.inf
+    while np.isfinite(cost).any():
+        best = cost.argmin(axis=1)
+        rows = np.flatnonzero(np.isfinite(cost.min(axis=1)))
+        mutual = rows[cost[:, best[rows]].argmin(axis=0) == rows]
+        for row in mutual:
+            out[row] = np.flatnonzero(shell == names[best[row]])
+        cost[mutual] = np.inf
+        cost[:, best[mutual]] = np.inf
     return out
 
 

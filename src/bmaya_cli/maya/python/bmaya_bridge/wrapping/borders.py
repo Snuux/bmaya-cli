@@ -53,10 +53,13 @@ class Led:
 
 
 class Borders:
-    """`mine` are the borders of the base that may move, as edges of the solved part."""
+    """`mine` are the borders of the base that may move, as edges of the solved part. With
+    `same_part` the target is this very part and nothing else, so its borders are the base's however
+    far away they are: the end of a lock twice as long."""
 
-    def __init__(self, mine: list[Index], target: Surface) -> None:
+    def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
         self._mine = mine
+        self._near = np.inf if same_part else NEAR
         self._corners = rims(target) if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
         self._pairs: list[tuple[int, int]] = []
@@ -68,7 +71,7 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs)
+        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs, self._near)
         return self._pairs != before
 
     def unpaired(self) -> Index:
@@ -99,7 +102,7 @@ class Borders:
         return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
 
 
-def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
+def _pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
     if not mine or not theirs:
         return []
     long, their_long = _lengths(mine), _lengths(theirs)
@@ -112,7 +115,7 @@ def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
         off_back = np.linalg.norm(back - theirs[b][:, 0], axis=1).mean()
         apart = 0.5 * (off + off_back) / longer[a, b]
         same_way = np.einsum("ij,ij->i", _off(mine[a]), _off(theirs[b])[edge]).mean()
-        if apart <= NEAR and same_way >= SAME_WAY:
+        if apart <= near and same_way >= SAME_WAY:
             cost[a, b] = apart
     rows, columns = linear_sum_assignment(cost)
     found = cost[rows, columns] < FAR

@@ -34,7 +34,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import carry, counterparts, riders
+from bmaya_bridge.wrapping.riding import carry, counterparts, loose, riders, twins
 from bmaya_bridge.wrapping.still import Mask, Values, aside, cavities, settled
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -117,6 +117,8 @@ class _Asked:
     aside: Points
     """Where each vertex should lie, seen from the target: off it next to a kept border."""
     lying: _Lying
+    same_part: bool
+    """The target is this very part and nothing else."""
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,7 @@ class _Job:
     borders: list[Index]
     aside: Points
     lying: _Lying
+    same_part: bool
 
 
 def lay(
@@ -166,12 +169,11 @@ def lay(
     keep = np.zeros(n, dtype=bool) if masks.keep is None else masks.keep.copy()
     if masks.mirror is None:
         masks = _symmetric(base, surface, marks, masks)
-    parts = _riding(rest.mesh, keep, marks, masks.mirror)
+    whole = target.mesh
+    parts, owned = _apart(rest.mesh, whole, keep, marks, masks.mirror)
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
     lies = settled(rest.mesh, target) if morph else np.zeros(n, dtype=bool)
-    whole = target.mesh
-    owned = counterparts(rest.mesh, parts, whole)
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
     placed, hinted = (
@@ -195,7 +197,7 @@ def lay(
         if progress is not None and not progress(stage, share, x * unit + center):
             raise Cancelled
 
-    asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying)
+    asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying, counterpart)
     out = _skin(rest, asked, rides, target, tick)
 
     skin = np.flatnonzero(~rides)
@@ -261,6 +263,7 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         [place[rim] for rim in rims(Surface(rest.mesh)) if asked.pulled[rim].all()],
         asked.aside[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
+        asked.same_part,
     )
     still = None
     stays = ~live & ~riding
@@ -285,14 +288,37 @@ def _part_of(net: Net, vertices: Index, points: Points) -> Net:
     return Net(points[vertices], net.counts[own], place[corners])
 
 
-def _riding(mesh: Mesh, keep: Mask, marks: Marks | None, mirror: Index | None) -> list[Index]:
-    """The parts that ride along: not the ones the caller holds or has put marks on."""
+def _apart(
+    mesh: Mesh, target: Mesh, keep: Mask, marks: Marks | None, mirror: Index | None
+) -> tuple[list[Index], list[Index | None]]:
+    """The parts that leave the solve of the skin, and the triangles of the target each has for
+    itself: not the ones the caller holds or has put marks on.
+
+    Small parts beside the skin ride with it or go onto their counterpart. Any other separate part
+    with a twin on the target is laid onto that twin alone; when most have one, the target is
+    made of the same parts, and those without a twin ride instead of looking for a place on it.
+    """
     asked = keep.copy()
     if marks is not None:
         asked[marks.corners.ravel()] = True
     if mirror is not None:
         asked |= asked[mirror]
-    return [part for part in riders(mesh) if not asked[part].any()]
+    hanging = [part for part in loose(mesh) if not asked[part].any()]
+    theirs = dict(zip([part[0] for part in hanging], twins(mesh, hanging, target)))  # noqa: B905
+    small = [part for part in riders(mesh) if not asked[part].any()]
+    beside = [part for part in small if theirs[part[0]] is None]
+    owned = dict(zip([part[0] for part in beside], counterparts(mesh, beside, target)))  # noqa: B905
+    taken = {own[0] for own in theirs.values() if own is not None}
+    owned = {first: None if own is None or own[0] in taken else own for first, own in owned.items()}
+
+    paired = sum(own is not None for own in theirs.values())
+    parts, own_of = [], []
+    for part in hanging:
+        own = theirs[part[0]] if theirs[part[0]] is not None else owned.get(part[0])
+        if own is not None or part[0] in owned or 2 * paired > len(hanging):
+            parts.append(part)
+            own_of.append(own)
+    return parts, own_of
 
 
 def _solve(
@@ -304,7 +330,7 @@ def _solve(
     net, rest, movable = job.net, job.net.points, ~job.keep
     cells = Cells(net)
     stiff = Cells(net, SHEAR_COST_NODES)
-    borders = Borders(job.borders, target)
+    borders = Borders(job.borders, target, job.same_part)
     borders.pair(rest)
 
     def part_at(x: Points) -> Pulls:
@@ -340,7 +366,8 @@ def _solve(
         return x
 
     rough = range(len(nodes))
-    x = descend(rough, rest.copy())
+    x = _between(job, cells, borders, weight) if job.same_part else rest.copy()
+    x = descend(rough, x)
     if borders.pair(x):
         # a border led to its place vertex by vertex leaves the rows next to it hanging past it
         pulls = part_at(x)
@@ -356,6 +383,29 @@ def _solve(
     if job.twins is not None:
         x = _alike(net, x, job.twins)
     x[job.keep] = rest[job.keep]
+    return x
+
+
+def _between(job: _Job, cells: Cells, borders: Borders, weight: Values) -> Points:
+    """The net stretched evenly between its borders, each at the border it goes to, before the
+    target pulls: found vertex by vertex, a lock twice as long had all of its growth in the last
+    rows, the others were already held by the places next to them."""
+    x = job.net.points.copy()
+    free = np.flatnonzero(~job.keep)
+    if not len(borders.find(x).vertices):
+        return x
+    for _ in range(ROUNDS_NODES):
+        led = borders.find(x)
+        hold = np.zeros(len(x))
+        hold[led.vertices] = PULL_LAST * weight[led.vertices]
+        places = x.copy()
+        places[led.vertices] = led.places
+        matrix = (cells.matrix + sp.diags(hold)).tocsr()
+        factor = spla.splu(sp.csc_matrix(matrix[free][:, free] + 1e-10 * sp.identity(len(free))))
+        for _ in range(STEPS):
+            gap = cells.pull(cells.maps(x)) + hold[:, None] * places - matrix @ x
+            x = x.copy()
+            x[free] += factor.solve(gap[free])
     return x
 
 
