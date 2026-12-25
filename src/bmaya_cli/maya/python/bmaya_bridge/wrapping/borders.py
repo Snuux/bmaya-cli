@@ -102,6 +102,11 @@ class Borders:
         self._pairs = pairs([x[rim] for rim in self._mine], self._theirs, self._near)
         return self._pairs != before
 
+    def led(self) -> Index:
+        """The vertices of the borders that have a counterpart."""
+        ids = [self._mine[a][:, :2] for a, _ in self._pairs]
+        return np.unique(np.concatenate([np.empty((0, 2), dtype=np.int64), *ids]))
+
     def unpaired(self) -> Index:
         """The vertices of the borders where the target goes on."""
         paired = {a for a, _ in self._pairs}

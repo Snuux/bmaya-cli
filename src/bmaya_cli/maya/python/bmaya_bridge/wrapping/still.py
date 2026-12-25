@@ -27,6 +27,18 @@ MOSTLY = 0.5
 MOVED = 0.2
 """So far a border of the base goes in a morph, against its length: a mouth opened wide has 0.18."""
 
+HOLE_MOST = 0.5
+"""A hole is no longer around than this many diagonals: big cartoon eyes of a head have 0.38, the
+rim of a hair cap 1.1."""
+HOLE_SPREAD = 1.5
+"""One radius off the border the skin is so many times wider than the hole: eyes have 1.7 to 2.4,
+ends of sleeves, wrists and necks 1.0 to 1.3,"""
+HOLE_DEEP = 0.8
+"""and less than so many radii deep: eyes have 0.5, the ends of tubes about 1."""
+HOLE_RIM = 0.35
+"""The rim reaches this many radii from the border: both rows of a lid. At 0.5 lids stood off the
+lids of another head by 1.2 % of its size, at 0.2 the second row was still pulled flat."""
+
 
 def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
     """Vertices inside a pocket of the base: a mouth bag, eye sockets, a nostril.
@@ -136,6 +148,35 @@ def _along(points: Points, border: Index, step: float) -> Points:
     count = np.ceil(np.linalg.norm(way, axis=1) / step).astype(np.int64) + 1
     share = np.concatenate([np.arange(n) / n for n in count])
     return np.asarray(np.repeat(start, count, 0) + share[:, None] * np.repeat(way, count, 0))
+
+
+def round_holes(mesh: Mesh, borders: list[Index]) -> list[Index]:
+    """For each open border that is a hole in the skin, an eye without its eyeball, the vertices of
+    its rim: the edge of the lid and its thickness. Empty for a border where a tube ends, a wrist
+    or a sleeve: beyond a hole the skin spreads out, along a tube it goes on."""
+    lengths = adjacency(mesh, weighted=True)
+    out = []
+    for border in borders:
+        corners = np.unique(border[:, :2])
+        ends = mesh.points[border[:, :2]]
+        long = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
+        radius = long.sum() / (2.0 * np.pi)
+        out.append(np.empty(0, dtype=np.int64))
+        if long.sum() > HOLE_MOST * mesh.diagonal:
+            continue
+        middle = long @ ends.mean(axis=1) / long.sum()
+        away = dijkstra(lengths, directed=False, indices=corners, min_only=True, limit=2 * radius)
+        ring = np.flatnonzero((away > 0.75 * radius) & (away < 1.5 * radius))
+        if not len(ring):
+            continue
+        axis = np.linalg.svd(mesh.points[corners] - middle, full_matrices=False)[2][2]
+        off = mesh.points[np.concatenate([corners, ring])] - middle
+        high = off @ axis
+        wide = np.linalg.norm(off - high[:, None] * axis, axis=1)
+        spread = np.median(wide[len(corners) :]) / max(np.median(wide[: len(corners)]), 1e-30)
+        if spread > HOLE_SPREAD and np.median(np.abs(high[len(corners) :])) < HOLE_DEEP * radius:
+            out[-1] = np.flatnonzero(away <= HOLE_RIM * radius)
+    return out
 
 
 def aside(rest: Mesh, keep: Mask, feather: float, target: Surface) -> tuple[Points, Values]:

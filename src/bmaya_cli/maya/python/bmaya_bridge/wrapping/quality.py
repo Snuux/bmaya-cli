@@ -19,13 +19,13 @@ from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.evenness import spread_of
+from bmaya_bridge.wrapping.inside import inside_out
 from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.mesh import (
     Mesh,
     Points,
     adjacency,
     face_areas,
-    face_normals,
     sample_surface,
 )
 from bmaya_bridge.wrapping.net import Net
@@ -67,10 +67,6 @@ COVER_SAMPLES = 20000
 OWN = 0.15
 """What a part of a model has to cover lies within this share of its diagonal of it, wrapped: the
 strip `belongs` keeps past a cut end is 0.1."""
-
-ON_TARGET = 0.3
-"""A face lies on the target when its middle is this close, as a share of its own edges."""
-FACING_CANDIDATES = 64
 
 
 @dataclass
@@ -135,7 +131,7 @@ def measure(
     distance = surface.closest(result).distances / unit
     far = checked & (distance > LIMITS["distance_max"])
 
-    flipped = _flipped(mesh, wrapped, surface, checked)
+    flipped = inside_out(mesh, wrapped, surface, checked)
     flipped &= ~_inner_side(base, flipped)
     flipped_vertices = np.zeros(len(result), dtype=bool)
     flipped_vertices[mesh.triangles[flipped].ravel()] = True
@@ -228,30 +224,6 @@ def _worst_around(base: Net, values: NDArray[np.float64]) -> NDArray[np.float64]
     """Per vertex, the highest value among the polygons around it; 1 where there is none."""
     out = np.ones(len(base.points))
     np.maximum.at(out, base.indices, np.repeat(values, base.counts))
-    return out
-
-
-def _flipped(
-    base: Mesh, wrapped: Mesh, surface: Surface, pulled: NDArray[np.bool_]
-) -> NDArray[np.bool_]:
-    """The faces that are inside out.
-
-    A face lying on the target faces the way the target does there: the side of a big bulge
-    rightly looks elsewhere than the flat skin it grew from. Every other face is compared with
-    its own direction on the base: the edge of a lid turns into the eye socket beside the target.
-    """
-    after = face_normals(wrapped)
-    out = np.asarray(np.einsum("ij,ij->i", face_normals(base), after) < 0)
-
-    corners = wrapped.points[wrapped.triangles]
-    middles = corners.mean(axis=1)
-    size = np.linalg.norm(corners - np.roll(corners, -1, axis=1), axis=2).mean(axis=1)
-    near = ON_TARGET * size
-    ask = np.flatnonzero(pulled[base.triangles].all(axis=1) & (size > 0))
-    away = surface.closest(middles[ask]).distances
-    ask, away = ask[away <= near[ask]], away[away <= near[ask]]
-    same = surface.closest(middles[ask], FACING_CANDIDATES, facing=after[ask]).distances
-    out[ask] = same > np.maximum(2 * away, near[ask])
     return out
 
 
