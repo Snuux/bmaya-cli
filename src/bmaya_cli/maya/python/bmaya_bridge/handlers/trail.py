@@ -9,8 +9,8 @@ from bmaya_bridge import framespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _sampling
 from bmaya_bridge.handlers._common import display_name, frame, resolve, split_names
+from bmaya_bridge.handlers._drivers import driver_curves
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
-from bmaya_bridge.handlers.motion import driver_curves
 from bmaya_bridge.projection import Vec, View, inside, project
 
 if TYPE_CHECKING:

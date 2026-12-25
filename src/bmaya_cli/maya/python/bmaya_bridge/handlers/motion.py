@@ -7,7 +7,13 @@ from maya import cmds
 
 from bmaya_bridge import framespec, motioncheck, motioncompare, motionlayout
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _motionagainst, _motionreport, _motionsheet, _sampling
+from bmaya_bridge.handlers import (
+    _motionagainst,
+    _motionreport,
+    _motionsheet,
+    _motionstage,
+    _sampling,
+)
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -23,13 +29,13 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
+from bmaya_bridge.handlers._drivers import driver_curves
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
 from bmaya_bridge.motionreport import Report
 
 MAX_NODES = 200
 MAX_FRAMES = 1000
-UPSTREAM_LIMIT = 5000
 VALUE_LIMIT = 3000
 DIGITS = {"doubleLinear": 2, "doubleAngle": 1}
 MOTION_STEP = 2.0
@@ -169,11 +175,6 @@ def pick_frames(params: dict[str, Any]) -> tuple[list[float], str]:
     return frames, clip
 
 
-def ancestors(path: str) -> list[str]:
-    parts = path.split("|")
-    return ["|".join(parts[:index]) for index in range(2, len(parts))]
-
-
 def common_root(paths: list[str]) -> str:
     """The deepest node above or at every path; "" when they share none or it is the only one."""
     split = [path.split("|") for path in paths]
@@ -190,42 +191,6 @@ def common_root(paths: list[str]) -> str:
 
 def world_track(count: int) -> motioncheck.Track:
     return motioncheck.Track("", "world", [(0.0, 0.0, 0.0)] * count, [(0.0, 0.0, 0.0, 1.0)] * count)
-
-
-def driver_curves(paths: list[str], source: str) -> list[str]:
-    if source == "scene":
-        return cmds.ls(type=list(TIME_CURVE_TYPES)) or []
-    nodes = set(paths)
-    for path in paths:
-        nodes.update(ancestors(path))
-    for handle in cmds.ls(type="ikHandle", long=True) or []:
-        chain = cmds.ls(cmds.ikHandle(handle, query=True, jointList=True) or [], long=True)
-        if nodes.intersection(chain or []):
-            nodes.add(handle)
-            nodes.update(ancestors(handle))
-    return upstream_curves(nodes)
-
-
-def upstream_curves(start: set[str]) -> list[str]:
-    """Time curves feeding the nodes through any chain of connections (constraints, IK).
-
-    listHistory is no use here: on a transform it returns only its shape's history.
-    """
-    seen = set(start)
-    level = sorted(start)
-    curves = []
-    while level and len(seen) < UPSTREAM_LIMIT:
-        sources = cmds.listConnections(level, source=True, destination=False) or []
-        level = []
-        for node in cmds.ls(unique(sources), long=True) or []:
-            if node in seen:
-                continue
-            seen.add(node)
-            if cmds.nodeType(node) in TIME_CURVE_TYPES:
-                curves.append(node)
-            else:
-                level.append(node)
-    return curves
 
 
 def curve_data(curve: str) -> motioncheck.Curve | None:
@@ -336,8 +301,6 @@ def sampled_tracks(
 
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
-    from bmaya_bridge.handlers import _motionstage  # it imports viewport, which imports this module
-
     target = text_param(params, "save")
     image = bool_param(params, "image")
     nodes, source = pick_nodes(params)

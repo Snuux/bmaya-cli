@@ -15,6 +15,7 @@ MAX_DEPTH = 8
 MAX_SOURCES = 8
 DRIVER_LIMIT = 30
 TARGET_LIMIT = 60
+UPSTREAM_LIMIT = 5000
 
 
 def short(plug: str) -> str:
@@ -243,3 +244,44 @@ def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list
                 "the pose they have now, so drive them in the engine"
             )
     return issues
+
+
+def ancestors(path: str) -> list[str]:
+    parts = path.split("|")
+    return ["|".join(parts[:index]) for index in range(2, len(parts))]
+
+
+def driver_curves(paths: list[str], source: str) -> list[str]:
+    if source == "scene":
+        return cmds.ls(type=list(TIME_CURVES)) or []
+    nodes = set(paths)
+    for path in paths:
+        nodes.update(ancestors(path))
+    for handle in cmds.ls(type="ikHandle", long=True) or []:
+        chain = cmds.ls(cmds.ikHandle(handle, query=True, jointList=True) or [], long=True)
+        if nodes.intersection(chain or []):
+            nodes.add(handle)
+            nodes.update(ancestors(handle))
+    return upstream_curves(nodes)
+
+
+def upstream_curves(start: set[str]) -> list[str]:
+    """Time curves feeding the nodes through any chain of connections (constraints, IK).
+
+    listHistory is no use here: on a transform it returns only its shape's history.
+    """
+    seen = set(start)
+    level = sorted(start)
+    curves = []
+    while level and len(seen) < UPSTREAM_LIMIT:
+        sources = cmds.listConnections(level, source=True, destination=False) or []
+        level = []
+        for node in cmds.ls(list(dict.fromkeys(sources)), long=True) or []:
+            if node in seen:
+                continue
+            seen.add(node)
+            if cmds.nodeType(node) in TIME_CURVES:
+                curves.append(node)
+            else:
+                level.append(node)
+    return curves
