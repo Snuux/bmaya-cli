@@ -35,6 +35,11 @@ ADVICE = {
         "TARGET has nothing where these vertices are, or has it elsewhere. Elsewhere: {pin}. "
         "Nothing: leave the part in BASE's shape with --free and a set of its faces."
     ),
+    "edge": (
+        "An open edge of BASE (a hem, a lip, a lid) stops beside the edge of TARGET it belongs to. "
+        "Lead it with a line: two or three points along the edge on both meshes, joined with "
+        "--line NAME=A,B,C (`bmaya guide wrap`, Points)."
+    ),
     "uncovered": (
         "TARGET goes on where BASE did not follow. A part of the shape: {pin}, at its end. "
         "Something BASE has no polygons for (hair, a prop, clothes): delete it from TARGET, or "

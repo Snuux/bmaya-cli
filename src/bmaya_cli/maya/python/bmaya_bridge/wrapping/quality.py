@@ -88,6 +88,14 @@ class Quality:
         return not self.problems
 
 
+def _off_the_edge(wrapped: Surface, target: Surface) -> tuple[NDArray[np.int64], Points]:
+    """The vertices of the open borders that have their own border on the target, and how far each
+    is from it. A hem that stops short lies on the target all the same."""
+    borders = Borders(rims(wrapped), target)
+    borders.pair(wrapped.mesh.points)
+    return borders.off(wrapped.mesh.points)
+
+
 def _to_cover(wrapped: Surface, target: Surface) -> Mesh:
     """What of the target the wrapped base has to cover: all of it, but for a part of a model that
     ends in a cut where the target goes on (a hand on a whole figure) only its own part."""
@@ -157,6 +165,9 @@ def measure(
     back = Surface(wrapped)
     samples, _, _ = sample_surface(_to_cover(back, surface), COVER_SAMPLES)
     reached = back.closest(samples)
+    short = np.zeros(len(result), dtype=bool)
+    edge, from_edge = _off_the_edge(back, surface)
+    short[edge] = checked[edge] & (from_edge / unit > GAP)
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)
     metrics["uncovered"] = round(100.0 * float(bare.sum()) / max(int(counted.sum()), 1), 2)
@@ -180,6 +191,7 @@ def measure(
     uneven = checked & (jump > UNEVEN) & (metrics["jump_p95"] > LIMITS["jump_p95"])
     for kind, mask, badness in (
         ("far", far, distance),
+        ("edge", short, distance),
         ("uncovered", uncovered, distance),
         ("coarse", coarse, distance),
         ("flipped", flipped_vertices, distance),
@@ -253,7 +265,10 @@ def _inner_side(base: Net, flipped: NDArray[np.bool_]) -> NDArray[np.bool_]:
     first, second = through(base).T
     inner[first[~wrong[second]]] = True
     inner[second[~wrong[first]]] = True
-    return np.asarray(inner[triangles].all(axis=1))
+    fold = np.ones(len(base.points), dtype=bool)
+    fold[first] = fold[second] = False
+    corners = inner[triangles]
+    return np.asarray(corners.any(axis=1) & (corners | fold[triangles]).all(axis=1))
 
 
 def _spots(

@@ -57,7 +57,7 @@ bmaya wrap hand scan -o check.png
 bmaya wrap hand scan --onto "scan.f[2000:5200]" -o check.png    # you know where: faces of TARGET, or a set of them
 ```
 
-BASE finds its place, turn and size by its shape; `fit.how` says `part`. When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose.
+BASE finds its place, turn and size by its shape; `fit.how` says `part`. A left hand goes onto the left hand of the figure; for the right one wrap a mirrored copy (`bmaya mirror hand --name hand_r`). When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose.
 
 **Clothes or hair onto another shape of the same thing** (a skirt onto a sculpted skirt, a hair cap onto a hair lump)
 
@@ -92,6 +92,7 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
 - `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. For a part of a model on a bigger TARGET (a hand on a whole figure) only the part's own piece of TARGET counts. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
+- `edge` in `problems`: an open edge of BASE (a hem, a lip, a lid) lies on TARGET but more than 1% beside the edge of TARGET it belongs to. A line along it leads it there (see Points).
 - `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few at fingertips and toes are common; dozens mean a bad fit.
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
 - `quality.jump_p95`: how many times a face differs in size from its neighbor, again against BASE. Above 1.3 the mesh reads as patches: `uneven`.
