@@ -225,7 +225,7 @@ class PointSession:
         if not kinds:
             return
         sim = placement.fit.transform
-        other = Reading(placement.target)
+        other = Reading(placement.whole)
         for kind in kinds:
             try:
                 found = match(self.reading, other, kind)
@@ -420,7 +420,8 @@ class PointSession:
         return rows
 
     def traces(self, placement: Placement) -> list[Trace]:
-        """Every line as it runs on the base and on the placed target, for the sheet."""
+        """Every line whose points all have a landing, as it runs on the base and on the placed
+        target, for the sheet."""
         from bmaya_bridge.wrapping.points import facing_view
         from bmaya_bridge.wrapping.surface import Surface
 
@@ -429,6 +430,8 @@ class PointSession:
         surface = Surface(placement.target)
         traces = []
         for name, through in self.pairs.lines.items():
+            if any(point not in self.pairs.target for point in through):
+                continue
             line = _wrappoints.base_line(self.pairs, name, self.base_mesh)
             spans = line.spans(self.base_net)
             row = np.concatenate([spans[0][:1], *(span[1:] for span in spans)])
@@ -541,4 +544,5 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         except BridgeError as exc:
             drawn = f"`bmaya wrap {session.pair} --points -o pairs.png` draws it."
             raise sheet_failed("The points are done and kept", exc, drawn) from exc
+    summary["points"] = summary.pop("points")  # last: forty rows hide what comes after them
     return summary

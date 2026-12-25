@@ -38,6 +38,11 @@ HOLE_DEEP = 0.8
 HOLE_RIM = 0.35
 """The rim reaches this many radii from the border: both rows of a lid. At 0.5 lids stood off the
 lids of another head by 1.2 % of its size, at 0.2 the second row was still pulled flat."""
+HOLE_SKIN = 1.0
+"""The skin around a hole reaches this many radii from its border: the lids out to the socket.
+Held so on the bulge of a shut eye, the eyes of the two scanned bodies of the stand stand within
+1.1 and 0.2 degrees of level, and within 0.9 and 1.8 at 1.5 and 2 radii; at 0.6 the skin beyond
+slid as before and turned them by 9.8 and 3.7 degrees."""
 
 
 def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
@@ -150,10 +155,11 @@ def _along(points: Points, border: Index, step: float) -> Points:
     return np.asarray(np.repeat(start, count, 0) + share[:, None] * np.repeat(way, count, 0))
 
 
-def round_holes(mesh: Mesh, borders: list[Index]) -> list[Index]:
-    """For each open border that is a hole in the skin, an eye without its eyeball, the vertices of
-    its rim: the edge of the lid and its thickness. Empty for a border where a tube ends, a wrist
-    or a sleeve: beyond a hole the skin spreads out, along a tube it goes on."""
+def round_holes(mesh: Mesh, borders: list[Index], reach: float = HOLE_RIM) -> list[Index]:
+    """For each open border that is a hole in the skin, an eye without its eyeball, the vertices
+    within `reach` radii of it along the skin: its rim, the edge of the lid and its thickness.
+    Empty for a border where a tube ends, a wrist or a sleeve: beyond a hole the skin spreads
+    out, along a tube it goes on."""
     lengths = adjacency(mesh, weighted=True)
     out = []
     for border in borders:
@@ -175,7 +181,7 @@ def round_holes(mesh: Mesh, borders: list[Index]) -> list[Index]:
         wide = np.linalg.norm(off - high[:, None] * axis, axis=1)
         spread = np.median(wide[len(corners) :]) / max(np.median(wide[: len(corners)]), 1e-30)
         if spread > HOLE_SPREAD and np.median(np.abs(high[len(corners) :])) < HOLE_DEEP * radius:
-            out[-1] = np.flatnonzero(away <= HOLE_RIM * radius)
+            out[-1] = np.flatnonzero(away <= reach * radius)
     return out
 
 

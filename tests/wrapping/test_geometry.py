@@ -11,7 +11,8 @@ from bmaya_bridge.wrapping.mesh import (
     triangulate_polygons,
     weld,
 )
-from bmaya_bridge.wrapping.surface import closest_on_triangles, prepare_target
+from bmaya_bridge.wrapping.points import mirror_spot, parse_spec, resolve
+from bmaya_bridge.wrapping.surface import closest_on_triangles, prepare_target, without_specks
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
@@ -65,6 +66,43 @@ def test_mirror_twins_pair_a_symmetric_mesh() -> None:
     on_plane = np.abs(mesh.points[:, 0]) < 1e-9
     assert on_plane.sum() > 2
     assert np.array_equal(twin[on_plane], np.flatnonzero(on_plane))
+
+
+def shut_lips() -> Mesh:
+    """Two sheets, one above the other, that touch along y = 0 and are not joined there."""
+    points, triangles = [], []
+    for up in (1.0, -1.0):
+        first = len(points)
+        points += [[x, up * y, 0.0] for y in (0.0, 1.0) for x in (-2.0, -1.0, 0.0, 1.0, 2.0)]
+        for k in range(4):
+            a, b, c, d = (first + at for at in (k, k + 1, k + 6, k + 5))
+            triangles += [[a, b, c], [a, c, d]] if up > 0 else [[a, c, b], [a, d, c]]
+    order = [0, 11, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 12, 13, 14, 15, 16, 17, 18, 19]
+    return Mesh.of(np.array(points)[order], np.argsort(order)[np.array(triangles)])
+
+
+def test_mirror_twins_stay_on_their_own_lip_where_two_lips_touch() -> None:
+    mesh = shut_lips()
+    upper = np.zeros(len(mesh.points), dtype=bool)
+    upper[mesh.triangles[:8]] = True
+
+    twin, found = mirror_twins(mesh)
+
+    assert found.all()
+    assert np.array_equal(upper, upper[twin])
+    assert np.allclose(mesh.points[twin] * [-1, 1, 1], mesh.points)
+
+
+def test_a_point_on_a_lower_lip_mirrors_onto_the_lower_lip() -> None:
+    mesh = shut_lips()
+    lower = np.unique(mesh.triangles[8:])
+    for vertex in lower[mesh.points[lower, 1] == 0.0]:
+        spot = resolve(parse_spec(f"vtx:{vertex}"), mesh, None, 0.1)
+
+        twin = mirror_spot(mesh, spot)
+
+        assert twin.corner(mesh) in lower
+        assert np.allclose(twin.on(mesh) * [-1, 1, 1], mesh.points[vertex])
 
 
 def shortest_edge(mesh: Mesh, vertex: int) -> float:
@@ -184,6 +222,33 @@ def test_prepare_target_turns_an_inside_out_part_outward() -> None:
     t = ready.triangles
     volume = np.einsum("ij,ij->i", p[t[:, 0]], np.cross(p[t[:, 1]], p[t[:, 2]])).sum() / 6
     assert volume == pytest.approx(1.0)
+
+
+def test_surfaces_that_only_touch_are_not_welded() -> None:
+    """An eyeball that touched its lid at one vertex became one part with the face."""
+    size = len(cube().points)
+    beside = cube().moved(cube().points + np.ptp(cube().points, axis=0))
+    touching = Mesh(
+        np.concatenate([cube().points, beside.points]),
+        np.concatenate([cube().triangles, beside.triangles + size]),
+    )
+
+    assert len(prepare_target(touching).points) == 2 * size
+
+
+def test_specks_are_dropped_and_a_model_made_of_small_pieces_is_not() -> None:
+    def pieces(count: int, size: float) -> list[Mesh]:
+        return [cube().moved(size * cube().points + [3.0 + k, 0, 0]) for k in range(count)]
+
+    def joined(parts: list[Mesh]) -> Mesh:
+        first = np.cumsum([0, *(len(part.points) for part in parts)])
+        triangles = [part.triangles + at for part, at in zip(parts, first)]  # noqa: B905
+        return Mesh(np.concatenate([part.points for part in parts]), np.concatenate(triangles))
+
+    locks = joined(pieces(300, 0.5))
+
+    assert len(without_specks(joined([cube(), *pieces(5, 0.05)])).points) == len(cube().points)
+    assert without_specks(locks) is locks
 
 
 def test_umeyama_recovers_a_similarity() -> None:

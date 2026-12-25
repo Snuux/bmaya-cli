@@ -25,6 +25,7 @@ from bmaya_bridge.wrapping.mesh import (
     adjacency,
     edges,
     face_normals,
+    mirror_twins,
     vertex_normals,
 )
 from bmaya_bridge.wrapping.surface import Surface
@@ -280,6 +281,19 @@ def mirrored_name(name: str) -> str | None:
 
 
 def mirror_spot(mesh: Mesh, spot: Spot, axis: int = 0) -> Spot:
+    """The spot across the middle: on the same corners by their twins, else the nearest place. The
+    nearest vertex to a corner of a shut lower lip may be one of the upper lip."""
+    twins, found = mirror_twins(mesh, axis)
+    used = spot.weights > 0
+    corners = spot.vertices(mesh)[used]
+    if found[corners].all():
+        same = np.isin(mesh.triangles, twins[corners])
+        whole = np.flatnonzero(same.sum(axis=1) == used.sum())
+        if len(whole):
+            share = dict(zip(twins[corners].tolist(), spot.weights[used]))  # noqa: B905
+            triangle = int(whole[0])
+            weights = [share.get(int(corner), 0.0) for corner in mesh.triangles[triangle]]
+            return Spot(triangle, np.array(weights))
     flip = spot.on(mesh)
     flip[axis] = -flip[axis]
     return spot_at(mesh, flip)

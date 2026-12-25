@@ -4,9 +4,22 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from bmaya_bridge.wrapping.face import DOUBTED, LINES, Face, lines_on_rims, paired, read_face
+from bmaya_bridge.wrapping import engine, surface
+from bmaya_bridge.wrapping.align import Similarity
+from bmaya_bridge.wrapping.face import (
+    DOUBTED,
+    LINES,
+    ON_RIM,
+    Face,
+    lines_on_rims,
+    paired,
+    read_face,
+    rows,
+    with_corners_of,
+)
 from bmaya_bridge.wrapping.frame import Frame, Seen
-from bmaya_bridge.wrapping.landmarks import Reading, kind_of, match
+from bmaya_bridge.wrapping.landmarks import Reading, hints, kind_of, match
+from bmaya_bridge.wrapping.lids import rows_onto
 from bmaya_bridge.wrapping.mesh import Mesh, Points
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.points import CHECK_BELOW
@@ -29,9 +42,9 @@ NEAR = 0.04
 """Two cells of the built mesh, in head lengths: the rim of its slit is no sharper than that."""
 
 
-def built(mouth: bool = True) -> Mesh:
+def built(mouth: bool = True, shut: bool = False) -> Mesh:
     def shape(p: Points) -> Points:
-        return head_sdf(p, mouth=mouth)
+        return head_sdf(p, mouth=mouth, shut=shut)
 
     points, quads = surface_nets(shape, 0.005, LOW, HIGH)
     return quads_to_mesh(points, quads)
@@ -137,6 +150,20 @@ def test_sockets_without_an_opening_and_a_shut_mouth_are_not_named(face: Face) -
     assert "nose_tip" in shut.places
 
 
+def test_eyes_shut_and_smoothed_over_are_not_named_and_the_base_knows_it(holed: Mesh) -> None:
+    smooth = turned(built(shut=True))
+
+    led = hints(holed, smooth)
+
+    assert not [name for name in read_face(smooth).places if "eye" in name or "lid" in name]
+    assert not [name for name in led.names if "eye" in name or "lid" in name]
+    unseen = holed.points[led.unseen] @ TURN
+    eyes = np.abs(unseen) * [1.0, 0.0, 0.0] + unseen * [0.0, 1.0, 1.0]
+    assert len(led.unseen) == 8
+    assert (np.linalg.norm(eyes - EYE, axis=1) < 2.0 * HOLE).all()
+    assert not len(hints(holed, holed).unseen)
+
+
 def test_eyes_that_are_holes_have_corners_lids_and_lines(holed: Mesh) -> None:
     face = read_face(holed)
 
@@ -148,15 +175,23 @@ def test_eyes_that_are_holes_have_corners_lids_and_lines(holed: Mesh) -> None:
     assert face.places["eye_inner_l"].sure >= CHECK_BELOW
 
 
+def with_balls(skin: Mesh, balls: list[tuple[Points, float]]) -> Mesh:
+    points, triangles = [skin.points], [skin.triangles]
+    for middle, radius in balls:
+        more, faces = ball(middle, radius, sum(len(each) for each in points))
+        points.append(more)
+        triangles.append(faces)
+    return Mesh.of(np.concatenate(points), np.concatenate(triangles))
+
+
 def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: Mesh) -> None:
-    points, triangles = [holed.points], [holed.triangles]
-    for flip in (np.ones(3), RIGHT):
-        behind = (EYE - [0.0, 0.0, 0.026]) * flip
-        for middle, radius in ((behind, 0.02), ((EYE + [0.0, 0.022, 0.012]) * flip, 0.008)):
-            more, faces = ball(middle @ TURN.T, radius, sum(len(each) for each in points))
-            points.append(more)
-            triangles.append(faces)
-    whole = Mesh.of(np.concatenate(points), np.concatenate(triangles))
+    eyeball, brow = EYE - [0.0, 0.0, 0.026], EYE + [0.0, 0.022, 0.012]
+    balls = [
+        ((middle * flip) @ TURN.T, radius)
+        for flip in (np.ones(3), RIGHT)
+        for middle, radius in ((eyeball, 0.02), (brow, 0.008))
+    ]
+    whole = with_balls(holed, balls)
 
     face = read_face(whole)
 
@@ -165,6 +200,22 @@ def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: M
     assert off(whole, face, "lid_bottom_r", rim["lid_bottom"]) < 0.03
     assert off(whole, face, "eye_outer_r", rim["eye_outer"]) < NEAR
     assert face.places["lid_top_r"].vertex < len(holed.points)
+
+
+def test_eyes_are_read_by_eyeballs_too_small_to_be_laid_onto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The eyeballs were dropped with the specks before the face was read."""
+    monkeypatch.setattr(surface, "SPECK", 0.1)
+    head = built()
+    behind = EYE - [0.0, 0.0, 0.026]
+    target = with_balls(head, [(behind, 0.02), (behind * RIGHT, 0.02)])
+    base = with_eye_holes(head)
+    net = Net.of(base.points, np.full(len(base.triangles), 3), base.triangles.ravel())
+
+    found = engine.run(net, target, transform=Similarity.identity()).extra["found"]
+
+    assert {"eye_inner_l", "eye_outer_l", "lid_top_r", "lid_bottom_r"} <= set(found)
 
 
 def test_a_target_is_read_where_the_base_stands_and_paired_by_name(head: Mesh) -> None:
@@ -216,3 +267,65 @@ def test_a_line_is_offered_where_a_row_of_edges_runs_along_the_rim(holed: Mesh) 
     assert {"lid_upper_l", "lid_lower_l", "lid_upper_r", "lid_lower_r"} <= set(offered)
     far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
     assert not lines_on_rims(Face(face.frame, face.places, far, face.read), net)
+
+
+def test_a_row_of_edges_runs_along_each_lid_from_corner_to_corner(holed: Mesh) -> None:
+    face = read_face(holed)
+
+    found = rows(face, holed)
+
+    assert set(found) == set(LINES)
+    for name, row in found.items():
+        assert [row[0], row[-1]] == [face.places[LINES[name][k]].vertex for k in (0, 2)]
+        away = np.linalg.norm(holed.points[row][:, None] - face.rims[name][None], axis=2).min(
+            axis=1
+        )
+        assert away.max() < ON_RIM * face.frame.unit, name
+    far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
+    assert not rows(Face(face.frame, face.places, far, face.read), holed)
+
+
+def test_a_corner_read_too_far_in_moves_out_to_where_the_lids_of_the_net_meet() -> None:
+    columns, levels = 14, np.array([0.012, 0.0, -0.015, -0.027])
+    x, y = np.meshgrid(0.012 * np.arange(columns), levels)
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    quads = [
+        [row * columns + at + step for step in (0, columns, columns + 1, 1)]
+        for row in range(3)
+        for at in range(columns - 1)
+        if row != 1 or not 1 <= at < 11
+    ]
+    mesh = quads_to_mesh(points, np.array(quads))
+    start, meet, misread = columns + 1, columns + 11, 2 * columns + 9
+    face = flat_face(points[columns + 1 : columns + 12], points[columns + 6])
+    ends = {"eye_inner_l": start, "eye_outer_l": misread}
+    places = face.places | {name: Seen(points[at], at, 1.0) for name, at in ends.items()}
+    wrong = Face(face.frame, places, face.rims, face.read)
+
+    fixed = with_corners_of(wrong, mesh)
+
+    assert not rows(wrong, mesh)
+    assert [fixed.places[name].vertex for name in ends] == [start, meet]
+    assert len(rows(fixed, mesh)) == 1
+
+
+def test_lids_are_led_onto_an_eye_in_the_same_state_with_both_corners_sure(holed: Mesh) -> None:
+    face = read_face(holed)
+    landings = {name: seen.point for name, seen in face.places.items()}
+    shut = Face(face.frame, face.places, face.rims, face.read | {"eye_l": "shut"})
+    unsure = {name: at for name, at in landings.items() if name != "eye_outer_r"}
+
+    assert set(rows_onto(face, face, holed, landings)) == set(LINES)
+    assert not [name for name in rows_onto(face, shut, holed, landings) if name.endswith("_l")]
+    assert not [name for name in rows_onto(face, face, holed, unsure) if name.endswith("_r")]
+    for name, row in rows_onto(face, face, holed, landings).items():
+        first = landings[LINES[name][0]]
+        assert np.linalg.norm(row.onto[0] - first) < np.linalg.norm(row.onto[-1] - first), name
+
+
+def test_a_face_leads_a_wrap_without_points_by_its_sure_places_and_its_lids(holed: Mesh) -> None:
+    led = hints(holed, holed)
+
+    assert led.marks is not None and led.rims is not None
+    assert {"nose_tip", "eye_inner_l", "lid_upper_l", "lid_lower_r"} <= set(led.names)
+    assert len(led.rims.rows) == len(LINES)

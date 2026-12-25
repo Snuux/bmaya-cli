@@ -26,7 +26,7 @@ Look at the hands, the armpits and the face. Clothes and hair on the scan are sk
 bmaya wrap head other_head -o check.png --views front,right
 ```
 
-Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
+Eyes, teeth and brows ride along by themselves. TARGET without the neck BASE has: `--hold` the faces of the neck, and it still fits its body. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
 
 ```bash
 bmaya wrap head other_head --add face -o pairs.png            # nose, chin, ears, eyes, lips and their lines
@@ -112,7 +112,7 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 
 ## Points
 
-When BASE and TARGET are each a hand alone, a wrap with no set points finds the fingers on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. A body is not led this way: its ends lie where the nearest skin is the right one already, and it did not get better on any body tried. With `--morph`, or once a point is set, nothing is found by itself.
+When BASE and TARGET are each a hand alone, a wrap with no set points finds the fingers on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. A body is not led this way: its ends lie where the nearest skin is the right one already, and it did not get better on any body tried. A face is led, alone or on its body, when both meshes show one: by the places both show and the wrap is sure of (nose, chin, ears, corners of eyes and mouth, lids, lips), and `found` names them. Where both faces have an opening in the same state, both eyes open or both mouths shut, the lids and lips of BASE are laid rim on rim onto TARGET's, free to slide along it, and `found` names those rows too (`lid_upper_l`, `lip_lower`). An opening only one face shows, or one open and one shut, is left as the nearest skin puts it, and so is a lid whose row of edges does not run from corner to corner; set points there (`--add face`). With `--morph`, or once a point is set, nothing is found by itself.
 
 Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. A point is a spot on BASE and where it lands on TARGET. Both are kept on the two meshes in the scene (an attribute `mwrapPoints`), so the next `bmaya wrap BASE TARGET` uses them. Only `set` points pin the wrap.
 

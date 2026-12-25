@@ -14,7 +14,10 @@ from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.csgraph import connected_components
 
+from bmaya_bridge.wrapping.corners import corners, matched
+from bmaya_bridge.wrapping.evenness import stretch
 from bmaya_bridge.wrapping.mesh import Index, Points
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.surface import Surface
 
 ALIKE = 2.0
@@ -23,6 +26,9 @@ NEAR = 0.1
 """And they lie this close to each other on average, against the longer one. The right pairs of the
 stand have up to 0.08, a chance hole in a scan had 0.19; a round border moved by half its width
 has 0.1."""
+NEAR_PAST = 0.25
+"""And this close when all of a border lies past the end of the target: a plain sleeve longer than
+the cuff it is led to had 0.19."""
 SAME_WAY = 0.5
 """And both surfaces end the same way there, as the mean cosine: the right pairs have 0.6 and more.
 A plain sleeve near the rolled end of another has -0.5, and turned itself inside out."""
@@ -30,6 +36,9 @@ FOLDED = -0.8
 """Cloth ends in a fold where its two sides look this much apart, as the cosine: 143 degrees."""
 HEM_EDGES = 8
 """A fold shorter than this many edges is a crease, not a hem."""
+CRUSHED = 0.5
+"""A border was led onto a wrong one when the polygons beside it lost more than half of their short
+side: a neck pressed into the opening of a head cut at the jaw had 0.38 left, right pairs 0.64."""
 FAR = 1e6
 
 
@@ -72,7 +81,8 @@ def hems(surface: Surface) -> list[Index]:
 
 @dataclass(frozen=True)
 class Led:
-    """Border vertices of the base, their places on the target's borders and its direction there."""
+    """Border vertices of the base, their places on the target's borders and its direction there,
+    0 at a corner."""
 
     vertices: Index
     places: Points
@@ -82,15 +92,33 @@ class Led:
 class Borders:
     """`mine` are the borders of the base that may move, as edges of the solved part. With
     `same_part` the target is this very part and nothing else, so its borders are the base's however
-    far away they are: the end of a lock twice as long."""
+    far away they are: the end of a lock twice as long. The `refused` of `mine` have no pair."""
 
-    def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
+    def __init__(
+        self,
+        mine: list[Index],
+        target: Surface,
+        same_part: bool = False,
+        refused: frozenset[int] = frozenset(),
+    ) -> None:
         self._mine = mine
+        self.refused = refused
         self._whole = same_part
+        self._target = target
         self._near = np.inf if same_part else NEAR
+        self._far: set[int] = set()
         self._corners = [*rims(target), *hems(target)] if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
+        self._their_turns = (
+            [] if same_part else [corners(rim[:, :2], target.mesh.points) for rim in self._corners]
+        )
         self._pairs: list[tuple[int, int]] = []
+        self._turns: list[tuple[Index, Points]] = []
+
+    @property
+    def far(self) -> bool:
+        """Whether a border of the base goes to its pair from well past the end of the target."""
+        return len(self._far) > 0
 
     def pair(self, x: Points) -> bool:
         """Settle which border goes to which, one to one, by where they lie now.
@@ -99,8 +127,52 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = pairs([x[rim] for rim in self._mine], self._theirs, self._near)
+        open_ = [a for a in range(len(self._mine)) if a not in self.refused]
+        found = pairs([x[self._mine[a]] for a in open_], self._theirs, self._near)
+        self._pairs = [(open_[a], b) for a, b in found]
+        reached = [] if self._whole else self._reached(x, open_)
+        self._pairs += reached
+        self._far = {a for a, _ in (self._pairs if self._whole else reached)}
+        self._turns = (
+            []
+            if self._whole
+            else [
+                matched(corners(self._mine[a][:, :2], x), self._their_turns[b])
+                for a, b in self._pairs
+            ]
+        )
         return self._pairs != before
+
+    def _reached(self, x: Points, open_: list[int]) -> list[tuple[int, int]]:
+        """The pairs of the borders left over that lie past the end of the target."""
+        mine = [a for a in open_ if a not in {a for a, _ in self._pairs}]
+        theirs = [b for b in range(len(self._theirs)) if b not in {b for _, b in self._pairs}]
+        found = []
+        for a, b in pairs(
+            [x[self._mine[a]] for a in mine], [self._theirs[b] for b in theirs], NEAR_PAST
+        ):
+            hits = self._target.closest(x[np.unique(self._mine[mine[a]][:, :2])])
+            corners = self._target.mesh.triangles[hits.triangles]
+            at_end = np.isin(corners, self._corners[theirs[b]][:, :2]).any(axis=1)
+            if (at_end & self._target.on_open_border(hits)).all():
+                found.append((mine[a], theirs[b]))
+        return found
+
+    def crushed(self, net: Net, x: Points) -> frozenset[int]:
+        """The borders that have a pair, and the polygons beside them pressed flat against it.
+        Never those of the very same part: a lock three times as long is drawn thin there."""
+        if self._whole:
+            return frozenset()
+        most, least, known = stretch(net.points, x, net.counts, net.indices)
+        left = least / np.median(np.sqrt(most * least)[known])
+        starts = np.cumsum(net.counts) - net.counts
+        found = set()
+        for a, _ in self._pairs:
+            on_rim = np.isin(net.indices, self._mine[a][:, :2])
+            beside = np.logical_or.reduceat(on_rim, starts) & known
+            if beside.any() and np.median(left[beside]) < CRUSHED:
+                found.add(a)
+        return frozenset(found)
 
     def led(self) -> Index:
         """The vertices of the borders that have a counterpart."""
@@ -116,16 +188,23 @@ class Borders:
     def find(self, x: Points) -> Led:
         """The border vertices of the base that have a border of the target to go to."""
         ids_of = [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs]
-        if not self._whole:
-            return self._lead(x, ids_of, [x[ids] for ids in ids_of])
-        # from far away the closest place of every vertex is one and the same corner, and the
-        # border would shut: each looks from where it is once its border is put over the other
         seen = []
         for (a, b), ids in zip(self._pairs, ids_of):  # noqa: B905
-            mine, theirs = x[self._mine[a]], self._theirs[b]
-            grown = _lengths([theirs])[0] / max(_lengths([mine])[0], 1e-30)
-            seen.append(_middle(theirs) + grown * (x[ids] - _middle(mine)))
-        return self._lead(x, ids_of, seen)
+            from_ = x[ids]
+            if a in self._far:
+                # from far away the closest place of every vertex is one and the same corner, and
+                # the border would shut: each looks from where it is once its border is put over
+                # the other
+                mine, theirs = x[self._mine[a]], self._theirs[b]
+                grown = _lengths([theirs])[0] / max(_lengths([mine])[0], 1e-30)
+                from_ = _middle(theirs) + grown * (from_ - _middle(mine))
+            seen.append(from_)
+        led = self._lead(x, ids_of, seen)
+        for vertices, places in self._turns:
+            order = np.argsort(led.vertices)
+            at = order[np.searchsorted(led.vertices, vertices, sorter=order)]
+            led.places[at], led.along[at] = places, 0.0
+        return led
 
     def off(self, x: Points) -> tuple[Index, NDArray[np.float64]]:
         """The vertices of the paired borders and how far each is from the border it belongs to."""

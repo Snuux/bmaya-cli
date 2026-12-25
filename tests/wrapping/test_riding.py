@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from bmaya_bridge.wrapping import engine, surface
+from bmaya_bridge.wrapping.align import Similarity
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.mesh import Mesh, Points, edges
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.quality import measure
-from bmaya_bridge.wrapping.riding import carry, riders, twins
+from bmaya_bridge.wrapping.riding import carry, host, mirrored, riders, seated, twins
 from bmaya_bridge.wrapping.surface import Surface
+from scipy.spatial.transform import Rotation
 
 from wrapping.bulge import ball
 from wrapping.stand_shapes import tube
@@ -56,6 +59,84 @@ def test_an_eye_goes_onto_the_eye_of_the_target_and_the_skin_does_not() -> None:
     assert np.allclose(np.linalg.norm(laid.points[eye] - there, axis=1), 0.16, atol=0.004)
     assert np.allclose(np.linalg.norm(laid.points[: eye[0]], axis=1), 1.0, atol=0.004)
     assert laid.riding == []
+
+
+def test_an_eye_goes_onto_an_eye_no_bigger_than_a_speck(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(surface, "SPECK", 0.04)
+    base, eye = with_eye()
+    skin, own, speck = ball(20), ball(12), ball(4)
+    there = [0.05, 0.0, 1.0]
+    target = together(
+        (skin, 1.1 * skin.points),
+        (own, 0.16 * own.points + there),
+        (speck, 0.05 * speck.points + [1.03, 0.0, 0.0]),
+    )
+
+    laid = engine.run(base, target.mesh, transform=Similarity.identity()).points
+
+    assert np.allclose(np.linalg.norm(laid[eye] - there, axis=1), 0.16, atol=0.004)
+    assert np.allclose(np.linalg.norm(laid[: eye[0]], axis=1), 1.1, atol=0.005)
+
+
+def test_teeth_of_a_jaw_that_opened_go_there_unbent() -> None:
+    skin, arc = ball(8), tube(40, 1, close=False)[0].reshape(2, -1, 3)[:, 12:29]
+    row = arc.shape[1]
+    quads = [[k, k + 1, row + k + 1, row + k] for k in range(row - 1)]
+    teeth = arc.reshape(-1, 3) * [0.2, 0.06, 0.2] + [0.0, -0.1, 0.72]
+    net = Net.of(teeth, [4] * len(quads), np.ravel(quads))
+    base = together((skin, skin.points), (net, teeth))
+    hinge = np.array([0.0, 0.0, 0.5])
+    jaw = Similarity(1.0, Rotation.from_euler("x", 35, degrees=True).as_matrix(), hinge)
+    opened = jaw.apply(teeth - hinge)
+    finer = ball(20)
+
+    laid = lay(base, Surface(together((finer, finer.points), (net, opened)).mesh))
+
+    assert np.allclose(laid.points[len(skin.points) :], opened, atol=0.004)
+
+
+def test_an_eye_stays_behind_lids_that_got_flatter() -> None:
+    eye, lids = ball(6), ball(8)
+    front = lids.points[lids.indices.reshape(-1, 4)].mean(axis=1)
+    open_ = lids.indices.reshape(-1, 4)[(front[:, 2] > 0.3) & (front[:, 2] < 0.9)]
+    ids, corners = np.unique(open_, return_inverse=True)
+    skin = Net.of(1.04 * lids.points[ids], [4] * len(open_), corners.ravel())
+    base = together((eye, eye.points), (skin, skin.points))
+    part = np.arange(len(eye.points))
+    around = np.arange(len(base.points)) >= len(part)
+    flat = base.points.copy()
+    flat[around] *= [1.0, 1.0, 0.8]
+
+    moved = seated(base.mesh, flat, part, around)
+
+    middle = moved.mean(axis=0)
+    radius = np.linalg.norm(moved - middle, axis=1)
+    assert radius.max() - radius.min() < 1e-9
+    assert 0.8 < radius[0] < 1.0
+    assert np.linalg.norm(flat[around] - middle, axis=1).min() > radius[0]
+    assert np.linalg.norm(flat[around], axis=1).min() < 1.0
+
+
+def test_a_highlight_rides_on_the_eye_and_the_eye_on_the_skin() -> None:
+    base, eye = with_eye()
+    spot, _ = tube(4, 1)
+    quad = Net.of(spot[:4], [4], [0, 1, 2, 3])
+    shine = 0.02 * quad.points[:, [0, 2, 1]] + [0.0, 0.0, 1.101]
+    whole = together((base, base.points), (quad, shine))
+    skin, own = np.arange(eye[0]), np.arange(len(base.points), len(whole.points))
+
+    assert host(whole.mesh, own, [eye, own], skin) is eye
+    assert host(whole.mesh, eye, [eye, own], skin) is skin
+
+
+def test_a_highlight_on_one_side_alone_does_not_miss_a_twin() -> None:
+    skin, spot = ball(8), ball(3)
+    base = together((skin, skin.points), (spot, 0.05 * spot.points + [0.3, 0.0, 0.95]))
+
+    twin, found = mirrored(base.mesh)
+
+    assert found.all()
+    assert (twin[len(skin.points) :] == np.arange(len(skin.points), len(base.points))).all()
 
 
 def test_an_eye_that_a_morph_leaves_in_place_does_not_follow_the_skin() -> None:

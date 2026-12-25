@@ -7,11 +7,13 @@ import pytest
 from bmaya_bridge.wrapping.asked import Marks, Masks
 from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
+from bmaya_bridge.wrapping.corners import corners
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.levels import fields
+from bmaya_bridge.wrapping.lids import Row, Rows
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, Pulls, barycentric
@@ -192,6 +194,51 @@ def test_a_border_does_not_follow_a_chance_hole() -> None:
     assert np.abs(result - net.points - [0, 0, 0.05])[inside].max() < 0.01
 
 
+def test_the_corners_of_a_cloth_land_on_the_corners_of_the_other() -> None:
+    base, finer = sheet(), sheet(40)
+    skewed = finer.points.copy()
+    skewed[:, 0] += 0.12 * skewed[:, 1] * (1.0 + skewed[:, 0])
+    ends = np.array([[x, y] for x in (0, 12) for y in (0, 12)]) @ [13, 1]
+    their_ends = np.array([[x, y] for x in (0, 40) for y in (0, 40)]) @ [41, 1]
+
+    laid = lay(base, Surface(finer.mesh.moved(skewed))).points
+
+    assert np.allclose(laid[ends], skewed[their_ends], atol=0.002)
+
+
+def test_a_round_rim_of_eight_edges_has_no_corners() -> None:
+    turn = 2 * np.pi * np.arange(8) / 8
+    rim = np.stack([np.cos(turn), np.sin(turn), 0.0 * turn], axis=1)
+    ends = np.stack([np.arange(8), np.roll(np.arange(8), -1)], axis=1)
+
+    assert len(corners(ends, rim).vertices) == 0
+    assert corners(ends, rim * [2.5, 1.0, 1.0]).vertices.tolist() == [0, 4]
+
+
+def helmet(neck: float) -> Net:
+    """A dome on a flat ring, and a round neck of this length down from the hole in the ring."""
+    grid, quads = tube(32, 14)
+    row = np.round(14 * grid[:, 1]).astype(int)
+    outline = [[0.4, -neck], [0.4, -neck / 2], [0.4, 0.0], [0.6, 0.0], [0.8, 0.0], [1.0, 0.0]]
+    outline += [[np.cos(turn), np.sin(turn)] for turn in np.linspace(0.0, 1.45, 10)[1:]]
+    out, high = np.array(outline)[row].T
+    return Net.of(
+        np.stack([out * grid[:, 0], high, out * grid[:, 2]], axis=1),
+        [4] * len(quads),
+        np.ravel(quads),
+    )
+
+
+def test_a_neck_stays_a_neck_on_a_head_cut_high_on_it() -> None:
+    base = helmet(0.3)
+
+    laid = lay(base, Surface(helmet(0.1).mesh)).points
+
+    rows, rest_rows = (at[:96].reshape(3, 32, 3) for at in (laid, base.points))
+    long, rest_long = (np.linalg.norm(np.diff(at, axis=0), axis=2) for at in (rows, rest_rows))
+    assert (long > 0.8 * rest_long).all()
+
+
 def test_a_plain_border_does_not_follow_a_rolled_one() -> None:
     """Two sleeves; the end of the target's goes back down inside it, its other end is plain."""
     grid, quads = tube(16, 20)
@@ -319,6 +366,33 @@ def test_a_hint_leads_a_finger_round_and_then_lets_go() -> None:
     assert np.linalg.norm(alone - answer, axis=1).mean() > 0.2
     assert np.linalg.norm(exact - answer, axis=1).mean() < 0.05
     assert led(0.02) == pytest.approx(exact, abs=0.005)
+
+
+def test_a_row_is_led_across_its_rim_and_its_ends_to_the_corners() -> None:
+    rim = np.array([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [2.0, 1.0, 0.0]])
+    x = np.array(
+        [[-0.5, 0.0, 0.0], [0.7, 0.5, 0.3], [2.4, 0.2, 0.0], [1.6, 0.0, 0.0], [9.0, 9.0, 9.0]]
+    )
+
+    wishes = Rows([Row(np.array([0, 1, 2, 3]), rim)]).wishes(x)
+    goal = wishes.goal(x)
+
+    assert goal[[0, 3]] == pytest.approx(rim[[0, 2]])
+    assert goal[1] == pytest.approx([0.7, 1.0, 0.0])
+    assert goal[2] == pytest.approx(x[2])
+
+
+def test_a_row_led_onto_a_rim_takes_the_net_around_it_along() -> None:
+    net, target = sheet(12), Surface(split(sheet(36).points, sheet(36).indices.reshape(-1, 4)))
+    row = np.flatnonzero((np.abs(net.points[:, 1]) < 1e-9) & (np.abs(net.points[:, 0]) < 0.3))
+    rim = net.points[row] + [0.0, 0.05, 0.0]
+
+    led = lay(net, target, rims=Rows([Row(row, rim)])).points
+
+    assert led[row, 1] == pytest.approx(0.05, abs=0.003)
+    assert lay(net, target).points[row, 1] == pytest.approx(0.0, abs=0.003)
+    beside = np.flatnonzero((net.points[:, 1] > 0.05) & (net.points[:, 1] < 0.1))
+    assert (led[beside, 1] > net.points[beside, 1] + 0.01).all()
 
 
 def test_a_lock_over_the_target_does_not_pull_the_net_off() -> None:

@@ -30,7 +30,7 @@ from bmaya_bridge.wrapping import engine  # noqa: E402
 from bmaya_bridge.wrapping.align import Similarity  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh  # noqa: E402
 from bmaya_bridge.wrapping.partplace import Finder  # noqa: E402
-from bmaya_bridge.wrapping.surface import prepare_target  # noqa: E402
+from bmaya_bridge.wrapping.surface import prepare_target, without_specks  # noqa: E402
 from scipy.spatial.transform import Rotation  # noqa: E402
 
 from wrapping.body import ROUGH, make_case, surface_nets  # noqa: E402
@@ -149,7 +149,7 @@ def run(name: str, moves: int, wrap: bool) -> bool:
     started = time.perf_counter()
     work = job(name)
     base = work.base
-    ready = prepare_target(work.target)
+    ready = without_specks(prepare_target(work.target))
     right = Similarity.identity()
     if work.how == "part":
         right = Finder(base, ready).seat_from(right).onto.inverse()

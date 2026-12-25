@@ -9,7 +9,7 @@ a target and says how far each pair can be trusted: a pair is only as sure as it
 from __future__ import annotations
 
 import contextlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from itertools import combinations
 
@@ -18,10 +18,11 @@ from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.face import NAMES as FACE
-from bmaya_bridge.wrapping.face import Face, paired, read_face
+from bmaya_bridge.wrapping.face import Face, opening_of, paired, read_face, with_corners_of
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
+from bmaya_bridge.wrapping.lids import Rows, rows_onto
 from bmaya_bridge.wrapping.limbs import graph_of
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, face_areas, vertex_normals
 from bmaya_bridge.wrapping.points import CHECK_BELOW
@@ -171,7 +172,7 @@ class Reading:
 
     @cached_property
     def face(self) -> Found:
-        seen = self.seen_face.places
+        seen = with_corners_of(self.seen_face, self.mesh).places
         return Found({name: Place(at.vertex, at.sure) for name, at in seen.items()})
 
     def find(self, kind: str) -> Found:
@@ -293,15 +294,22 @@ def _faces(read: Reading, target: Mesh) -> Matched:
     """The places both faces show. The face of the target is looked for where the base's is, then
     anywhere. The places the target does not show come back as `alone`."""
     here = read.seen_face
+    there = _face_like(here, target)
+    here = with_corners_of(here, read.mesh)
+    found = paired(here, there, read.mesh.points)
+    pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
+    alone = [name for name in here.places if name not in pairs]
+    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone)
+
+
+def _face_like(here: Face, target: Mesh) -> Face:
+    """The face of a target, looked for where the face of the base is, then anywhere."""
     there = None
     with contextlib.suppress(ValueError):
         there = read_face(target, like=here.frame)
     if there is None or "nose_tip" not in there.places:
         there = read_face(target)
-    found = paired(here, there, read.mesh.points)
-    pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
-    alone = [name for name in here.places if name not in pairs]
-    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone)
+    return there
 
 
 def _checked(
@@ -401,30 +409,65 @@ class Hints:
     names: list[str]
     fused: list[str]
     between: Index
+    rims: Rows | None
+    """Lids and lips of the base with the rims of the target they are led onto."""
+    unseen: Index
+    """Vertices on the rims of the eyes and the mouth of the base that the target does not show:
+    the corners and the middles of the lids or lips."""
 
 
 def hints(base: Mesh, target: Mesh) -> Hints:
-    """The pairs a base and a target that are each a hand alone both show, those that need no
-    check.
+    """What a base and a target both show and a wrap is led by: the pairs that need no check of
+    two hands alone, or of two faces, and with those the lids and lips that lie rim on rim.
 
     A body is not led: on the stand a wrap led by the ends of a body or by the fingertips of its
     hands was no better on any body (the nearest skin is the right one there already), and reading
     two bodies takes seconds. A hand alone is: a rolled finger lies nearer to the palm than to
     where its own tip was. A hand that goes onto a hand with its arm and body is not led either:
-    there it was no better (err95 24 to 27 on the stand) and reading the body takes seconds."""
-    nothing = Hints(None, [], [], np.empty(0, dtype=np.int64))
+    there it was no better (err95 24 to 27 on the stand) and reading the body takes seconds.
+
+    A face is led, alone or on its body: the nearest skin of another face is not the same place
+    of it, an eye of the base lay 4 mm above the eye of the target on the stand."""
+    none = np.empty(0, dtype=np.int64)
+    nothing = Hints(None, [], [], none, None, none)
     if face_areas(base).sum() < ALONE * face_areas(target).sum():
         return nothing
-    if figure_of(graph_of(base, ROUGH)) is not None:
-        return nothing
-    read, other = Reading(base), Reading(target)
+    read = Reading(base)
+    if figure_of(graph_of(base, ROUGH)) is None:
+        with contextlib.suppress(ValueError):
+            hands = match(read, Reading(target), "hands")
+            pairs = _sure(hands.pairs)
+            return Hints(_marks(pairs), list(pairs), hands.fused, hands.between, None, none)
     try:
-        found = match(read, other, "hands")
+        here = read.seen_face
     except ValueError:
         return nothing
-    pairs = {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
-    marks = None
-    if pairs:
-        at = [pair.base for pair in pairs.values()]
-        marks = Marks.at_vertices(at, [pair.target for pair in pairs.values()])
-    return Hints(marks, list(pairs), found.fused, found.between)
+    try:
+        there = _face_like(here, target)
+    except ValueError:
+        return replace(nothing, unseen=_unseen(here, set()))
+    found = paired(with_corners_of(here, base), there, base.points)
+    pairs = _sure({name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()})
+    landings = {name: pair.target for name, pair in pairs.items()}
+    led = rows_onto(here, there, base, landings)
+    rims = Rows(list(led.values())) if led else None
+    return Hints(_marks(pairs), [*pairs, *led], [], none, rims, _unseen(here, set(there.places)))
+
+
+def _unseen(here: Face, shown: set[str]) -> Index:
+    """The vertices of the places at the openings of a face that none of the `shown` places
+    lies at."""
+    openings = {opening_of(name) for name in shown} | {""}
+    lone = {at.vertex for name, at in here.places.items() if opening_of(name) not in openings}
+    return np.array(sorted(lone), dtype=np.int64)
+
+
+def _sure(pairs: dict[str, Pair]) -> dict[str, Pair]:
+    return {name: pair for name, pair in pairs.items() if pair.sure >= CHECK_BELOW}
+
+
+def _marks(pairs: dict[str, Pair]) -> Marks | None:
+    if not pairs:
+        return None
+    at = [pair.base for pair in pairs.values()]
+    return Marks.at_vertices(at, [pair.target for pair in pairs.values()])

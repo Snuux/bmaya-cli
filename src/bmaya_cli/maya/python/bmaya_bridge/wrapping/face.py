@@ -11,7 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 import numpy as np
+import scipy.sparse as sp
+from numpy.typing import NDArray
 from scipy import ndimage
+from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import ConvexHull
 
 from bmaya_bridge.wrapping.ears import ears
@@ -21,7 +24,15 @@ from bmaya_bridge.wrapping.frame import RING, Frame, Seen, alike, seen
 from bmaya_bridge.wrapping.halves import Plane, mirror_plane
 from bmaya_bridge.wrapping.limbs import graph_of, piece_of
 from bmaya_bridge.wrapping.lines import Line
-from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, components, face_areas, sample_surface
+from bmaya_bridge.wrapping.mesh import (
+    Index,
+    Mesh,
+    Points,
+    components,
+    edges,
+    face_areas,
+    sample_surface,
+)
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.profile import Profile, Tip
 from bmaya_bridge.wrapping.shown import SEEN, Through
@@ -70,6 +81,10 @@ ON_RIM = 0.02
 """A line is offered when its row of edges stays within this of the rim, 4 mm. Rows on the stand
 lie within 0.006 of it, or 0.025 and more off where a lid has no edge loop along its rim; the
 rows of a built slit with parallel walls, where the rim is no line, 0.018."""
+HUG = 0.01
+"""A row of edges along a rim is the shortest one when a way this far off the rim, 2 mm, counts
+twice as long, and five times at twice as far: the row that turns into the socket and the edge of
+a lash lie a few millimeters beside the rim and run the same way."""
 SHUT = 0.01
 """An opening whose rims lie nearer than this over most of its length, 2 mm, is shut."""
 VAGUE = 0.8
@@ -133,6 +148,8 @@ def read_face(mesh: Mesh, like: Frame | None = None) -> Face:
         frame, sure = _frame(mesh, head, None)
     else:
         frame, sure = _frame(mesh, _within(mesh, skin, like), like)
+        if sure < OFFER:
+            raise ValueError("no nose stands where the nose of the other face is")
 
     inside = _within(mesh, np.arange(len(mesh.triangles)), frame)
     whole = Mesh(mesh.points, mesh.triangles[inside])
@@ -453,7 +470,7 @@ def paired(here: Face, there: Face, points: Points) -> dict[str, tuple[int, Poin
             at = there.frame.world(there.frame.local(other.point[None]) + beside)[0]
         apart = float(np.linalg.norm(mine_at - there.frame.local(at[None])[0]))
         doubted = apart > DIFFER + FARTHER * float(np.linalg.norm(mine_at))
-        opening = _opening(name)
+        opening = opening_of(name)
         doubted |= here.read.get(opening) != there.read.get(opening)
         sure = min(mine.sure, other.sure)
         out[name] = (mine.vertex, at, min(sure, DOUBTED) if doubted else sure)
@@ -476,6 +493,65 @@ def lines_on_rims(face: Face, net: Net) -> list[str]:
     return out
 
 
+def rows(face: Face, mesh: Mesh) -> dict[str, Index]:
+    """The lids and the lips of a face that have a rim, each as the row of vertices of the skin
+    along it, from one corner to the other. A rim no row of edges stays on is left out, and one
+    whose row turns back on its way across the face. A row never goes round a corner of a polygon
+    it can cut."""
+    out = {}
+    for name, row in _rows(face, mesh).items():
+        if np.diff(_across(face, mesh, row)).min() > -1.0:
+            out[name] = row
+    return out
+
+
+def with_corners_of(face: Face, mesh: Mesh) -> Face:
+    """The face with every corner of an eye or a mouth where the rows of edges along its lids or
+    lips meet. A lash or a step in the lid hides that place from the front, and the corner was
+    read a few millimeters inside: the row went past the true one and came back."""
+    places = dict(face.places)
+    for name, row in _rows(face, mesh).items():
+        across = _across(face, mesh, row)
+        past_start, past_end = across[0] - across, across - across[-1]
+        for place, past in ((LINES[name][0], past_start), (LINES[name][2], past_end)):
+            if past.max() > 1.0:
+                vertex = int(row[past.argmax()])
+                places[place] = replace(places[place], vertex=vertex, point=mesh.points[vertex])
+    return replace(face, places=places)
+
+
+def _across(face: Face, mesh: Mesh, row: Index) -> NDArray[np.float64]:
+    """How far across the face each vertex of a row lies, growing from its start to its end, by
+    what the reading of a corner may be off."""
+    aside = mesh.points[row] @ face.frame.left
+    return np.asarray(aside * np.sign(aside[-1] - aside[0]) / (HUG * face.frame.unit))
+
+
+def _rows(face: Face, mesh: Mesh) -> dict[str, Index]:
+    skin = Mesh(mesh.points, mesh.triangles[_skin(mesh)])
+    first, second = edges(skin).T
+    middles = 0.5 * (mesh.points[first] + mesh.points[second])
+    long = np.linalg.norm(mesh.points[first] - mesh.points[second], axis=1)
+    count = len(mesh.points)
+    out = {}
+    for name, rim in face.rims.items():
+        start, _, end = (face.places[place].vertex for place in LINES[name])
+        off = _off_row(middles, rim) / (HUG * face.frame.unit)
+        near = off < ON_RIM / HUG
+        costs = np.maximum(long * (1.0 + off**2), 1e-12)[near]
+        graph = sp.coo_matrix((costs, (first[near], second[near])), (count, count)).tocsr()
+        _, before = dijkstra(graph, False, start, return_predecessors=True)
+        row = [end]
+        while row[-1] != start and before[row[-1]] >= 0:
+            row.append(int(before[row[-1]]))
+        if row[-1] != start:
+            continue
+        joined = graph[row[:-2], row[2:]].A1 > 0.0
+        uncut = np.concatenate([[True], ~joined[::-1], [True]])
+        out[name] = np.array(row[::-1], dtype=np.int64)[uncut]
+    return out
+
+
 def _off_row(points: Points, row: Points) -> Points:
     """How far each point is from a row of points joined by straight pieces."""
     start, piece = row[:-1], np.diff(row, axis=0)
@@ -485,7 +561,7 @@ def _off_row(points: Points, row: Points) -> Points:
     return np.asarray(np.linalg.norm(points[:, None] - near, axis=2).min(axis=1))
 
 
-def _opening(name: str) -> str:
+def opening_of(name: str) -> str:
     """The opening a place lies at, as `Face.read` names it."""
     if name.startswith(("eye_", "lid_")):
         return f"eye_{name[-1]}"
