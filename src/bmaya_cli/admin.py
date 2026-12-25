@@ -158,17 +158,17 @@ def cmd_install(args: argparse.Namespace) -> int:
 
 
 def install_wrap(target: Path) -> None:
-    """scipy for `bmaya wrap`. The module is in place by now, so nothing here fails the call."""
+    """scipy for `wrap` and the `skin` edits. The module is in place: nothing here fails it."""
     try:
         wheel = scipylib.pinned_for(find_maya())
     except InstallError as exc:
-        print(f"`bmaya wrap` stays without scipy: {exc}")
+        print(f"`wrap`, `skin --bind` and `skin --fix` stay without scipy: {exc}")
         return
     folder = scipylib.scipy_folder(target, wheel)
     if scipylib.installed_version(folder) == wheel.version:
-        print(f"scipy {wheel.version} for `bmaya wrap` is already in {folder}")
+        print(f"scipy {wheel.version} is already in {folder}")
         return
-    print(f"Downloading scipy {wheel.version} for `bmaya wrap` (about 35 MB) from {wheel.url}")
+    print(f"Downloading scipy {wheel.version} (about 35 MB) from {wheel.url}")
     sys.stdout.flush()
     try:
         scipylib.install_scipy(target, wheel)
@@ -176,10 +176,10 @@ def install_wrap(target: Path) -> None:
         print(f"scipy was not installed, a running Maya seems to hold its files ({exc}).")
         print("Run `bmaya install` again when that Maya is closed (`bmaya stop` ends one).")
     except (InstallError, OSError, HTTPException) as exc:
-        print(f"scipy for `bmaya wrap` was not installed: {exc}")
+        print(f"scipy was not installed: {exc}")
         print("Run `bmaya install` again when that is fixed.")
     else:
-        print(f"Installed scipy {wheel.version} for `bmaya wrap` in {folder}")
+        print(f"Installed scipy {wheel.version} in {folder}")
 
 
 def install_gltf(target: Path, draco: bool = False) -> int:

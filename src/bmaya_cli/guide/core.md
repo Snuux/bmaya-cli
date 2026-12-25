@@ -55,7 +55,7 @@ Use these instead of writing the same in `bmaya exec`.
 | make or check LODs | `lod NAME [--make]` | model |
 | unwrap, check UVs, texture fit, bake maps | `uv NAME` | uv |
 | make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `scene --textures` | code |
-| report, set, copy or mirror skin weights | `skin [NAME]` | skin |
+| bind, report, set, copy or mirror skin weights | `skin NAME [--bind ROOT]` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
 | put good topology on a scan or another body | `wrap BASE TARGET` | wrap |
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |
@@ -91,7 +91,7 @@ Use these instead of writing the same in `bmaya exec`.
 - `code`: the `bm` helpers in `exec` (points, skin math, joints, materials by colour), the code of earlier calls
 - `model`: modeling loop, reading a `views` sheet, audit, diff, topo, remesh, reduce, cleanup, lod, recipes
 - `uv`: unwrapping, checks, texture fit, baking
-- `skin`: binding, weights, copy and mirror, transfer of blend shapes
+- `skin`: binding, weights, transfer of blend shapes
 - `wrap`: a base mesh onto a scan or another body, points, masks
 - `bones`: skeletons, joint axes, bind pose, mirroring a side
 - `anim`: animation loop, clips, rigs, motion checks, curves, playblast, recipes

@@ -142,8 +142,11 @@ def read_skeleton(joints: list[str]) -> Skeleton:
     """World matrices at the bind pose: a skinned joint's from its skin, the others carried
     along from their nearest skinned parent by their own local matrices."""
     bind, clusters = bind_matrices(joints)
-    if not bind:
-        return Skeleton(joints, {joint: world_matrix(joint) for joint in joints}, False, [])
+    return Skeleton(joints, carried_along(joints, bind), bool(bind), clusters)
+
+
+def carried_along(joints: list[str], bind: dict[str, om.MMatrix]) -> dict[str, om.MMatrix]:
+    """The bind matrices, and for each other joint its place next to the joint above it."""
     out: dict[str, om.MMatrix] = {}
     for joint in joints:
         if joint in bind:
@@ -155,7 +158,7 @@ def read_skeleton(joints: list[str]) -> Skeleton:
             out[joint] = local * out[parent]
         else:
             out[joint] = world_matrix(joint)
-    return Skeleton(joints, out, True, clusters)
+    return out
 
 
 def joint_parent(node: str) -> str:

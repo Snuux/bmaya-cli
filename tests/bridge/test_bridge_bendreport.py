@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+from bmaya_bridge import bendreport
+from bmaya_bridge.bendreport import Cell, Problem
+
+
+def report(cells: list[Cell], problems: list[Problem] | None = None) -> bendreport.Report:
+    names = dict.fromkeys(cell.place for cell in cells)
+    return bendreport.Report(
+        "body.ma",
+        "body",
+        "body_skin",
+        "cm",
+        "y",
+        (0.0, 0.0, 1.0),
+        8,
+        [bendreport.Joint("shin_l", "", (0.0, 51.0, 0.0))],
+        {"shin_l": "shin_l"},
+        [bendreport.Place(name, "", [0, 1]) for name in names],
+        [bendreport.Pose("knee_90", ["knee_l"], False, {"shin_l": (0.0, 0.0, 0.0, 1.0)})],
+        cells,
+        problems or [],
+    )
+
+
+def problem(place: str, score: float) -> Problem:
+    return Problem(place, "back", "thin", "volume", "knee_90", 40.0, score, [1], {"shin_l": 1.0})
+
+
+WHOLE = report(
+    [
+        Cell("knee_l", "knee_90", 81.0, 11.0, 27.5, 1.6),
+        Cell("knee_r", "knee_90", 82.0, 11.0, 27.5, 1.6),
+        Cell("spine", "knee_90", None, 0.0, 0.0, 1.0),
+    ],
+    [problem("knee_l", 1.5), problem("knee_r", 1.4)],
+)
+
+
+def test_a_report_survives_its_file() -> None:
+    text = json.dumps(bendreport.to_dict(WHOLE))
+    again = bendreport.to_dict(bendreport.from_dict(json.loads(text)))
+    assert json.dumps(again) == text
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        ({"format": "bmaya-motion"}, "skin --bend --save"),
+        ({"version": 99}, "version 99"),
+        ({"cells": [{"place": "knee_l"}]}, "damaged"),
+    ],
+)
+def test_a_file_that_is_no_report_says_why(change: dict, why: str) -> None:
+    with pytest.raises(ValueError, match=why):
+        bendreport.from_dict({**bendreport.to_dict(WHOLE), **change})
+
+
+def test_the_worst_place_is_first_and_a_like_twin_shares_its_row() -> None:
+    knee, spine = bendreport.place_rows(WHOLE)
+    assert (knee["place"], knee["also"], knee["volume"]) == ("knee_l", "knee_r", 81)
+    assert spine == {"place": "spine", "score": 0.0, "bulge": 0, "crease": 0, "stretch": 1}
+
+
+def test_problems_of_both_sides_are_told_once() -> None:
+    rows = bendreport.problem_rows(WHOLE)
+    assert [(row["place"], row["also"], row["volume"]) for row in rows] == [
+        ("knee_l", "knee_r", 40)
+    ]
+
+
+def test_a_comparison_names_the_pose_that_changed_most() -> None:
+    now = report(
+        [
+            Cell("knee_l", "knee_90", 95.0, 30.0, 27.5, 1.6),
+            Cell("knee_r", "knee_90", 82.0, 11.0, 27.5, 1.62),
+        ]
+    )
+    changes = bendreport.compare(WHOLE, now)
+    assert changes["better"] == [
+        {"place": "knee_l", "measure": "volume", "pose": "knee_90", "was": 81, "now": 95}
+    ]
+    assert changes["worse"] == [
+        {"place": "knee_l", "measure": "bulge", "pose": "knee_90", "was": 11, "now": 30}
+    ]
+    assert changes["only_in_one"] == ["spine"]
+
+
+def test_both_sides_that_change_alike_share_a_row() -> None:
+    now = report([cell._replace(crease=60.0) for cell in WHOLE.cells if cell.place != "spine"])
+    (row,) = bendreport.compare(WHOLE, now)["worse"]
+    assert {row["place"], row["also"]} == {"knee_l", "knee_r"} and row["now"] == 60
+
+
+def test_a_limb_that_folds_in_a_roll_is_twisted_and_a_swollen_one_is_not() -> None:
+    assert bendreport.issue_of("volume", "wrist_l", True) == "twist"
+    assert bendreport.issue_of("bulge", "wrist_l", True) == "bulge"
+    assert bendreport.issue_of("volume", "wrist_l", False) == "thin"
+    assert bendreport.issue_of("crease", "neck", True) == "crease"
+
+
+@pytest.mark.parametrize(
+    ("volume", "crease", "told"),
+    [
+        (81.0, 27.5, "no pose got worse"),
+        (90.0, 20.0, "no pose got worse"),
+        (78.5, 27.5, "no pose got worse than hand-made skins are; nearest to it is knee_l"),
+        (60.0, 27.5, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, volume 81 to 60"),
+        (78.5, 80.0, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, crease 28 to 80"),
+    ],
+)
+def test_an_edit_that_spoils_a_pose_is_told_from_one_that_stays_usual(
+    volume: float, crease: float, told: str
+) -> None:
+    cells = [Cell("knee_l", "knee_90", volume, 11.0, crease, 1.6), *WHOLE.cells[1:]]
+    said = bendreport.verdict(WHOLE, report(cells))
+    assert said == told or (told != "no pose got worse" and said.startswith(told)), said
+
+
+def test_a_place_is_as_bad_as_its_worst_measure() -> None:
+    assert bendreport.place_scores(report([Cell("spine", "knee_90", None, 24.0, 15.0, 1.0)])) == {
+        "spine": 2.0
+    }

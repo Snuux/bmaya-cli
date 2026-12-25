@@ -1,4 +1,4 @@
-"""Where `bmaya install` puts scipy, the one package Maya lacks that `bmaya wrap` needs."""
+"""Where `bmaya install` puts scipy, the one package Maya lacks: for `wrap` and `skin --bind`."""
 
 from __future__ import annotations
 

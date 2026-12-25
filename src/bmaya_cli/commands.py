@@ -769,13 +769,86 @@ def usage(message: str, hint: str, logged: str = "") -> CommandFailed:
     return CommandFailed(message, hint=hint, code=EXIT_USAGE, logged=logged or message)
 
 
+def skin_fix(args: argparse.Namespace, name: str) -> int:
+    if not args.fix:
+        raise usage(
+            "--bones, --grow and --pin go with --fix.",
+            f"bmaya skin {name} --fix shoulder_l:under --bones JOINT,JOINT --grow 6",
+        )
+    others = (
+        args.bind,
+        args.skip,
+        args.bend,
+        args.against,
+        args.rebind,
+        args.keep_shape,
+        args.load,
+        args.save,
+        args.copy_from,
+        args.rename,
+        args.prune,
+        args.normalize,
+        args.verts,
+    )
+    if any(others):
+        raise usage(
+            "--fix takes only --bones, --grow, --pin, --mirror, --max, --role and --limit.",
+            f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
+        )
+    if len(args.names) != 1:
+        raise usage(
+            "--fix works on one mesh.",
+            "Name it: bmaya skin body --fix shoulder_l:under --bones JOINT,JOINT",
+        )
+    params = {
+        "name": name,
+        "zone": args.fix,
+        "bones": args.bones,
+        "grow": args.grow,
+        "pin": args.pin,
+        "mirror": args.mirror,
+        "max": args.max,
+        "role": args.role,
+        "limit": args.limit,
+    }
+    return forward(args, "fix_skin", params)
+
+
+def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
+    others = (args.bind, args.skip, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
+    if editing or any(others):
+        raise usage(
+            "--bend takes only --role, --save, --against and --limit.",
+            f"Edit the weights in a call of their own, then: bmaya skin {name} --bend",
+        )
+    if len(args.names) > 1:
+        raise usage("--bend measures one mesh.", f"Name it: bmaya skin {name} --bend")
+    params = {
+        "name": "".join(args.names),
+        "role": args.role,
+        "save": absolute(args.save) if args.save else "",
+        "against": absolute(args.against) if args.against else "",
+        "limit": args.limit,
+    }
+    return forward(args, "get_skin_bend", params)
+
+
 def cmd_skin(args: argparse.Namespace) -> int:
     editing = bool(args.load or args.copy_from or args.mirror or args.prune or args.normalize)
     name = args.names[0] if args.names else "MESH"
+    if args.fix or args.bones or args.grow or args.pin:
+        return skin_fix(args, name)
+    if args.bend:
+        return skin_bend(args, name, editing)
+    if args.role or args.against:
+        raise usage(
+            "--role and --against go with --bend.", f"bmaya skin {name} --bend --against FILE"
+        )
     if args.keep_shape and not args.rebind:
         raise usage("--keep-shape goes with --rebind.", f"bmaya skin {name} --rebind --keep-shape")
     if args.rebind:
-        if editing or args.save or args.verts or args.limit or args.max or args.rename:
+        others = (args.bind, args.skip, args.save, args.verts, args.limit, args.max, args.rename)
+        if editing or any(others):
             raise usage(
                 "--rebind takes no other flag but --keep-shape.",
                 f"Rebind first, then edit in a second call: bmaya skin {name} --rebind",
@@ -784,6 +857,10 @@ def cmd_skin(args: argparse.Namespace) -> int:
             raise usage("--rebind needs the meshes to rebind.", "bmaya skin hand_r --rebind")
         params = {"names": ",".join(args.names), "keep_shape": args.keep_shape}
         return forward(args, "rebind_skin", params)
+    if args.skip and not args.bind:
+        raise usage("--skip goes with --bind.", f"bmaya skin {name} --bind hips --skip weapon_r")
+    if args.bind:
+        return bind_skin(args, name, editing)
     if (editing or args.save) and len(args.names) != 1:
         raise usage(
             "--save and the edits work on one mesh.", f"Name it: bmaya skin {name} --save w.json"
@@ -827,6 +904,18 @@ def cmd_skin(args: argparse.Namespace) -> int:
         "limit": args.limit,
     }
     return forward(args, "get_skin_info", params)
+
+
+def bind_skin(args: argparse.Namespace, name: str, editing: bool) -> int:
+    if len(args.names) != 1:
+        raise usage("--bind works on one mesh.", f"Name it first: bmaya skin {name} --bind hips")
+    if editing or args.save or args.verts or args.limit or args.rename:
+        raise usage(
+            "--bind takes no other flag but --skip and --max.",
+            f"Bind first, then edit in a second call: bmaya skin {name} --bind hips",
+        )
+    params = {"name": name, "root": args.bind, "skip": args.skip, "max": args.max}
+    return forward(args, "bind_skin", params)
 
 
 def file_skeleton(path: str) -> dict[str, Any]:

@@ -10,6 +10,7 @@
 | Z up, meters, radians | Y up, centimeters, degrees (check `bmaya scene`: `up`, `unit`) |
 | `obj.keyframe_insert` | `cmds.setKeyframe(obj, attribute="translateY", time=12, value=50)` |
 | Armature, bones, vertex groups | Joints (`cmds.joint`) plus `skinCluster` |
+| Parent with automatic weights | `bmaya skin MESH --bind ROOT` |
 | Materials, slots | Shader node plus `shadingEngine` set; assign the object to the engine |
 | `obj.name` unique | Short names may clash. Use long paths like `|props|crate` |
 

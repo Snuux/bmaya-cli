@@ -51,6 +51,43 @@ The list must have one entry per vertex. For a mesh whose topology changed, copy
 
 The file is read by Maya itself, so a large mesh does not travel through the command's reply. 50,000 vertices with 60 joints make a 2.9 MB file and load in under a second.
 
+## Binding a mesh
+
+`bmaya skin MESH --bind [ROOT]` binds a mesh to a skeleton that is ready, in one undo step and without a window. Maya's own binds are of little use here: the closest-distance bind gives the hip to a hand that hangs beside it, and the heat map and geodesic voxel binds need a window.
+
+ROOT is the top joint of the skeleton or a group that holds it. Without it the command takes the only skeleton of the scene. The joints are taken as they stand, so put the skeleton into its rest pose first. On a mesh that has a skin, all its weights are made anew at the bind pose, on the skin's own joints unless ROOT is given; the pose and the keys do not change.
+
+Some rigs skin a helper that stands in the shoulder and follows the arm, not the arm itself. The helper then holds the flesh of the arm. When there are several, the command turns the arm for a moment and takes the one that turns with it; `stand_ins` in the reply names them.
+
+How the weights are made:
+1. The mesh is filled with small cubes, 400 along its longest side. Each cube looks out six ways and counts the skin it crosses, so an open sleeve or a missing face does not empty the body. Two neighbouring cubes are joined only when no skin runs between them: an arm 4 mm from the hip stays apart from it.
+2. Each bone holds the core of the flesh around it. Its hold spreads through the joined cubes like heat, and each vertex takes the weights of the cubes under it. Vertices at the same place get the same weights, so seams between pieces stay shut.
+3. The weights are fitted so that plain skinning bends like Maya's Delta Mush would: elbows and knees keep more of their volume and do not crease as hard. No deformer is made, and nothing is left in the scene.
+
+| Key | Means |
+|---|---|
+| `bound`, `skin` | The new skin cluster, `<mesh>_skin`. `bound` is absent when the mesh had a skin. |
+| `after` | `influences` with weight and `most_per_vertex`. Only joints that got weight are put into a new cluster. |
+| `outside` | Joints with no flesh around them: weapons, or a skeleton that does not fit the mesh. |
+| `stand_ins` | `fit_arm for arm`: `arm` is not in the skin, and `fit_arm`, in the same place, holds its flesh. |
+| `helpers` | Joints that stand on another joint or along its bone, like twist and roll joints. The bone they stand on holds the flesh. |
+| `ends` | Tip markers, joints with nothing below them that stand at the end of the flesh. |
+| `idle` | Joints that should hold flesh and got none: other bones run closer to it. Look at them. |
+| `issues` | What the skin report warns about, and joints the skeleton runs through but the skin does not have. |
+| `unreached` | Vertices with no flesh under them (thin fins, eyelashes). They follow their neighbours; a loose piece follows the nearest flesh. |
+| `next` | A command that bends one joint and draws the weights. Bend the others too before you trust the result. |
+
+`--skip weapon_r,eye_l` names joints inside the body that must hold nothing; the joint above takes their flesh. `--max N` allows N influences per vertex (default 4).
+
+What it does not do:
+- Clothes: a shirt has no inside of its own. Bind the body, then `--copy-from BODY`.
+- Weights for twist and other helper joints.
+- A soft fold over a raised arm: on a mesh with few faces it is sharper there than in a skin painted by hand.
+- A piece whose faces look inwards while the rest of the mesh is right: its vertices come back as `unreached`. Reverse its normals first. A mesh that is inside out as a whole is fine.
+- A part that runs deep through another part of the same piece is taken for a hole there, and a bone in it is reported as `outside`. Hands that only touch or dip into the hips are fine.
+
+A body of 3,000 to 30,000 vertices takes 5 to 20 s, one of 120,000 about a minute and 1 GB of memory. The command needs the scipy that `bmaya install` brings.
+
 ## Edits
 
 Every edit is one undo step in your own undo chunk (`bmaya undo` takes it back), and the reply has:
@@ -83,6 +120,92 @@ A joint without a pair (`spine`) stays itself. The reply counts `paired` names a
 Within one mesh the sign names the source half: `--mirror +x` copies +x onto -x. Vertices on the plane are left alone.
 
 Weights are written through `MFnSkinCluster.setWeights` inside a small command from `plug-ins/bmaya_undo.py`, which the bridge loads on first use. In a Maya with a window Maya may ask then whether to trust that plug-in ("Untrusted Plugin Loading"); the command waits until someone answers. That command is what puts the write in Maya's undo queue. Writing 50,000 vertices takes about 0.3 s, against about 10 ms per vertex with `skinPercent`.
+
+## How a body bends
+
+`bmaya skin NAME --bend` answers one question: where does this skin break when the body moves. It finds the joints, takes about 30 extreme poses, measures the skin in each and puts the scene back. A body of 10,000 vertices takes 5 to 15 seconds.
+
+```
+bmaya skin body --bend --save before.json     # measure, keep the numbers
+bmaya skin body --load fixed.json             # edit the weights
+bmaya skin body --bend --against before.json  # what got better, what got worse
+```
+
+The poses are arms up, to the side, forward, down and back, elbows at 90 and 140 degrees, wrists down and up, a fist, legs forward, to the side and back, a squat, knees at 90 and 140, feet up and down, the head and the spine four ways each, and rolls of the upper arm and of the forearm. They are set in world directions from the bind pose, so the same poses come out for any joint names, joint axes and any way the body faces.
+
+The scene itself is posed, so helper joints that follow the skeleton, dual quaternions and shapes a pose switches on count too. Keys, constraints, IK, locks and limits are taken off for that time and come back as they were. The frame, the selection and the undo queue stay.
+
+### The reply
+
+| Key | Means |
+|---|---|
+| `joints` | `roles`: how many joints were recognised. `by_shape`: those found by the build of the limb, not by name. `missing`: roles nobody fills. `no_role`: joints that move skin and were left alone. `follow_others`: helpers the scene moves by itself. `stuck`: joints that did not reach their pose. |
+| `places` | A row per part of the body, the worst first, with the worst value of each measure over all poses (for `volume`, the worst against what is usual in that pose). `also` is the other side when it is about as bad. |
+| `worst` | Each trouble at its worst pose: `spot` (the side of the joint), `usual`, `score`, `verts` and `bones`. `--limit` sets how many (default 5). |
+| `next` | The command to run now. |
+
+| Measure | Trouble | What it is |
+|---|---|---|
+| `volume` | `thin` | Percent of the volume round the joint that is left. |
+| `bulge` | `bulge` | How far the skin moved off its bones, in percent of the limb's radius. A swollen knee can keep its volume, so this is measured on its own. |
+| `crease` | `crease` | By how many degrees the sharpest edges folded. |
+| `stretch` | `tear` | How many times the worst edges grew. |
+| any but `bulge`, in a roll | `twist` | A wrist or a shoulder wrung like a cloth. |
+
+`bones` holds the mean weight of the joints on those vertices, first the one that carries them farthest from where their own bone would. It is the one to paint out.
+
+`score` puts the measures on one scale: 1 is what the hand-made skins of three bodies come to in that place on average (`usual`), 2 is twice as bad. Single places of those three score up to 3, so a high score says where to look first and is no verdict. For a verdict compare with your own `before.json`.
+
+### Joints it does not know
+
+Names are read first (`upperarm_l`, `LeftArm`, `Bip01 L UpperArm`), then the build of the limb. A role that nothing speaks for is in `missing`, and the poses that need it are left out. Name it: `--role arm_l=joint12,forearm_l=joint14,hand_l=joint15`. The roles are `clavicle`, `arm`, `forearm`, `hand`, `thumb`, `thigh`, `shin`, `foot` and `toe` with `_l` or `_r`, and `pelvis`, `chest`, `neck` and `head`.
+
+### The file
+
+`--save` writes JSON with everything: the joints, their roles, the vertices of each place, the turn of every joint in every pose, all numbers and all troubles. `--against` lists for each place and measure the pose that changed most, in `better` and in `worse`: a fix for one pose often breaks another. The two meshes may differ in topology; `note` says so.
+
+## Fixing one place
+
+`bmaya skin NAME --fix ZONE --bones JOINTS` gives a bad place new weights. You decide what the place is and which joints may pull it; the command does the vertices. It takes the weights round the zone, and those of pinned vertices, and carries them on inward with the slope they come in with. No joint outside `--bones` gets weight there, and no vertex outside the zone changes.
+
+```
+bmaya skin body --bend                                        # shoulder_l under: tear, score 7.7
+bmaya skin body --fix shoulder_l:under --grow 5.2             # lists who holds the skin round it
+bmaya skin body --fix shoulder_l:under --grow 5.2 --bones upperarm_l,clavicle_l,spine_02,spine_03
+bmaya undo                                                    # one step takes it back
+```
+
+| Flag | Does |
+|---|---|
+| `--fix ZONE` | A place of `--bend`, whole (`shoulder_l`) or one side of its joint: `over`, `under`, `front`, `back`, `outer`, `inner`. `shoulder_l:under` is the armpit, `hip_l:inner` the groin. Or `selection` (vertices, edges, faces), `vtx:0:20,45`, `near:JOINT:RADIUS`, `JOINT=SHARE`. `+` adds zones up. |
+| `--bones J,J` | The joints that may pull the zone. Name helper and twist joints too when the skin round it has them: a joint you leave out makes a step at the border. |
+| `--grow D` | Widens the zone by D scene units along the surface, so an arm beside the body is not taken in. A place of one side does not widen into the other: `hip_l:inner` stops at the right leg. |
+| `--pin ZONE` | Vertices that keep their weights exactly; the rest of the zone passes into them. |
+| `--mirror x` | Fixes the mirror image of the zone too (`x=12.5` moves the plane), with the joints of that side. Two zones that meet in the middle are solved as one. |
+| `--max N` | Influences per vertex in the zone. By default as many as the skin round it has, and at least 4. |
+
+The zone has to cover all of the damage: what it leaves out is carried in as if it were good. A side of a joint alone is usually too small, so start with the `--grow` that `--bend` suggests, the radius of the limb. Much wider than the damage is no good either: the bend spreads, and a groin or a knee gets too full. `next` tells which it looks like; the poses are the proof.
+
+In a groin leave out the joints of the other leg, as the list of joints says: their weight would be carried over into this thigh, and it bulges when the leg goes aside. If both thighs are bad where they meet, name both: `--fix hip_l:inner+hip_r:inner`, with the joints of both.
+
+### The reply
+
+| Key | Means |
+|---|---|
+| `zone` | How many vertices got weights, how many were pinned, and how many of them each place of the body has. |
+| `bones` | The mean weight of each joint in the zone, before and after. |
+| `border` | The most weight that changes hands along one edge across the border (0 to 1), `was` and `now`, and along the edges just `outside`. Hand-made skins reach about 0.6 at an armpit. `others` are joints that hold the skin next to the zone and are not in `--bones`. `other_side` is the change where the zone meets skin of the other arm or leg, which is steep in a good skin too. `goes_over` says that the damage seems to go on there. |
+| `poses` | The poses of `--bend` before and after. `verdict` says outright whether a pose got worse, and counts those that are now worse than hand-made skins are. `score` is each place of the zone; `better` and `worse` list single measures. |
+| `notes` | Where weight came from when the border could not say: see below. |
+| `next` | Undo and widen the zone, add a joint, or go on. |
+
+**A joint that nobody round the zone holds** has no weight to carry in. It comes in by distance to its bone and pulls the less the farther it is, which gives a twist joint its middle of the forearm back. One that is far away gets nothing. The reply says which it was. Naming a joint allows it to pull; it does not force it.
+
+**A loose piece** in the zone (a button, a finger made apart) has no border. It takes the weights of the three nearest vertices of the skin.
+
+**What it cannot do.** The skin round the zone is the only source, so a body whose binding is bad all over is not mended place by place. A wide zone over an elbow or a knee spreads the bend over all of it. When the skeleton is not that of a body, the weights are made all the same and the poses are not compared.
+
+The solver needs scipy, like `bmaya wrap`; `bmaya install` adds it.
 
 ## Pictures
 

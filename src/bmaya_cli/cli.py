@@ -1320,7 +1320,7 @@ def build_parser() -> argparse.ArgumentParser:
     skin = add(
         "skin",
         "cmd_skin",
-        "report skin weights, save and load them, copy, mirror, prune",
+        "bind a mesh to a skeleton, report, save, load, copy, mirror and prune weights",
         "Without an edit flag it reports the skin of each mesh: the skin cluster, its\n"
         "influences with how many vertices each moves, the most influences on one vertex,\n"
         "influences with no weight (`unused`), whether the skeleton stands at the bind pose,\n"
@@ -1329,6 +1329,17 @@ def build_parser() -> argparse.ArgumentParser:
         "influences that are not joints. `sample` lists a few vertex numbers per issue;\n"
         "--verts 0:20 prints those vertices' weights. With no names it reports the\n"
         "selection, or every skinned mesh.\n\n"
+        "--bind ROOT binds the mesh to the joints under ROOT as they stand now, with weights\n"
+        "that follow the inside of the body: an arm against the ribs does not pull them. It\n"
+        "works without a window, where Maya's heat map and geodesic voxel binds do not. ROOT\n"
+        "is the top joint or a group; without it: the only skeleton of the scene. On a mesh\n"
+        "that has a skin it makes the weights anew at the bind pose, by default on the same\n"
+        "joints. --skip names joints that must hold no flesh (weapon_r,eye_l), --max the\n"
+        "influences per vertex (default 4). The result names the joints `outside` the body,\n"
+        "the `helpers` that stand on another joint or along its bone, the chain `ends`, the\n"
+        "`idle` ones that got no weight though they should, and the `unreached` vertices,\n"
+        "which follow their neighbours. `stand_ins`: the skin has a helper that follows a\n"
+        "joint, not the joint itself, and the helper holds the flesh.\n\n"
         "Weights go to and from a JSON file of one {joint: weight} object per vertex:\n"
         "  --save FILE       write the mesh's weights\n"
         '  --load FILE       set them from such a list, or from a file whose "weights"\n'
@@ -1352,9 +1363,34 @@ def build_parser() -> argparse.ArgumentParser:
         "--rebind makes the skeleton's current pose the bind pose of these meshes. The mesh\n"
         "keeps the shape it shows now, so posing the joints and rebinding bakes that pose\n"
         "in; with --keep-shape it keeps the shape it was bound with instead, for joints\n"
-        "moved to new places. One undo step; `mesh_moved` says how far the mesh moved.",
+        "moved to new places. One undo step; `mesh_moved` says how far the mesh moved.\n\n"
+        "--bend puts a body into about 30 extreme poses by itself (arms, elbows, wrists,\n"
+        "fists, legs, knees, feet, head, spine, rolls), measures the skin and puts the\n"
+        "scene back. `places` has the worst volume left (percent), bulge (percent of the\n"
+        "limb's radius), crease (degrees) and stretch (times) of each part of the body, the\n"
+        "worst first; score 1 is usual for hand-made skins, 2 twice as bad. `worst` names each\n"
+        "trouble: thin, bulge, crease, tear, twist, its pose, vertices and the joints that\n"
+        "pull them with their share of the weight.\n"
+        "  --role ROLE=JOINT  names a joint that was not recognised (`joints.missing`)\n"
+        "  --save FILE        writes all of it: poses, vertices, every number\n"
+        "  --against FILE     compares with such a file: what got better and what worse\n\n"
+        "--fix ZONE gives a bad place new weights, which go on smoothly from the skin round\n"
+        "it. You say which joints may pull it; no other gets weight there, and nothing\n"
+        "outside the zone changes. The reply compares the extreme poses before and after\n"
+        "and says outright if one got worse. One undo step.\n"
+        "  ZONE               a place of --bend with or without its side (shoulder_l:under is\n"
+        "                     the armpit, hip_l:inner the groin), vtx:0:20,45, selection,\n"
+        "                     near:JOINT:RADIUS; + adds them up\n"
+        "  --bones J,J        the joints that may pull it. Without it the error lists who\n"
+        "                     holds the skin round the zone\n"
+        "  --grow D           widens the zone by D scene units along the surface. It has to\n"
+        "                     take in all of the damage: `next` says when it did not\n"
+        "  --pin ZONE         vertices of the zone that keep their weights\n"
+        "  --mirror x         fixes the other side too, with the joints of that side",
         examples(
             "bmaya skin",
+            "bmaya skin body --bind hips",
+            "bmaya skin body --bind hips --skip weapon_r,eye_l,eye_r",
             "bmaya skin hand_r --verts 0:10",
             "bmaya skin hand_r --save hand_r_weights.json",
             'bmaya skin hand_r --load fit.json --rename "{}_r"',
@@ -1363,6 +1399,10 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body --mirror +x",
             "bmaya skin hand_r --rebind               # this pose is the bind pose now",
             "bmaya skin body shirt --rebind --keep-shape",
+            "bmaya skin body --bend --save before.json",
+            "bmaya skin body --bend --against before.json",
+            "bmaya skin body --bend --role forearm_l=joint12,hand_l=joint15",
+            "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
         ),
     )
     skin.add_argument("names", nargs="*", help="meshes; an edit takes one")
@@ -1371,7 +1411,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument("--verts", default="", metavar="SPEC", help="print these vertices' weights")
     skin.add_argument(
-        "--limit", type=int, default=0, metavar="N", help="influences listed per mesh (default 30)"
+        "--limit",
+        type=int,
+        default=0,
+        metavar="N",
+        help="influences listed per mesh (default 30); with --bend, troubles (default 5)",
     )
     source = skin.add_mutually_exclusive_group()
     source.add_argument("--save", default="", metavar="FILE", help="write the weights to a file")
@@ -1381,6 +1425,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument(
         "--mirror", default="", metavar="AXIS", help="mirror across x, y or z (+x, -x=2.5)"
+    )
+    source.add_argument(
+        "--bind",
+        nargs="?",
+        const="auto",
+        default="",
+        metavar="ROOT",
+        help="bind the mesh to the joints under ROOT, weights through the body's volume",
+    )
+    skin.add_argument(
+        "--skip", default="", metavar="JOINTS", help="with --bind: joints that hold no flesh"
     )
     skin.add_argument("--rename", default="", metavar="MAP", help='map joint names: "{}_r", a=b')
     skin.add_argument(
@@ -1397,6 +1452,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--keep-shape",
         action="store_true",
         help="with --rebind: keep the mesh's bound shape, not the posed one",
+    )
+    skin.add_argument(
+        "--bend", action="store_true", help="measure the skin of a body in extreme poses"
+    )
+    skin.add_argument(
+        "--role", default="", metavar="ROLE=JOINT", help="with --bend, --fix: name the elbow"
+    )
+    skin.add_argument(
+        "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
+    )
+    skin.add_argument(
+        "--fix", default="", metavar="ZONE", help="new weights for a place: shoulder_l:under"
+    )
+    skin.add_argument(
+        "--bones", default="", metavar="J,J", help="with --fix: the joints that may pull it"
+    )
+    skin.add_argument(
+        "--grow", default="", metavar="D", help="with --fix: widen the zone by D scene units"
+    )
+    skin.add_argument(
+        "--pin", default="", metavar="ZONE", help="with --fix: vertices that keep their weights"
     )
 
     bones = add(
@@ -2128,8 +2204,9 @@ def build_parser() -> argparse.ArgumentParser:
         "cmd_install",
         "install the Maya module, or with --agents the skill for AI agents",
         "Copies the bmaya module into the Maya user folder, so a Maya you open has the bridge.\n"
-        "It also puts scipy there for `bmaya wrap` (Maya 2027 on Windows): the first time it\n"
-        "downloads about 35 MB from PyPI. Without it the module is still installed.\n\n"
+        "It also puts scipy there for `wrap` and `skin --bind` (Maya 2027 on Windows): the\n"
+        "first time it downloads about 35 MB from PyPI. Without it the module is still\n"
+        "installed.\n\n"
         "--agents instead tells the AI agents on this machine about bmaya: it writes the bmaya\n"
         "skill (SKILL.md, agentskills.io) into ~/.agents/skills, which Codex, Cursor, Gemini\n"
         "CLI, Copilot, OpenCode and most others read, and into the folder of every agent found\n"
@@ -2173,8 +2250,9 @@ def build_parser() -> argparse.ArgumentParser:
         "uninstall",
         "cmd_uninstall",
         "remove the Maya module, or with --agents the skill for AI agents",
-        "Removes the bmaya module and the scipy that `bmaya install` added for `bmaya wrap`.\n"
-        "A Maya that has used `wrap` holds that scipy: close it first (`bmaya stop`).",
+        "Removes the bmaya module and the scipy that `bmaya install` added.\n"
+        "A Maya that has used `wrap` or `skin --bind` holds that scipy: close it first\n"
+        "(`bmaya stop`).",
         module="admin",
         for_maya=False,
     )
@@ -2192,7 +2270,7 @@ def build_parser() -> argparse.ArgumentParser:
         "doctor",
         "cmd_doctor",
         "check the install and the running Mayas (plain text)",
-        "Says what is installed (module, scipy for `wrap`, glTF library, agent skill), which\n"
+        "Says what is installed (module, scipy, glTF library, agent skill), which\n"
         "Maya would be started and which run.",
         module="admin",
         for_maya=False,

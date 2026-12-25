@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import body_sample
+import numpy as np
+import pytest
+from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles
+
+BODY = body_sample.body()
+Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
+BACKWARD = np.diag([-1.0, 1.0, -1.0])
+
+
+def measured(
+    sample: body_sample.Sample, names: set[str], up: int = 1
+) -> tuple[bendcheck.Skin, dict[tuple[str, str], bendcheck.Cell]]:
+    found = body_sample.roles(sample, up=up)
+    skin = bendcheck.Skin(found, sample.points, np.array(sample.counts), np.array(sample.corners))
+    cells = {}
+    for pose in bodyposes.poses_of(found):
+        if pose.name not in names:
+            continue
+        moves = bodyposes.carried(found, pose.turns)
+        for cell in skin.measure(pose, body_sample.deformed(sample, found, pose), moves):
+            cells[cell.place, cell.pose] = cell
+    return skin, cells
+
+
+def worst(cells: dict[tuple[str, str], bendcheck.Cell]) -> tuple[str, str, bendcheck.Cell]:
+    """The place, the trouble and the cell with the highest score."""
+    found = []
+    for cell in cells.values():
+        for measure in bendreport.MEASURES:
+            value = getattr(cell, measure)
+            if value is not None:
+                score = bendreport.score(measure, value, cell.place, cell.pose)
+                rolled = cell.pose in bodyposes.ROLLS
+                kind = bendreport.issue_of(measure, cell.place, rolled)
+                found.append((score, cell.place, kind, cell))
+    return max(found, key=lambda entry: entry[0])[1:]
+
+
+@pytest.mark.parametrize("issue", list(body_sample.SPOILED))
+def test_a_spoiled_skin_is_found_under_its_own_name(issue: str) -> None:
+    spoil, place = body_sample.SPOILED[issue]
+    poses = {"arm_up", "elbow_90", "elbow_140", "wrist_down", "forearm_roll_in", "knee_90", "squat"}
+    _, cells = measured(spoil(BODY), poses)
+    assert worst(cells)[:2] == (place, issue)
+
+
+def test_the_bone_that_tears_the_armpit_is_named_first() -> None:
+    spoiled = body_sample.torn_armpit(BODY)
+    skin, cells = measured(spoiled, {"arm_up"})
+    cell = cells["shoulder_l", "arm_up"]
+    verts = cell.worst["stretch"]
+    moves = next(p for p in bodyposes.poses_of(skin.body) if p.name == "arm_up").turns
+    pulls = bendcheck.pulls(skin, verts, spoiled.weights, bodyposes.carried(skin.body, moves))
+    assert spoiled.names[pulls[0][0]] == "chest"
+    assert bendcheck.spot(skin, "shoulder_l", verts) == "under"
+
+
+def test_the_sides_of_a_place_share_out_its_skin() -> None:
+    skin, _ = measured(BODY, set())
+    parts = {
+        side: bendcheck.verts_at(skin, "hip_l", side) for side in bendcheck.ways_from(skin, "hip_l")
+    }
+    shared = sorted(vertex for part in parts.values() for vertex in part.tolist())
+    assert shared == sorted(skin.places["hip_l"].tolist())
+    towards_middle = skin.points[parts["inner"]][:, 0] - skin.centre("hip_l")[0]
+    assert len(towards_middle) and (towards_middle < 0.0).all()
+    assert bendcheck.ways_from(skin, "spine") == {}
+
+
+@pytest.mark.parametrize(("turn", "up"), [(BACKWARD, 1), (Z_UP, 2)])
+def test_a_body_that_faces_another_way_measures_the_same(turn: np.ndarray, up: int) -> None:
+    poses = {"arm_up", "elbow_140", "forearm_roll_in", "fist", "squat", "head_turn"}
+    _, plain = measured(BODY, poses)
+    _, other = measured(body_sample.turned(BODY, turn), poses, up)
+    assert plain.keys() == other.keys()
+    for key, cell in plain.items():
+        assert cell[2:6] == pytest.approx(other[key][2:6], abs=1e-4), key
+
+
+def test_poses_point_the_bones_where_their_names_say() -> None:
+    found = body_sample.roles(BODY)
+    poses = {pose.name: pose.turns for pose in bodyposes.poses_of(found)}
+
+    def way(pose: str, start: str, end: str) -> np.ndarray:
+        moves = bodyposes.carried(found, poses[pose])
+        ends = [
+            (np.append(BODY.at[index], 1.0) @ moves[index])[:3]
+            for index in (BODY.names.index(start), BODY.names.index(end))
+        ]
+        return bodyroles.unit(ends[1] - ends[0])
+
+    assert way("arm_side", "upperarm_l", "lowerarm_l") == pytest.approx([1, 0, 0], abs=1e-6)
+    assert way("arm_side", "upperarm_r", "lowerarm_r") == pytest.approx([-1, 0, 0], abs=1e-6)
+    assert way("leg_front", "thigh_l", "shin_l")[2] > 0.95
+    assert way("knee_90", "shin_l", "foot_l")[2] < -0.9
+    assert way("head_down", "neck", "head")[2] > 0.3
+    upper, lower = (
+        way("elbow_90", "upperarm_l", "lowerarm_l"),
+        way("elbow_90", "lowerarm_l", "hand_l"),
+    )
+    assert upper @ lower == pytest.approx(0.0, abs=1e-6) and lower[2] > 0.5
+
+
+def test_turns_survive_as_quaternions() -> None:
+    x, y, z, w = bodyposes.quaternion(bodyposes.turned(np.array([0.0, 1.0, 0.0]), 90.0))
+    assert (x, y, z, w) == pytest.approx((0.0, 0.5**0.5, 0.0, 0.5**0.5))

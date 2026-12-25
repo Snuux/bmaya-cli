@@ -7,7 +7,6 @@ The math is in `bmaya_bridge.wrapping`, which needs scipy; nothing here imports 
 from __future__ import annotations
 
 import contextlib
-import importlib
 import re
 from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
@@ -15,9 +14,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import scipypath
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _wrapadvice, _wrappoints, _wrapscene, _wrapsheet
+from bmaya_bridge.handlers import _scipy, _wrapadvice, _wrappoints, _wrapscene, _wrapsheet
 from bmaya_bridge.handlers._common import bool_param, float_param, leaf, text_param
 from bmaya_bridge.handlers._wrapscene import NEUTRAL_HINT
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
@@ -37,17 +35,7 @@ INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
 
 
 def load_wrapping() -> None:
-    scipypath.add_scipy(cmds.internalVar(userAppDir=True))
-    try:
-        for name in ("engine", "points"):
-            importlib.import_module(f"bmaya_bridge.wrapping.{name}")
-    except ImportError as exc:
-        if (exc.name or "").partition(".")[0] not in ("scipy", "numpy"):
-            raise
-        raise BridgeError(
-            "`bmaya wrap` needs scipy, and this Maya does not have it.",
-            hint="Run `bmaya install`, then the same command again; Maya can stay open.",
-        ) from exc
+    _scipy.load(("wrapping.engine", "wrapping.points"), "bmaya wrap")
 
 
 @contextlib.contextmanager

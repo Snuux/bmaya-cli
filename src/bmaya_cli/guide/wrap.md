@@ -4,7 +4,7 @@
 
 ## Install
 
-`bmaya install` brings scipy, the one package `bmaya wrap` needs.
+`bmaya install` brings scipy, the one package that `bmaya wrap` (and `skin --bind`, `skin --fix`) needs.
 
 ## Which job is it
 

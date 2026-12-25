@@ -1,0 +1,67 @@
+"""Weights for a mesh on a skeleton: through the volume, then softened."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import scipy.sparse as sp
+from scipy.sparse.csgraph import connected_components
+from scipy.sparse.linalg import splu
+from scipy.spatial import cKDTree
+
+from bmaya_bridge.skinning.bones import Holding, Skeleton, held_values, hold
+from bmaya_bridge.skinning.soften import soften
+from bmaya_bridge.skinning.volume import Index, Mask, Values, Volume
+from bmaya_bridge.wrapping.mesh import Mesh, adjacency
+
+
+@dataclass(frozen=True)
+class Bound:
+    weights: Values
+    """(vertices, joints), each row adds up to 1."""
+    unreached: Index
+    """Vertices with no flesh under them: they follow their neighbours."""
+    holding: Holding
+
+
+class NoBones(ValueError):
+    """No bone of the skeleton runs inside the mesh."""
+
+
+def bind(mesh: Mesh, skeleton: Skeleton, most: int) -> Bound:
+    volume = Volume(mesh)
+    holding = hold(skeleton, volume)
+    held, values = held_values(holding.owner, len(skeleton.names))
+    if not held.any():
+        raise NoBones
+    settled, reached = volume.spread(held, values)
+    under, found = volume.under_skin(reached)
+    weights = filled(volume.skin, under @ settled, found)
+
+    radius = weights @ holding.radius
+    soft = soften(volume.skin, weights.argmax(1), skeleton.parents, skeleton.at, radius, most)
+    return Bound(soft[volume.welded], np.flatnonzero(~found[volume.welded]), holding)
+
+
+def filled(mesh: Mesh, weights: Values, found: Mask) -> Values:
+    """Rows of the vertices the volume did not reach, settled between their neighbours. A piece
+    with no reached vertex follows the nearest reached one."""
+    if found.all():
+        return weights
+    graph = adjacency(mesh)
+    piece = connected_components(graph, directed=False)[1]
+    near = np.isin(piece, piece[found])
+    out = weights.copy()
+
+    free = near & ~found
+    if free.any():
+        degree = sp.diags(np.asarray(graph.sum(1)).ravel())
+        rows = (degree - graph).tocsr()[free]
+        solver = splu(rows[:, free].tocsc())
+        out[free] = solver.solve(-(rows[:, found] @ weights[found]))
+    alone = ~near
+    if alone.any():
+        known = np.flatnonzero(near)
+        out[alone] = out[known[cKDTree(mesh.points[known]).query(mesh.points[alone])[1]]]
+    return out

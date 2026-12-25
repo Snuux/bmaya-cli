@@ -9,7 +9,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers._common import dag_path
+from bmaya_bridge.handlers._common import dag_path, short_name
 from bmaya_bridge.skinweights import Row
 
 BUDGET = 4
@@ -87,11 +87,16 @@ def write_rows(cluster: str, shape: str, rows: list[Row]) -> None:
     )
 
 
-def run_undoable(step: undoable.Step) -> None:
-    """Runs an API edit as one entry in Maya's undo queue, through plug-ins/bmaya_undo.py."""
+def load_undoable() -> None:
+    """Loads plug-ins/bmaya_undo.py; a person at the Maya window may refuse it."""
     path = str(undoable.plugin_path())
     if not cmds.pluginInfo(path, query=True, loaded=True):
         cmds.loadPlugin(path, quiet=True)
+
+
+def run_undoable(step: undoable.Step) -> None:
+    """Runs an API edit as one entry in Maya's undo queue."""
+    load_undoable()
     undoable.put(step)
     getattr(cmds, undoable.COMMAND)()
 
@@ -168,6 +173,18 @@ def parse_mirror(raw: str, hint: str = MIRROR_HINT) -> Mirror | None:
         if not math.isfinite(at):
             raise BridgeError(f"Bad mirror plane '{position}'.", hint=hint)
     return Mirror(AXES.index(head), sign, at)
+
+
+def new_cluster(joints: list[str], transform: str, most: int) -> str:
+    """A skin of the mesh on these joints, named after the mesh; its weights are still Maya's."""
+    return cmds.skinCluster(
+        joints,
+        transform,
+        toSelectedBones=True,
+        maximumInfluences=most,
+        normalizeWeights=1,
+        name=f"{short_name(transform).rsplit(':', 1)[-1]}_skin",
+    )[0]
 
 
 def new_bind_pose(cluster: str, joints: list[str]) -> str:

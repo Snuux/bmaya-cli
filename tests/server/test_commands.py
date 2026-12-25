@@ -704,12 +704,37 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--rename", "{}_r"],
         ["skin", "a", "--load", "w.json", "--mirror", "x"],
         ["skin", "a", "--load", "w.json", "--copy-from", "b"],
+        ["skin", "a", "--against", "before.json"],
+        ["skin", "a", "--role", "hand_l=bone"],
+        ["skin", "a", "b", "--bend"],
+        ["skin", "a", "--bend", "--prune"],
+        ["skin", "a", "--bend", "--verts", "0"],
+        ["skin", "a", "--bend", "--rebind"],
+        ["skin", "a", "--fix", "elbow_l", "--bend"],
+        ["skin", "a", "--fix", "elbow_l", "--prune"],
+        ["skin", "a", "b", "--fix", "elbow_l"],
+        ["skin", "--fix", "elbow_l"],
+        ["skin", "a", "--bones", "arm"],
+        ["skin", "a", "--grow", "6"],
+        ["skin", "a", "--pin", "vtx:1"],
+        ["skin", "--bind", "hips"],
+        ["skin", "a", "b", "--bind", "hips"],
+        ["skin", "a", "--bind", "hips", "--load", "w.json"],
+        ["skin", "a", "--bind", "hips", "--save", "w.json"],
+        ["skin", "a", "--bind", "hips", "--prune"],
+        ["skin", "a", "--bind", "hips", "--verts", "0"],
+        ["skin", "a", "--bind", "hips", "--rebind"],
+        ["skin", "a", "--skip", "gun"],
+        ["skin", "a", "--bind", "hips", "--bend"],
+        ["skin", "a", "--bend", "--skip", "gun"],
+        ["skin", "a", "--bind", "hips", "--fix", "elbow_l"],
+        ["skin", "a", "--fix", "elbow_l", "--skip", "gun"],
     ],
 )
 def test_skin_refuses_flags_that_do_not_go_together(
     home: Path, make_bridge: BridgeFactory, capsys: Output, argv: list[str]
 ) -> None:
-    bridge = one_maya(home, make_bridge, echo("edit_skin"))
+    bridge = one_maya(home, make_bridge, {**echo("edit_skin"), **echo("bind_skin")})
     try:
         code = main(argv)
     except SystemExit as exit_info:
@@ -760,11 +785,50 @@ def test_bones_against_a_file_without_joints_fails_before_maya(
     assert bridge.requests == []
 
 
+def test_skin_bend_sends_its_params_and_wants_the_file_told(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def bend(params: dict[str, Any]) -> dict[str, Any]:
+        return {"got": params, **({"saved": {}} if params["name"] == "body" else {})}
+
+    one_maya(home, make_bridge, {"get_skin_bend": bend})
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    files = ["--save", str(new), "--against", str(old)]
+    assert run(capsys, "skin", "body", "--bend", "--role", "hand_l=bone", *files)[1]["got"] == {
+        "name": "body",
+        "role": "hand_l=bone",
+        "save": new.resolve().as_posix(),
+        "against": old.resolve().as_posix(),
+        "limit": 0,
+    }
+    assert main(["skin", "other", "--bend", *files]) != 0
+    assert "--save" in capsys.readouterr().err
+
+
+def test_skin_fix_sends_the_zone_and_what_may_pull_it(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("fix_skin"))
+    asked = ["--fix", "shoulder_l:under+vtx:3", "--bones", "arm,chest", "--grow", "6", "--pin"]
+    rest = ["vtx:1:2", "--mirror", "x", "--max", "4", "--role", "hand_l=bone", "--limit", "2"]
+    assert run(capsys, "skin", "body", *asked, *rest)[1]["got"] == {
+        "name": "body",
+        "zone": "shoulder_l:under+vtx:3",
+        "bones": "arm,chest",
+        "grow": "6",
+        "pin": "vtx:1:2",
+        "mirror": "x",
+        "max": 4,
+        "role": "hand_l=bone",
+        "limit": 2,
+    }
+
+
 def test_bind_mirror_and_rebind_send_their_params(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:
     handlers = {**echo("set_pose"), **echo("mirror_node"), **echo("rebind_skin")}
-    one_maya(home, make_bridge, {**handlers, **echo("orient_joints")})
+    one_maya(home, make_bridge, {**handlers, **echo("orient_joints"), **echo("bind_skin")})
     assert run(capsys, "bones", "hand", "--orient=-zy", "--up", "z")[1] == {
         "got": {"names": "hand", "orient": "-zy", "up": "z"}
     }
@@ -775,6 +839,10 @@ def test_bind_mirror_and_rebind_send_their_params(
     assert run(capsys, "skin", "body", "shirt", "--rebind", "--keep-shape")[1] == {
         "got": {"names": "body,shirt", "keep_shape": True}
     }
+    assert run(capsys, "skin", "body", "--bind", "hips", "--skip", "gun,eye", "--max", "8")[1] == {
+        "got": {"name": "body", "root": "hips", "skip": "gun,eye", "max": 8}
+    }
+    assert run(capsys, "skin", "body", "--bind")[1]["got"]["root"] == "auto"
 
 
 @pytest.mark.parametrize(

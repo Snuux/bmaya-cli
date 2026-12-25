@@ -33,6 +33,7 @@ from bmaya_bridge.handlers._skin import (
     dag_path,
     influence_names,
     new_bind_pose,
+    new_cluster,
     parse_mirror,
     read_skin,
     run_undoable,
@@ -122,8 +123,8 @@ def report_meshes(names: str) -> tuple[list[str], str]:
     if not skinned:
         raise BridgeError(
             "No skinned meshes in the scene.",
-            hint="Bind one with weights from a file: bmaya skin MESH --load weights.json, or "
-            "from another skinned mesh: bmaya skin MESH --copy-from SKINNED.",
+            hint="Bind a body to its skeleton: bmaya skin MESH --bind ROOT. Clothes take the "
+            "weights of the body under them: bmaya skin CLOTHES --copy-from BODY.",
         )
     return skinned, "scene"
 
@@ -154,8 +155,8 @@ def skinned_mesh(name: str) -> tuple[str, str]:
     if not clusters:
         raise BridgeError(
             f"'{name}' has no skin.",
-            hint=f"Bind it with weights from a file: bmaya skin {name} --load weights.json, or "
-            f"from another skinned mesh: bmaya skin {name} --copy-from SKINNED.",
+            hint=f"Bind it to its skeleton: bmaya skin {name} --bind ROOT, or give it the "
+            f"weights of the body under it: bmaya skin {name} --copy-from BODY.",
         )
     if len(clusters) > 1:
         raise BridgeError(
@@ -456,17 +457,11 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
     if not cluster:
         if not wanted:
             raise BridgeError(
-                "The weights name no joints.", hint="Every vertex needs at least one weight."
+                "The weights name no joints.",
+                hint="Every vertex needs at least one weight. To make weights from the "
+                f"skeleton: bmaya skin {name} --bind ROOT.",
             )
-        transform = transform_of(shape)
-        cluster = cmds.skinCluster(
-            paths,
-            transform,
-            toSelectedBones=True,
-            maximumInfluences=most or BUDGET,
-            normalizeWeights=1,
-            name=f"{short_name(transform).rsplit(':', 1)[-1]}_skin",
-        )[0]
+        cluster = new_cluster(paths, transform_of(shape), most or BUDGET)
         result["bound"] = cluster
     else:
         have = {cmds.ls(joint, long=True)[0] for joint in influence_names(cluster)}

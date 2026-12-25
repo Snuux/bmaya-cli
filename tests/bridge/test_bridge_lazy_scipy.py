@@ -1,4 +1,4 @@
-"""The bridge must start in a Maya without scipy: only `wrap` may import it, on use."""
+"""The bridge must start in a Maya without scipy: `wrap` and `skin --bind` import it on use."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 BRIDGE = Path(__file__).resolve().parents[2] / "src/bmaya_cli/maya/python/bmaya_bridge"
-NEEDS_SCIPY = ("scipy", "bmaya_bridge.wrapping")
+PACKAGES = ("wrapping", "skinning")
+NEEDS_SCIPY = ("scipy", *(f"bmaya_bridge.{name}" for name in PACKAGES))
 
 
 def imported_at_load(node: ast.AST) -> Iterator[str]:
@@ -24,8 +25,8 @@ def imported_at_load(node: ast.AST) -> Iterator[str]:
         yield from imported_at_load(child)
 
 
-def test_nothing_outside_wrapping_imports_scipy_at_load() -> None:
-    files = [path for path in BRIDGE.rglob("*.py") if path.parent != BRIDGE / "wrapping"]
+def test_nothing_outside_the_scipy_packages_imports_scipy_at_load() -> None:
+    files = [path for path in BRIDGE.rglob("*.py") if path.parent.name not in PACKAGES]
     found = [
         f"{path.relative_to(BRIDGE).as_posix()}: {module}"
         for path in files
