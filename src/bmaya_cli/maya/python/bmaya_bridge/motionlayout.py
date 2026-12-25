@@ -9,6 +9,7 @@ import math
 from bisect import bisect_right
 from typing import Any, NamedTuple
 
+from bmaya_bridge.motioncompare import Comparison
 from bmaya_bridge.motionreport import Contact, Joint, Report
 
 WIDTH = 1920
@@ -47,6 +48,10 @@ ISSUE_TALL = 45.0
 ISSUE_SHORT = 25.0
 TABLE_HEAD = 26.0
 TABLE_ROW = 25.0
+COMPARED_ROW = 40.0
+"""A row with the numbers of the samples under those of the clip."""
+TABLES_SHARE = 0.6
+"""What compared tables take of a block they share with the issues."""
 TRAIL_MIN = 170.0
 TRAIL_TITLE = 50.0
 """The title of a trail and room above the leg for a mark there."""
@@ -164,7 +169,8 @@ class Places(NamedTuple):
 class Plan(NamedTuple):
     """The sheet laid out: the charts of the timeline over one axis, in one column or two, and
     the places of everything else. `lanes` show all issues over each column, `rulers` the frames
-    of a cycle; `ends` are the lowest charts, with the numbers of the axis under them."""
+    of a cycle; `ends` are the lowest charts, with the numbers of the axis under them.
+    `compared` goes with all joints and contacts of the report, None without samples."""
 
     axis: Axis
     joints: list[Joint]
@@ -175,6 +181,7 @@ class Plan(NamedTuple):
     speed: Plot
     ends: list[Plot]
     places: Places
+    compared: Comparison | None
 
 
 class Needs(NamedTuple):
@@ -183,6 +190,7 @@ class Needs(NamedTuple):
     issues: int
     joints: float
     contacts: float
+    compared: bool
 
     def tables(self) -> float:
         return self.joints + (GAP + self.contacts if self.contacts else 0.0)
@@ -290,12 +298,20 @@ def legs_to_draw(report: Report) -> list[Contact]:
     return sorted(legs, key=lambda contact: contact.name not in troubled)
 
 
-def plan(report: Report, stage: bool = False) -> Plan:
-    """Lays the sheet out; `stage` keeps the middle free for the character. The report has at
-    least one joint: without any there is nothing to draw."""
+def plan(report: Report, stage: bool = False, compared: Comparison | None = None) -> Plan:
+    """Lays the sheet out; `stage` keeps the middle free for the character, `compared` puts its
+    samples on the charts. The report has at least one joint: without any there is nothing to
+    draw."""
     assert report.joints, "a motion sheet needs a joint to draw"
     joints = report.joints[:MAX_CHARTS]
-    needs = Needs(len(report.issues), table_height(len(joints)), table_height(len(report.contacts)))
+    row = COMPARED_ROW if compared else TABLE_ROW
+    needs = Needs(
+        len(report.issues),
+        table_height(len(joints), row),
+        table_height(len(report.contacts), row),
+        bool(compared),
+    )
+    matches = compared.joints[:MAX_CHARTS] if compared else [None] * len(joints)
     places = arranged(needs, legs_to_draw(report), stage)
 
     axis = time_axis(report)
@@ -325,10 +341,13 @@ def plan(report: Report, stage: bool = False) -> Plan:
 
     pitch = CHART_TITLE + height + CHART_GAP
     angles = []
-    for index, joint in enumerate(joints):
+    for index, (joint, match) in enumerate(zip(joints, matches, strict=True)):
         column, row = (0, index) if index < in_first else (1, index - in_first)
         place = strip(columns[column], axis, top + row * pitch + CHART_TITLE, height).rect
-        angles.append(field(place, axis, [joint.angle], MIN_ANGLE_SPAN))
+        curves = [joint.angle]
+        if match:
+            curves += [match.angle.low, match.angle.high]
+        angles.append(field(place, axis, curves, MIN_ANGLE_SPAN))
 
     top += pitch * (len(joints) - in_first if len(columns) == 2 else in_first)
     bars = []
@@ -339,9 +358,13 @@ def plan(report: Report, stage: bool = False) -> Plan:
             bars.append(strip(columns[-1], axis, top - BAR_GAP - BAR, BAR))
         top += CHART_GAP
     rect = strip(columns[-1], axis, top + CHART_TITLE, bottom - top - CHART_TITLE).rect
-    speed = field(rect, axis, [joint.speed for joint in joints], MIN_SPEED_SPAN)
+    curves = [joint.speed for joint in joints]
+    match = matches[joints.index(fastest(joints))]
+    if match:
+        curves += [match.speed.low, match.speed.high]
+    speed = field(rect, axis, curves, MIN_SPEED_SPAN)
     ends = [speed] if len(columns) == 1 else [angles[in_first - 1], speed]
-    return Plan(axis, joints, lanes, rulers, angles, bars, speed, ends, places)
+    return Plan(axis, joints, lanes, rulers, angles, bars, speed, ends, places, compared)
 
 
 def strip(column: Rect, axis: Axis, top: float, height: float) -> Plot:
@@ -350,8 +373,9 @@ def strip(column: Rect, axis: Axis, top: float, height: float) -> Plot:
     return Plot(rect, axis.low, axis.high, 0.0, 1.0)
 
 
-def halves(rect: Rect) -> list[Rect]:
-    middle = (rect.left + rect.right) / 2.0
+def halves(rect: Rect, first: float = 0.5) -> list[Rect]:
+    """Two columns; `first` is the share of the left one."""
+    middle = rect.left + first * rect.width
     return [
         rect._replace(right=middle - COLUMN_GAP / 2.0),
         rect._replace(left=middle + COLUMN_GAP / 2.0),
@@ -368,8 +392,8 @@ def arranged(needs: Needs, legs: list[Contact], stage: bool) -> Places:
     return beside_charts or beside_trails(needs, legs)
 
 
-def table_height(rows: int) -> float:
-    return TABLE_HEAD + TABLE_ROW * rows if rows else 0.0
+def table_height(rows: int, row: float) -> float:
+    return TABLE_HEAD + row * rows if rows else 0.0
 
 
 def issue_height(count: int, room: float) -> float:
@@ -465,6 +489,8 @@ def side_by_side(
     """The issues on the left and the tables on the right, or the two tables, and where the
     next thing starts."""
     left, right = halves(block)
+    if needs.compared:
+        left, right = halves(block, 1.0 - TABLES_SHARE if needs.issues else TABLES_SHARE)
     if needs.issues:
         issues, below = list_on_top(needs, left, room)
         joints, contacts, end = tables_below(needs, right, block.top)
