@@ -9,6 +9,7 @@ from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
 
 from bmaya_bridge.wrapping.cells import Cells
+from bmaya_bridge.wrapping.evenness import neighbours
 from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, face_areas, face_normals
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.surface import Surface
@@ -16,6 +17,8 @@ from bmaya_bridge.wrapping.surface import Surface
 ON_TARGET = 0.3
 """A face lies on the target when its middle is this close, as a share of its own edges."""
 FACING_CANDIDATES = 64
+BENT = 0.5
+"""Two faces meet as they did while the cosine between them changed by less than this."""
 SLIVER = 0.03
 """A face lower than this share of its longest side has no side to see. The triangles of a polygon
 with a corner in the middle of a side are such, and any bend turns them over."""
@@ -29,9 +32,17 @@ def inside_out(
     A face lying on the target faces the way the target does there: the side of a big bulge
     rightly looks elsewhere than the flat skin it grew from. Every other face is compared with
     its own direction on the base: the edge of a lid turns into the eye socket beside the target.
+    So does one that came to lie close to it, and nothing about it changed: it looks where it
+    looked and meets the faces next to it as it did.
     """
-    after = face_normals(wrapped)
-    out = np.asarray(np.einsum("ij,ij->i", face_normals(base), after) < 0)
+    rest, after = face_normals(base), face_normals(wrapped)
+    out = np.asarray(np.einsum("ij,ij->i", rest, after) < 0)
+    first, second = neighbours(np.full(len(rest), 3), base.triangles.ravel()).T
+    met = np.einsum("ij,ij->i", rest[first], rest[second])
+    meet = np.einsum("ij,ij->i", after[first], after[second])
+    bent = np.abs(meet - met) > BENT
+    changed = out.copy()
+    changed[first[bent]] = changed[second[bent]] = True
 
     corners = wrapped.points[wrapped.triangles]
     middles = corners.mean(axis=1)
@@ -42,7 +53,7 @@ def inside_out(
     away = surface.closest(middles[ask]).distances
     ask, away = ask[away <= near[ask]], away[away <= near[ask]]
     same = surface.closest(middles[ask], FACING_CANDIDATES, facing=after[ask]).distances
-    out[ask] = same > np.maximum(2 * away, near[ask])
+    out[ask] = changed[ask] & (same > np.maximum(2 * away, near[ask]))
     return out & (2.0 * face_areas(wrapped) > SLIVER * longest**2)
 
 
