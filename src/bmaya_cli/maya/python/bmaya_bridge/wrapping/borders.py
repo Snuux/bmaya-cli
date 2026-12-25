@@ -99,7 +99,7 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs, self._near)
+        self._pairs = pairs([x[rim] for rim in self._mine], self._theirs, self._near)
         return self._pairs != before
 
     def unpaired(self) -> Index:
@@ -141,7 +141,8 @@ class Borders:
         return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
 
 
-def _pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
+def pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
+    """Which border of `mine` is which of `theirs`, each given as the places of its edges."""
     if not mine or not theirs:
         return []
     long, their_long = _lengths(mine), _lengths(theirs)

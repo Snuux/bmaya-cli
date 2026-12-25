@@ -162,6 +162,26 @@ def test_locks_on_a_target_without_locks_are_reported() -> None:
     assert "parts" not in {problem["kind"] for problem in measure(base, base.points, same).problems}
 
 
+def test_a_cap_ends_where_the_other_ends_under_the_locks_around_its_rim() -> None:
+    around = tuple(np.linspace(0.0, 2 * np.pi, 16, endpoint=False))
+
+    def cap(grown: float, hem: float) -> Net:
+        grid, quads = tube(32, 12)
+        high = hem + (1.45 - hem) * grid[:, 1]
+        out = np.cos(high)
+        points = grown * np.stack([out * grid[:, 0], np.sin(high), out * grid[:, 2]], axis=1)
+        locks = [lock(turn, 0.8, 6) for turn in around]
+        shift = np.array([0.0, 0.1, 0.0])
+        skin = Net.of(points, np.full(len(quads), 4), np.ravel(quads))
+        return together((skin, points), *((net, there + shift) for net, there in locks))
+
+    base = cap(0.98, 0.05)
+
+    laid = lay(base, Surface(cap(1.0, -0.05).mesh)).points
+
+    assert np.allclose(laid[:32, 1], np.sin(-0.05), atol=0.005)
+
+
 def test_a_brow_follows_the_bend_of_the_skin() -> None:
     """One turn for the whole part would lift its ends off a skin that bends."""
     along = np.linspace(-1.0, 1.0, 41)
