@@ -419,7 +419,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     if target:
         result["saved"] = _motionreport.save(measured.report, target)
     if image:
-        size = int_param(params, "max_size", motionlayout.WIDTH, 960, 3840)
+        size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
         result.update(_motionsheet.write(measured.report, size))
     if table:
         result["values"] = table

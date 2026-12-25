@@ -23,7 +23,7 @@ STICK_GAP = 22.0
 FEWEST_STICKS = 8
 KEY = 40.0
 """Room for the line before a name in the legend, with the gap to the next one."""
-WIDEST_NAME = 130.0
+WIDEST_NAME = 200.0
 LEAST_NAME = 40.0
 LEAST_LEG = 150.0
 SHRINK = 0.85
