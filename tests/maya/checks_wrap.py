@@ -260,7 +260,9 @@ def check_wrap_points() -> str:
         cmds.undo()
         assert call("wrap_points", **IN_PLACE)["set"] == 0, "one undo left the points set"
         cmds.redo()
-        assert call("wrap_mesh", **IN_PLACE, keep="none")["points"]["used"] == 2
+        wrapped = call("wrap_mesh", **IN_PLACE)
+        assert wrapped["points"]["used"] == 2
+        assert not cmds.attributeQuery("mwrapPoints", node=wrapped["mesh"], exists=True)
 
         drawing = {**IN_PLACE, "only": "nose", "image": True}
         expect_error("wrap_points", "lists the points", **drawing)
@@ -289,6 +291,7 @@ def check_wrap_lines() -> str:
         assert drawn["lines"][0]["waits_for"] == ["start_l", "low", "end"], drawn["lines"]
         picture = _images.load_opaque(drawn["path"])
         assert picture.width() == drawn["width"] and "not_drawn" not in drawn, drawn
+        assert drawn["only"] == ["lip"], "the CLI takes a reply without it for an older bridge"
         Path(drawn["path"]).unlink()
         assert call("wrap_mesh", **IN_PLACE, keep="none")["lines"] == {"used": [], "on_base": 1}
 

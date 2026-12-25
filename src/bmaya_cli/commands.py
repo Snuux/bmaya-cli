@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -363,6 +364,7 @@ def deliver_png(args: argparse.Namespace, session: Session, reply: dict[str, Any
     emit(reply)
 
 
+CAMERA_NAME = re.compile(r"[\w:|]*")
 PLACE_HINT = (
     'Write --camera "at=X,Y,Z to=X,Y,Z fov=DEGREES" (fov is the horizontal angle, default '
     'about 54) or "at=X,Y,Z to=X,Y,Z width=SIZE" for an orthographic view; at, to, fov and '
@@ -398,6 +400,12 @@ def camera_param(raw: str) -> str | dict[str, Any]:
     if raw.lower().endswith(".png"):
         return picture_camera(raw)
     if "=" not in raw:
+        if not CAMERA_NAME.fullmatch(raw):
+            raise usage(
+                f"'{raw}' is neither the name of a camera nor a place.",
+                PLACE_HINT,
+                logged="--camera is neither a name nor a place",
+            )
         return raw
     place: dict[str, Any] = {}
     for word in raw.split():

@@ -93,7 +93,7 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 
 When BASE and TARGET are each a hand alone, a wrap with no set points finds the fingers on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. A body is not led this way: its ends lie where the nearest skin is the right one already, and it did not get better on any body tried. With `--morph`, or once a point is set, nothing is found by itself.
 
-Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. A point is a spot on BASE and where it lands on TARGET. Both are kept on the meshes in the scene, so the next `bmaya wrap BASE TARGET` uses them. Only `set` points pin the wrap.
+Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. A point is a spot on BASE and where it lands on TARGET. Both are kept on the two meshes in the scene (an attribute `mwrapPoints`), so the next `bmaya wrap BASE TARGET` uses them. Only `set` points pin the wrap.
 
 ```bash
 bmaya wrap body tripo --points --show overview -o o.png                 # both meshes, grids 0-1

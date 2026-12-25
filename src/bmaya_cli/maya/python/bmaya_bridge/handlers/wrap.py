@@ -227,6 +227,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     with _wrapscene.writing(NEUTRAL_HINT):
         if keep == "mesh":
             summary["mesh"] = _wrapscene.write_mesh(base, result.points, name)
+            _wrappoints.forget(summary["mesh"])
         elif keep == "shape":
             summary["shape"] = _wrapscene.add_target(base, result.points, name)
     moved_by = result.placement.fit.transform
@@ -749,6 +750,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         for name in only:
             if name not in session.pairs.base and name not in session.pairs.lines:
                 raise session.unknown(f"There is no point or line '{name}' to draw.")
+        if only:
+            summary["only"] = only
         if show:
             plan = _wrapsheet.plan_sheet(
                 show if rows else "overview",
