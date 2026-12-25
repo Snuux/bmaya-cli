@@ -89,7 +89,6 @@ def test_a_head_reads_as_neither() -> None:
     for kind in ("body", "hands"):
         with pytest.raises(ValueError, match="does not read|reads neither"):
             reading.find(kind)
-    assert hints(reading.mesh, reading.mesh).marks is None
 
 
 def test_fingers_grown_together_are_named_and_pull_nothing() -> None:

@@ -13,6 +13,7 @@ from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.levels import fields
+from bmaya_bridge.wrapping.lids import Row, Rows
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, Pulls, barycentric
@@ -365,6 +366,33 @@ def test_a_hint_leads_a_finger_round_and_then_lets_go() -> None:
     assert np.linalg.norm(alone - answer, axis=1).mean() > 0.2
     assert np.linalg.norm(exact - answer, axis=1).mean() < 0.05
     assert led(0.02) == pytest.approx(exact, abs=0.005)
+
+
+def test_a_row_is_led_across_its_rim_and_its_ends_to_the_corners() -> None:
+    rim = np.array([[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [2.0, 1.0, 0.0]])
+    x = np.array(
+        [[-0.5, 0.0, 0.0], [0.7, 0.5, 0.3], [2.4, 0.2, 0.0], [1.6, 0.0, 0.0], [9.0, 9.0, 9.0]]
+    )
+
+    wishes = Rows([Row(np.array([0, 1, 2, 3]), rim)]).wishes(x)
+    goal = wishes.goal(x)
+
+    assert goal[[0, 3]] == pytest.approx(rim[[0, 2]])
+    assert goal[1] == pytest.approx([0.7, 1.0, 0.0])
+    assert goal[2] == pytest.approx(x[2])
+
+
+def test_a_row_led_onto_a_rim_takes_the_net_around_it_along() -> None:
+    net, target = sheet(12), Surface(split(sheet(36).points, sheet(36).indices.reshape(-1, 4)))
+    row = np.flatnonzero((np.abs(net.points[:, 1]) < 1e-9) & (np.abs(net.points[:, 0]) < 0.3))
+    rim = net.points[row] + [0.0, 0.05, 0.0]
+
+    led = lay(net, target, rims=Rows([Row(row, rim)])).points
+
+    assert led[row, 1] == pytest.approx(0.05, abs=0.003)
+    assert lay(net, target).points[row, 1] == pytest.approx(0.0, abs=0.003)
+    beside = np.flatnonzero((net.points[:, 1] > 0.05) & (net.points[:, 1] < 0.1))
+    assert (led[beside, 1] > net.points[beside, 1] + 0.01).all()
 
 
 def test_a_lock_over_the_target_does_not_pull_the_net_off() -> None:
