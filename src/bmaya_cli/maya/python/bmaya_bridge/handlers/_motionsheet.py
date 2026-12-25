@@ -62,9 +62,8 @@ POP_MOVE = "moves {move} {unit} in one frame, usually {usual}"
 POP_TURN = "turns {turn}° in one frame, usually {usual}°"
 
 
-def write(report: Report, width: int) -> dict[str, Any]:
-    """Draws the sheet into a file and says where it is, as a reply does."""
-    image = draw(report, motionlayout.plan(report), width)
+def write(image: QImage) -> dict[str, Any]:
+    """Writes a sheet into a file and says where it is, as a reply does."""
     path = new_image_path("motion")
     if not image.save(path, "PNG"):
         raise BridgeError(f"Could not write the sheet to {path}.")
@@ -193,13 +192,27 @@ def draw_lane(board: Board, lane: Plot, axis: Axis, issues: Issues) -> None:
 def draw_ruler(board: Board, ruler: Plot, axis: Axis) -> None:
     baseline = ruler.rect.top + 13
     board.text(ruler.rect.left - 10, baseline, "frame", align="right")
+    for x, text in ruler_marks(ruler, axis):
+        board.text(x, baseline, text, align="middle")
+
+
+def ruler_marks(ruler: Plot, axis: Axis) -> list[tuple[float, str]]:
+    """The frames written over a cycle and where."""
     step = tick_step(axis.frames[-1] - axis.frames[0], int(ruler.rect.width))
-    taken: list[float] = []
+    marks: list[tuple[float, str]] = []
     for frame in ticks(axis.frames[0], axis.frames[-1], step):
         x = ruler.x(axis.place(frame))
-        if all(abs(x - other) > TICK_ROOM for other in taken):
-            board.text(x, baseline, text_number(frame), align="middle")
-            taken.append(x)
+        if all(abs(x - other) > TICK_ROOM for other, _ in marks):
+            marks.append((x, text_number(frame)))
+    return marks
+
+
+def axis_marks(plot: Plot, axis: Axis) -> list[tuple[float, str]]:
+    """The numbers written under a chart and where."""
+    return [
+        (plot.x(place), f"{place:.1f}" if axis.cyclic else text_number(place))
+        for place in axis_ticks(axis, plot.rect.width)
+    ]
 
 
 def axis_ticks(axis: Axis, width: float) -> list[float]:
@@ -268,6 +281,25 @@ def number(board: Board, plot: Plot, axis: Axis, values: list[float], issues: Is
         board.pill(spot.x, y, spot.numbers)
 
 
+def draw_numbers(board: Board, report: Report, plan: Plan) -> None:
+    """The numbers of the issues once more, over what was drawn on the charts after them."""
+    issues = list(enumerate(report.issues, start=1))
+    fast = motionlayout.fastest(plan.joints)
+    for joint, plot in zip(plan.joints, plan.angles, strict=True):
+        own = [(at, issue) for at, issue in issues if issue["node"] == joint.name]
+        number(board, plot, plan.axis, joint.angle, own)
+    number(board, plan.speed, plan.axis, fast.speed, speed_issues(issues, fast))
+    for contact, plot in zip(report.contacts, plan.bars, strict=True):
+        bar_numbers(board, plot, plan.axis, contact, issues)
+
+
+def bar_numbers(board: Board, plot: Plot, axis: Axis, contact: Contact, issues: Issues) -> None:
+    rect = plot.rect
+    own = [(at, issue) for at, issue in issues if on_ground(issue, contact)]
+    for spot in board.settled(issue_spots(plot, axis, own), rect.left, rect.right):
+        board.pill(spot.x, (rect.top + rect.bottom) / 2.0, spot.numbers)
+
+
 def draw_contacts(board: Board, contacts: list[Contact], plan: Plan, issues: Issues) -> None:
     by_side = motionlayout.named_by_side(contacts)
     first = plan.bars[0].rect
@@ -290,12 +322,19 @@ def draw_contacts(board: Board, contacts: list[Contact], plan: Plan, issues: Iss
         own = [(number, issue) for number, issue in issues if on_ground(issue, contact)]
         for left, right in joined_strips(plot, plan.axis, own):
             board.fill(Rect(left, rect.top, right, rect.bottom), ISSUE)
-        for spot in board.settled(issue_spots(plot, plan.axis, own), rect.left, rect.right):
-            board.pill(spot.x, (rect.top + rect.bottom) / 2.0, spot.numbers)
+        bar_numbers(board, plot, plan.axis, contact, issues)
 
 
 def on_ground(issue: dict[str, Any], contact: Contact) -> bool:
     return issue["node"] == contact.name and issue["type"] in ("foot_slide", "below_ground")
+
+
+def speed_issues(issues: Issues, fast: Joint) -> Issues:
+    return [
+        (number, issue)
+        for number, issue in issues
+        if issue["node"] == fast.name and issue["type"] in ("flip", "pop")
+    ]
 
 
 def draw_speed(board: Board, plan: Plan, issues: Issues) -> None:
@@ -316,11 +355,7 @@ def draw_speed(board: Board, plan: Plan, issues: Issues) -> None:
         board.line((x, baseline - 4), (x + 18, baseline - 4), OTHERS, 1.6)
         board.text(x + 24, baseline, "the others")
 
-    own = [
-        (number, issue)
-        for number, issue in issues
-        if issue["node"] == fast.name and issue["type"] in ("flip", "pop")
-    ]
+    own = speed_issues(issues, fast)
     wash(board, plot, plan.axis, own)
     draw_field(board, plot, plan.axis, "")
     for joint in plan.joints:
@@ -343,9 +378,8 @@ def draw_axis_labels(board: Board, report: Report, plan: Plan) -> None:
 
     for plot in plan.ends:
         rect = plot.rect
-        for place in axis_ticks(axis, rect.width):
-            text = f"{place:.1f}" if axis.cyclic else text_number(place)
-            board.text(plot.x(place), rect.bottom + 17, text, align="middle")
+        for x, text in axis_marks(plot, axis):
+            board.text(x, rect.bottom + 17, text, align="middle")
         board.text(rect.right, rect.bottom + 35, title, align="right", room=rect.width)
 
 

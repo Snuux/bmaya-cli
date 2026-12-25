@@ -297,6 +297,8 @@ def attr_values(nodes: list[str], frames: list[float], attrs: list[str]) -> dict
 
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
+    from bmaya_bridge.handlers import _motionstage  # it imports viewport, which imports this module
+
     target = text_param(params, "save")
     image = bool_param(params, "image")
     nodes, source = pick_nodes(params)
@@ -420,7 +422,9 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         result["saved"] = _motionreport.save(measured.report, target)
     if image:
         size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        result.update(_motionsheet.write(measured.report, size))
+        shown = _motionstage.frame_index(measured.report, text_param(params, "at"))
+        picture = _motionstage.drawn(measured, ground, shown, size)
+        result.update({"at": frame(frames[shown]), **_motionsheet.write(picture)})
     if table:
         result["values"] = table
     elif bool_param(params, "values"):

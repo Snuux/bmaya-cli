@@ -329,6 +329,7 @@ def check_motion_sheet_says_the_same() -> str:
     assert not cmds.file(query=True, modified=True), "-o marked the scene modified"
     size = report.pop("width"), report.pop("height")
     assert size == (1920, 1080) and pixels_of(report.pop("path")).shape == (1080, 1920, 3)
+    assert report.pop("at") == 0
     report.pop("saved")
     assert report == plain, "-o changed the numbers of the reply"
     with open(table, encoding="utf-8", newline="") as handle:

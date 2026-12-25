@@ -43,11 +43,22 @@ class Group(NamedTuple):
     source: str
 
 
+class Body(NamedTuple):
+    """A skeleton or a loose node over the clip with its rest pose, the nodes measured in it and
+    those that touch the ground."""
+
+    nodes: dict[str, Node]
+    rest: dict[str, Place]
+    measured: list[str]
+    contacts: list[str]
+
+
 class Measured(NamedTuple):
     """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
 
     report: Report
     rest: str
+    bodies: list[Body]
 
 
 def dag_parent(node: str) -> str:
@@ -211,12 +222,14 @@ def measure(
         picked = default_joints(skeleton, rest, legs, known)
 
     joints = []
+    bodies = []
     counted_from = ZERO
     for (nodes, places, standing), source in zip(parts, sources, strict=True):
         here = [path for path in picked if path in nodes and skeleton[path] is nodes[path]]
         if not here:
             continue
         joints += joint_angles(nodes, places, here, standing, setup, loop)
+        bodies.append(Body(nodes, places, here, standing))
         counted_from = source
     stances, cycle = gait.measure(skeleton, rest, contacts, setup, loop)
 
@@ -226,7 +239,7 @@ def measure(
     report = Report(
         scene, clip, unit, up, setup.fps, setup.frames, loop, joints, stances, cycle, issues
     )
-    return Measured(motionreport.settled(report), counted_from)
+    return Measured(motionreport.settled(report), counted_from, bodies)
 
 
 def summary(measured: Measured) -> dict[str, Any]:
