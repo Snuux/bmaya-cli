@@ -7,8 +7,9 @@ Meters, Y up. The hand's fingers point up and its palm faces +Z; the head faces 
 from __future__ import annotations
 
 import numpy as np
+from numpy.typing import NDArray
 
-from wrapping.body import Points, capsule, smin, smooth
+from wrapping.body import Points, Sdf, capsule, smin, smooth
 
 # (knuckle, tip, radius); the thumb is the last one.
 FINGERS = [
@@ -63,6 +64,56 @@ def curl(p: Points, degrees: tuple[float, ...]) -> Points:
         raised = 1.0 / kappa - radius * np.cos(turn)
         out[mine] = knuckle + across + np.outer(forward, axis) + np.outer(raised, up)
     return out
+
+
+def _finger_of(p: Points) -> tuple[Points, list[Points]]:
+    """The finger nearest to every point, and how far along each finger it lies past its bend."""
+    nearest = np.stack([capsule(p, *finger) for finger in FINGERS]).argmin(axis=0)
+    along = []
+    for knuckle, tip, _ in FINGERS:
+        axis = np.asarray(tip) - np.asarray(knuckle)
+        along.append((p - knuckle) @ axis / np.linalg.norm(axis) - BEND_FROM)
+    return nearest, along
+
+
+PRESSED = 0.0185
+"""How far apart the tips of two fingers pressed together are: their width and half a millimeter."""
+
+
+def press(p: Points) -> Points:
+    """Lean the four fingers together until they lie side by side, a hair apart."""
+    nearest, along = _finger_of(p)
+    out = p.copy()
+    for i, (knuckle, tip, _) in enumerate(FINGERS[:4]):
+        length = np.linalg.norm(np.asarray(tip) - np.asarray(knuckle)) - BEND_FROM
+        mine = (nearest == i) & (along[i] > 0)
+        aside = (i - 1.5) * PRESSED - tip[0]
+        out[mine, 0] += aside * np.minimum(along[i][mine] / length, 1.0)
+    return out
+
+
+def mitten_sdf(fused: tuple[int, ...]) -> Sdf:
+    """The hand with the fingers `fused` (neighbours in FINGERS) grown into one lump."""
+
+    def sdf(p: Points) -> Points:
+        d = hand_sdf(p)
+        for one, other in zip(fused, fused[1:]):  # noqa: B905
+            for share in np.linspace(0.0, 1.0, 9)[1:-1]:
+                ends = [
+                    (1 - share) * np.asarray(FINGERS[one][k])
+                    + share * np.asarray(FINGERS[other][k])
+                    for k in (0, 1)
+                ]
+                radius = (1 - share) * FINGERS[one][2] + share * FINGERS[other][2]
+                d = np.minimum(d, capsule(p, ends[0], ends[1], radius))
+        return d
+
+    return sdf
+
+
+def between_fingers(p: Points, fused: tuple[int, ...]) -> NDArray[np.bool_]:
+    """The points of the hand's skin that lie inside the lump of `mitten_sdf`."""
+    return np.asarray(mitten_sdf(fused)(p) < -0.001)
 
 
 MOUTH_Y = -0.045
