@@ -44,6 +44,9 @@ JOINT_NEAR = 0.15
 JOINT_NARROW = 0.95
 """Unless the limb has a narrow place within this share of that way, shorter around by this than
 on both sides of it: the hollow of a knee above the calf."""
+BROAD = 0.5
+"""The end of a foot is five toes wide and a heel is round: on the stand they were found one to
+two centimetres off, twice their limit, so they wait for a check as well."""
 RING = 0.5
 """A joint is a ring around a limb with nothing sharp on it: its shape alone never makes it surer
 than this, so it waits for a check."""
@@ -268,8 +271,8 @@ def body_marks(figure: Figure) -> dict[str, Found]:
             "wrist": (_on_way(figure, arm, arm.narrow), RING * arm.narrow_sure * wrists),
             "elbow": (_on_way(figure, arm, arm.joint), arm.joint_sure * wrists * elbows),
             "shoulder": (_on_way(figure, arm, BANDS - 1), RING),
-            "toe": (apex(graph, leg.tip, TOES * leg.narrow * leg.cut.step), 0.95),
-            "heel": (_most(graph, foot, -along), 0.8 * ankles),
+            "toe": (apex(graph, leg.tip, TOES * leg.narrow * leg.cut.step), BROAD),
+            "heel": (_most(graph, foot, -along), BROAD * ankles),
             "ankle": (
                 _most(graph, leg.cut.nodes(leg.narrow), along),
                 RING * leg.narrow_sure * ankles,
