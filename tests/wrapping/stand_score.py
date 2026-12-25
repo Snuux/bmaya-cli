@@ -53,6 +53,9 @@ class Case:
     part: Mask | None = None
     """Target triangles the result has to cover, when there is no answer to tell them by."""
     marks: Marks | None = None
+    spots: Index | None = None
+    """Vertices with one right place: the corners of an eye, a fingertip. The skin between them may
+    slide over a smooth skull or along an arm, so with them only they are held to `answer`."""
     symmetric: bool = False
     mirror: bool = False
     morph: bool = False
@@ -101,6 +104,7 @@ COMMON = {
     "shear99": 3.0,  # one in a hundred may be a strip, in an armpit or behind an ear
     "jump95": 1.25,  # neighbours differ in size by a quarter: more reads as patches
     "bend95": 15.0,  # degrees; a real body answer has 10, past 15 the light breaks in the quad
+    "spot": 1.0,  # in median edges of the base: past one the feature sits on the next vertex
 }
 LIMITS: dict[str, dict[str, float]] = {
     "volume": COMMON
@@ -216,7 +220,10 @@ def score(case: Case, result: Points) -> dict[str, float]:
     spread = spread_of(case.points, result, case.counts, case.indices)
     out |= spread.numbers(changing)
 
-    if case.answer is not None and case.exact:
+    if case.answer is not None and case.spots is not None:
+        off = np.linalg.norm(result - case.answer, axis=1)[case.spots]
+        out["spot"] = float(off.max() / np.median(rest))
+    elif case.answer is not None and case.exact:
         moved = np.linalg.norm(case.answer - case.points, axis=1)[changing]
         off = np.linalg.norm(result - case.answer, axis=1)
         out["err"] = 100.0 * float(off[changing].mean() / moved.mean())
