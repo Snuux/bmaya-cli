@@ -117,3 +117,17 @@ def test_a_curled_finger_keeps_its_name() -> None:
     for name, end in zip(NAMES, ends):  # noqa: B905
         pair = found.pairs[f"{name}_tip"]
         assert np.linalg.norm(pair.target - end) < 0.035 * 0.19, name
+
+
+def test_only_a_hand_alone_leads_a_wrap_without_points() -> None:
+    points, quads = surface_nets(body_sdf, 0.02, BODY_LOW, BODY_HIGH)
+    body = quads_to_mesh(points, quads)
+    _, base = hand()
+    fine, quads = surface_nets(hand_sdf, 0.003, HAND_LOW, HAND_HIGH)
+    target = quads_to_mesh(curl(fine, (30.0, 30.0, 30.0, 30.0, 20.0)), quads)
+
+    assert hints(body, body).marks is None
+    led = hints(base, target)
+
+    assert led.marks is not None and len(led.marks) == len(led.names) == 9
+    assert not [name for name in led.names if name.startswith("wrist")]

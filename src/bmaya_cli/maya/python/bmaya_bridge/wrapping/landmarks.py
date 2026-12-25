@@ -34,9 +34,9 @@ AGREE = 0.3
 mean way nearer to the other places or farther from them (the toes of a heavy scan). A place that
 is off by more is doubted, and by twice as much it is another place. This tells a finger from a
 stump, not a finger from the next one."""
-LEADING = ("hands",)
-"""The kinds a wrap without points is led by. Not the body: its ends lie where the nearest skin
-is the right one already, and on the stand a wrap led by them was no better on any body."""
+ROUGH = 1500
+"""A body shows its head, arms and legs with so few nodes; a wrap that is not led anyway asks no
+more of it: every body of the stand reads the same with these as with all, in half the time."""
 FACING = 0.5
 """A vertex looks at the next finger when its normal is within 60 degrees of the way there."""
 
@@ -352,21 +352,23 @@ class Hints:
 
 
 def hints(base: Mesh, target: Mesh) -> Hints:
-    """The pairs of every kind that both meshes show and that need no check."""
-    read, other = Reading(base), Reading(target)
-    pairs: dict[str, Pair] = {}
-    fused: list[str] = []
-    between = [np.empty(0, dtype=np.int64)]
-    for kind in LEADING:
-        try:
-            found = match(read, other, kind)
-        except ValueError:
-            continue
-        pairs |= {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
-        fused += found.fused
-        between.append(found.between)
+    """The pairs a base that is a hand alone and the target both show, those that need no check.
+
+    A body is not led: on the stand a wrap led by the ends of a body or by the fingertips of its
+    hands was no better on any body (the nearest skin is the right one there already), and reading
+    two bodies takes seconds. A hand alone is: a rolled finger lies nearer to the palm than to
+    where its own tip was."""
+    nothing = Hints(None, [], [], np.empty(0, dtype=np.int64))
+    if figure_of(graph_of(base, ROUGH)) is not None:
+        return nothing
+    read = Reading(base)
+    try:
+        found = match(read, Reading(target), "hands")
+    except ValueError:
+        return nothing
+    pairs = {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
     marks = None
     if pairs:
         at = [pair.base for pair in pairs.values()]
         marks = Marks.at_vertices(at, [pair.target for pair in pairs.values()])
-    return Hints(marks, list(pairs), fused, np.unique(np.concatenate(between)))
+    return Hints(marks, list(pairs), found.fused, found.between)

@@ -116,9 +116,9 @@ def run(
     through some of these marks and do not help to place the target: the many
     vertices of a lip would outweigh the rest. `morph`: the target is the base
     with some parts changed; what already matches stays. Without marks and
-    without `morph` the wrap looks for the ends of a body and of its hands on
-    both meshes itself and is led by those it is sure of; the sides of fingers
-    that the target has grown together are left free.
+    without `morph` a base that is a hand alone is led by the fingertips found
+    on both meshes; the sides of fingers that the target has grown together
+    are left free.
     """
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
