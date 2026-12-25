@@ -50,6 +50,10 @@ at 1000, or the net is caught before it has found its place."""
 BACK_MOST = 1000.0
 """The samples of the target pull no harder than this. They find the big volumes; at full strength
 they dragged a coarse face into the fringe, the brows and the nostrils of a scan."""
+SHEAR_COST_NODES = 2.0
+"""The price of shear while the control nodes lead, eight times the price after them: the big moves
+want a net that goes as a whole. With the later price a finger led round by a mark at its tip
+lagged behind (9 % of its length off, 4 % now) and a skirt slid along itself."""
 ROUNDS_NODES = 6
 ROUNDS_FREE = 3
 """At most so many times the closest points are found again at one level. Three rounds at the
@@ -299,6 +303,7 @@ def _solve(
 ) -> Points:
     net, rest, movable = job.net, job.net.points, ~job.keep
     cells = Cells(net)
+    stiff = Cells(net, SHEAR_COST_NODES)
     borders = Borders(job.borders, target)
     borders.pair(rest)
 
@@ -327,7 +332,7 @@ def _solve(
             basis = fields(net, movable, count, pulls.area) if count else None
             for _ in range(ROUNDS_NODES if count else ROUNDS_FREE):
                 before = x
-                x = _round(job, cells, pulls, weight, strength, reach, basis, x)
+                x = _round(job, stiff if count else cells, pulls, weight, strength, reach, basis, x)
                 tick(f"{count} nodes" if count else "every vertex", share, x)
                 step = np.linalg.norm(x - before, axis=1)[free] / net.shortest[free]
                 if np.quantile(step, 0.95) < AT_REST:

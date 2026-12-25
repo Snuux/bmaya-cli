@@ -18,8 +18,10 @@ from scipy.spatial import cKDTree
 from bmaya_bridge.wrapping.borders import Borders, Led
 from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.mesh import (
+    Index,
     Mesh,
     Points,
+    components,
     face_areas,
     sample_surface,
     vertex_normals,
@@ -50,8 +52,8 @@ FARTHER = 1.5
 """A sample does not pull a place of the base that finds the target so many times nearer."""
 IN_LINE = 0.5
 """And on the same line, as the cosine between the way to the sample and the facing of the nearer
-place: the other side of a cuff, the cloth under a flap. A sample off that line is where the base
-has to grow along itself."""
+place: the far wall of a cuff seen from inside, the cloth under a flap. A sample off that line is
+where the base has to grow along itself."""
 SAMPLES_PER_VERTEX = 2.0
 SAMPLES_LEAST = 2000
 SAMPLES_MOST = 40000
@@ -101,12 +103,15 @@ class Pulls:
         middles = target.corner_a + (target.edge_ab + target.edge_ac) / 3.0
         limit = REACH_BACK * REACH_FIRST
         away, _ = cKDTree(net.points[pulled]).query(middles, distance_upper_bound=limit)
-        near = Mesh(target.mesh.points, target.mesh.triangles[np.isfinite(away)])
+        close = np.flatnonzero(np.isfinite(away))
+        near = Mesh(target.mesh.points, target.mesh.triangles[close])
         asked = face_areas(near).sum()
         self.area = float(face_areas(net.mesh)[movable[net.mesh.triangles].any(axis=1)].sum())
         wanted = SAMPLES_PER_VERTEX * pulled.sum() * asked / max(self.area, 1e-30)
         count = int(np.clip(wanted, SAMPLES_LEAST, SAMPLES_MOST))
-        self._samples, self._normals, _ = sample_surface(near, count)
+        self._samples, self._normals, owner = sample_surface(near, count)
+        self._shell = components(target.mesh)[target.mesh.triangles[:, 0]]
+        self._shells = self._shell[close[owner]]
         self.sample_share = float(asked / count / max(self.area, 1e-30))
         self._others = np.full(count, np.inf)
         if still is not None:
@@ -114,7 +119,7 @@ class Pulls:
             self._others = still.closest(self._samples).distances
             mine = self._others > 1e-4
             self._samples, self._normals = self._samples[mine], self._normals[mine]
-            self._others = self._others[mine]
+            self._others, self._shells = self._others[mine], self._shells[mine]
 
     def find(self, x: Points, reach: float) -> tuple[Values, Wishes, Wishes]:
         """How surely each vertex is pulled (0-1), its wish, and the wishes of the samples."""
@@ -159,7 +164,7 @@ class Pulls:
         use = self._movable[corners].any(axis=1) & self._pulled[corners].all(axis=1)
         use &= hits.distances <= np.minimum(REACH_BACK * cut, self._others)
         use[use] = self._own_layer(
-            hits.points[use], self._samples[use], over.normals[hits.triangles[use]]
+            hits.points[use], np.flatnonzero(use), over.normals[hits.triangles[use]]
         )
         # past a border the base grows only where the target ends too
         ends = np.zeros(len(x), dtype=bool)
@@ -179,16 +184,22 @@ class Pulls:
         one = np.ones(len(corners))
         return Wishes(rows, to, toward, one, SIDEWAYS * one)
 
-    def _own_layer(self, places: Points, samples: Points, normals: Points) -> Mask:
-        """Whether each sample is of the layer its place on the base, which looks along `normals`,
-        would choose itself. It is not when that place finds the target much nearer on the same
-        line, before the sample or right opposite it."""
+    def _own_layer(self, places: Points, samples: Index, normals: Points) -> Mask:
+        """Whether each of `samples` is of the layer its place on the base, which looks along
+        `normals`, would choose itself.
+
+        It is not when that place finds the target much nearer on the same line and the sample
+        lies behind it, or belongs to another shell. A sample before the place on the same shell is
+        a volume that hangs over the skin it grew from.
+        """
         nearest = self._facing.closest(places, normals)
-        way = samples - places
+        way = self._samples[samples] - places
         far = np.linalg.norm(way, axis=1)
         across = self._target.normals[nearest.triangles]
         in_line = np.abs(np.einsum("ij,ij->i", way, across)) > IN_LINE * far
-        other: Mask = in_line & (far > FARTHER * nearest.distances)
+        behind = np.einsum("ij,ij->i", way, normals) < 0
+        apart = self._shell[nearest.triangles] != self._shells[samples]
+        other: Mask = in_line & (far > FARTHER * nearest.distances) & (behind | apart)
         return ~other
 
 
