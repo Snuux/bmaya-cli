@@ -22,6 +22,7 @@ from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
+from bmaya_bridge.wrapping.inside import unfold
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.mesh import (
     MIRROR_SHARE,
@@ -404,6 +405,11 @@ def _solve(
     x = descend(range(len(nodes), len(levels)), x)
 
     x = _snap(net.mesh.moved(x - job.aside), target, pulls.pulled) + job.aside
+    held = job.keep.copy()
+    held[borders.led()] = True
+    if job.marks is not None:
+        held[job.marks[0].indices] = True
+    x = unfold(net, cells, x, target, job.aside, pulls.pulled, held)
     if job.twins is not None:
         x = _alike(net, x, job.twins)
     x[job.keep] = rest[job.keep]
