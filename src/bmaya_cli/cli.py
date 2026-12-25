@@ -1750,7 +1750,9 @@ def build_parser() -> argparse.ArgumentParser:
         "(--keep mesh), a target on BASE's blend shape in front of its skin (--keep shape), or\n"
         "numbers only (--keep none). It reports the fit, the distance to TARGET in percent of\n"
         "BASE's size, flipped and stretched spots, and what to look at; -o draws BASE wrapped,\n"
-        "colored by distance, with the spots numbered. One undo step (bmaya guide wrap).\n\n"
+        "colored by distance, with the spots numbered. `fixes` in the reply says what to do\n"
+        "about each kind of problem. The new mesh stands at BASE, in BASE's size; --on-target\n"
+        "puts it onto TARGET. One undo step (bmaya guide wrap).\n\n"
         "Points pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
         "or any point option, edits the pairs instead of wrapping: --add puts a point on BASE,\n"
         "a wrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
@@ -1790,6 +1792,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wrap body tripo_heavy -o check.png",
             "bmaya wrap body tripo_heavy --keep shape --name heavy",
             "bmaya wrap body scan --in-place",
+            "bmaya wrap body scan --on-target                # the result stands where scan does",
             "bmaya wrap body tripo_tall --scale 1.1          # 10% taller than the base",
             "bmaya wrap body tripo --points --show overview -o overview.png",
             "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
@@ -1806,6 +1809,11 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("target", help="the shape to wrap onto")
     wrap.add_argument(
         "--keep", default="mesh", choices=["mesh", "shape", "none"], help="what to keep"
+    )
+    wrap.add_argument(
+        "--on-target",
+        action="store_true",
+        help="the new mesh stands where TARGET does, in its size",
     )
     wrap.add_argument("--name", default="", help="name of the new mesh or blend shape target")
     wrap.add_argument(

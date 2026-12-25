@@ -16,6 +16,7 @@ from scipy.sparse.csgraph import connected_components
 
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.evenness import spread_of
+from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.mesh import (
     Mesh,
     Points,
@@ -98,6 +99,7 @@ def measure(
     far = checked & (distance > LIMITS["distance_max"])
 
     flipped = _flipped(mesh, wrapped, surface, checked)
+    flipped &= ~_inner_side(base, flipped)
     flipped_vertices = np.zeros(len(result), dtype=bool)
     flipped_vertices[mesh.triangles[flipped].ravel()] = True
 
@@ -118,7 +120,8 @@ def measure(
         metrics["mark_max"] = round(float(residual.max()), 4)
         for i in np.flatnonzero(residual > LIMITS["mark_max"]):
             vertex = int(marks.corners[i][marks.weights[i].argmax()])
-            problems.append({"kind": "mark", "vertex": vertex, "off": round(float(residual[i]), 3)})
+            off = round(float(residual[i]), 3)
+            problems.append({"kind": "mark", "mark": int(i), "vertex": vertex, "off": off})
 
     # Every base vertex can lie on the target while the base slides around a bulge and leaves
     # it bare, so also measure from the target to the base.
@@ -209,6 +212,19 @@ def _flipped(
     same = surface.closest(middles[ask], FACING_CANDIDATES, facing=after[ask]).distances
     out[ask] = same > np.maximum(2 * away, near[ask])
     return out
+
+
+def _inner_side(base: Net, flipped: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """The flipped faces that are the inner side of thin cloth whose outer side lies right: a
+    target that has the outer side only has nothing that looks their way."""
+    triangles = base.mesh.triangles
+    wrong = np.zeros(len(base.points), dtype=bool)
+    wrong[triangles[flipped].ravel()] = True
+    inner = np.zeros(len(base.points), dtype=bool)
+    first, second = through(base).T
+    inner[first[~wrong[second]]] = True
+    inner[second[~wrong[first]]] = True
+    return np.asarray(inner[triangles].all(axis=1))
 
 
 def _spots(

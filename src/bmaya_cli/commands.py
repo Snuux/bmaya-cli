@@ -920,6 +920,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "base": args.base,
         "target": args.target,
         "keep": args.keep,
+        "on_target": args.on_target,
         "name": args.name,
         "scale": args.scale,
         "flip": args.flip,
@@ -936,6 +937,11 @@ def cmd_wrap(args: argparse.Namespace) -> int:
     }
     if args.feather is not None and not (args.region or args.hold):
         raise usage("--feather goes with --region or --hold.", "bmaya wrap --help")
+    if args.on_target and args.keep != "mesh":
+        raise usage(
+            "--on-target goes with --keep mesh: a blend shape target stays on BASE.",
+            f"bmaya wrap {args.base} {args.target} --on-target",
+        )
     if args.output and args.keep == "none":
         raise usage(
             "--keep none gives numbers only; -o goes with --keep mesh or --keep shape.",
@@ -948,6 +954,7 @@ def wrap_points(args: argparse.Namespace) -> int:
     pair = f"bmaya wrap {args.base} {args.target}"
     wrap_only = (
         args.name,
+        args.on_target,
         args.views,
         args.region,
         args.hold,
@@ -958,8 +965,8 @@ def wrap_points(args: argparse.Namespace) -> int:
     )
     if args.keep != "mesh" or any(wrap_only):
         raise usage(
-            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry and "
-            "--feather go with a wrap, not with the point options.",
+            "--keep, --on-target, --name, --views, --region, --hold, --free, --morph, --symmetry "
+            "and --feather go with a wrap, not with the point options.",
             f"{pair} --points -o pairs.png",
         )
     if (args.show or args.only) and not args.output:

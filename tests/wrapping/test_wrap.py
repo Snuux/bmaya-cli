@@ -8,8 +8,15 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from bmaya_bridge.wrapping.align import axis_rotations, fit, spread_out
+from bmaya_bridge.wrapping.align import (
+    AsideTarget,
+    Similarity,
+    axis_rotations,
+    fit,
+    spread_out,
+)
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks
+from bmaya_bridge.wrapping.engine import place
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.mesh import Mesh, edges, mirror_twins
@@ -77,6 +84,17 @@ def test_fit_finds_a_turned_scaled_soup(case: Case) -> None:
         points = placed.transform.apply(ready.points)
         assert np.ptp(points[:, 1]) == pytest.approx(np.ptp(case.base.points[:, 1]))
         assert points[:, 1].min() == pytest.approx(case.base.points[:, 1].min(), abs=1e-9)
+
+
+def test_a_target_left_far_from_the_base_is_refused_and_one_beside_it_is_not(case: Case) -> None:
+    width = float(np.ptp(case.base.points[:, 0]))
+    for share, reached in ((1.2, True), (2.5, False)):
+        aside = Similarity(1.0, np.eye(3), np.array([share * width, 0.0, 0.0]))
+        if reached:
+            assert place(case.base, case.target, transform=aside).fit.transform is aside
+        else:
+            with pytest.raises(AsideTarget, match="away from the base"):
+                place(case.base, case.target, transform=aside)
 
 
 def test_marks_bunched_on_a_hand_do_not_turn_the_target(case: Case) -> None:
