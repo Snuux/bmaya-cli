@@ -5,11 +5,11 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-25T10:34:40Z'
-updated_date: '2026-12-25T14:27:42Z'
+updated_date: '2026-12-25T16:53:42Z'
 field_updated_at:
   status: '2026-12-25T13:27:56.866Z'
   assignee: '2026-12-25T13:27:56.866Z'
-  content: '2026-12-25T14:27:42.236Z'
+  content: '2026-12-25T16:53:42.518Z'
 labels:
   - animation
 milestone: m-6
@@ -71,3 +71,13 @@ workflow_history:
 
 Проверено: Maya с окном и без дают ту же картинку (один отличный пиксель из двух миллионов), камера, выделение, время и видимость прежние. Листы на настоящих клипах: ходьба, бег, сесть, танец, скелет без меша.
 <!-- SECTION:NOTES:END -->
+
+## Questions & answers
+
+<!-- SECTION:QUESTIONS:BEGIN -->
+### Q1
+
+Asked 2026-12-25T16:53:42Z by @claude
+
+> Нравится ли вид листа по движению? Примите или скажите, что поменять. Лист вашей ходьбы: D:/Projects/bmaya-mcp/.claude/worktrees/motion/demo/show/walk.png, ролик рядом: walk.mp4. Слева углы и касания, в середине персонаж с костями, справа замечания, таблица и след ног. Советую принять: на 11 настоящих клипах всё читается.
+<!-- SECTION:QUESTIONS:END -->
