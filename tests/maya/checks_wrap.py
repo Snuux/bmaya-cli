@@ -10,6 +10,7 @@ from pathlib import Path
 
 import maya.api.OpenMaya as om
 import numpy as np
+from bmaya_bridge.handlers import _wrapadvice
 from harness import call, expect_error
 from maya import cmds
 
@@ -79,6 +80,61 @@ def check_wrap_mesh() -> str:
         assert abs(floor + 10) < 0.3 and abs(height - 20) < 0.3, (floor, height)
         assert np.abs(placed[:, 0]).max() < 15, "the wrap stands at the target"
     return f"order, UVs and originals kept, farthest vertex {before:.2f} -> {after:.3f} cm; placed"
+
+
+def check_wrap_at_target() -> str:
+    with meshes():
+        cmds.xform(BASE, pivots=(3, 4, 5), rotation=(0, 20, 0), worldSpace=True)
+        cmds.xform(TARGET, scale=(2, 2, 2), rotation=(0, 90, 0), translation=(80, 5, 0))
+        goal = points(TARGET)
+
+        there = call("wrap_mesh", **PAIR, name="there", on_target=True)
+        here = call("wrap_mesh", **PAIR, name="here")
+
+        assert (
+            there["stands_at"] == "target" and here["stands_at"] == "base" and here["target_moved"]
+        )
+        assert "--on-target" in here["hint"] and "--on-target" not in there["hint"], here["hint"]
+        off = far_from(TARGET, points(there["mesh"]))
+        size = float(np.linalg.norm(np.ptp(goal, axis=0)))
+        assert off < 0.003 * size, (off, size)
+        assert far_from(TARGET, points(here["mesh"])) > 0.5 * size
+        own = [
+            np.array(shape(name).getPoints(om.MSpace.kObject))[:, :3]
+            for name in (there["mesh"], here["mesh"])
+        ]
+        assert np.abs(own[0] - own[1]).max() < 1e-3, "the points left the frame of the base"
+        expect_error("wrap_mesh", "goes with --keep mesh", **PAIR, keep="shape", on_target=True)
+        expect_error("wrap_mesh", "away from the base", **IN_PLACE)
+    return f"the result lies on a target turned, doubled and moved, {off:.4f} off"
+
+
+def check_wrap_fixes() -> str:
+    with meshes():
+        cmds.select(clear=True)
+        spike = cmds.polyCube(width=3, height=30, depth=3, name="fix_spike")[0]
+        cmds.move(0, 20, 0, spike)
+        united = cmds.polyUnite(TARGET, spike, name="fix_target", constructionHistory=False)[0]
+        try:
+            reply = call("wrap_mesh", base=BASE, target=united, in_place=True, keep="none")
+        finally:
+            cmds.delete(united)
+        kinds = list(dict.fromkeys(problem["kind"] for problem in reply["problems"]))
+        assert kinds and [fix["kind"] for fix in reply["fixes"]] == kinds, reply
+        said = [fix["do"] for fix in reply["fixes"]]
+        assert all("bmaya wrap" in do or "do not help" in do for do in said), said
+        assert all("--in-place --" in do for do in said if "bmaya wrap" in do), said
+        assert "`fixes`" in reply["hint"], reply["hint"]
+
+        named = [kind for kind in _wrapadvice.ADVICE if kind != "few flipped"]
+        every = {
+            "problems": [{"kind": kind, "worst": 7, "point": "nose"} for kind in reversed(named)],
+            "quality": {"flipped": 500},
+        }
+        fixes = _wrapadvice.fixes(every, "a b", False)
+        assert [fix["kind"] for fix in fixes] == named, fixes
+        assert not any("{" in fix["do"] for fix in fixes), fixes
+    return f"what to do about {', '.join(kinds)}"
 
 
 def check_wrap_shape() -> str:
@@ -499,6 +555,8 @@ def check_wrap_finds_hands() -> str:
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
+    ("wrap at the target", check_wrap_at_target),
+    ("wrap says what to fix", check_wrap_fixes),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
     ("wrap riding parts", check_wrap_riding),

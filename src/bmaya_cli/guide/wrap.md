@@ -6,11 +6,65 @@
 
 `bmaya install` brings scipy, the one package `bmaya wrap` needs.
 
+## Which job is it
+
+Find yours, run the command, open the sheet. Do not write a solver, a projection or a shrink-wrap of your own: when the first try is not right, the reply says what to change (`fixes`).
+
+**A body onto a scan or a generated body**
+
+```bash
+bmaya wrap body scan -o check.png
+bmaya wrap body scan --add body --add hands -o pairs.png    # arms or fingers in another pose: find the points,
+bmaya wrap body scan --accept all -o pairs.png              # keep the ones that are right, then wrap again
+```
+
+Look at the hands, the armpits and the face. Clothes and hair on the scan are skin to the wrap: delete them first.
+
+**A head onto a head**
+
+```bash
+bmaya wrap head other_head -o check.png --views front,right
+```
+
+Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid (see Points).
+
+**A blend shape from a sculpt of the same model** (a fatter body, a face morph with other topology)
+
+```bash
+bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
+```
+
+**A bigger belly, chest or bottom from another mesh**
+
+```bash
+bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png
+```
+
+`chest` is a set of faces of BASE that may change, wider than the new volume by a few loops. A roll around the whole waist is the same job.
+
+**A hand onto a hand**
+
+```bash
+bmaya wrap hand scan_hand -o check.png
+```
+
+The fingertips are found by themselves; `found` names them. A finger in the wrong place: `--add hands -o pairs.png`, move the pair, wrap again.
+
+**Clothes or hair onto another shape of the same thing** (a skirt onto a sculpted skirt, a hair cap onto a hair lump)
+
+```bash
+bmaya wrap skirt sculpted_skirt --in-place -o check.png
+```
+
+Hems go onto hems, thin cloth keeps both sides. Folds or locks finer than the polygons of BASE do not fit, `coarse` says so: subdivide BASE first. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
+
+**The result has to stand where TARGET stands** (to carry its colors or textures over): add `--on-target`.
+
 ## The loop
 
 ```bash
 bmaya wrap body tripo_heavy -o check.png        # wrap, report, sheet
-# open check.png; read `quality`, `problems`, `hint`
+# open check.png; read `quality`, `problems`, `fixes`, `hint`
 bmaya undo                                       # not right: take it back
 bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a blend shape target
 ```
@@ -18,6 +72,7 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 1. TARGET is placed first, BASE never moves. TARGET is turned upright, sized to BASE's height (times `--scale`), stood on BASE's floor and slid onto it. `fit` in the result gives the scale, rotation and offset used. A body that should be taller or shorter than BASE: `--scale 1.1`. A TARGET that already stands where it should (made from BASE, a scan aligned in Maya): `--in-place`.
 2. When front and back fit about as well, `fit.ambiguous_facing` is true and `hint` says so: look at the sheet, and if BASE faces the wrong way, run again with `--flip`.
 3. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`; the target's name takes letters, digits and _), or numbers only (`--keep none`). Each run is one undo step.
+4. The new mesh stands at BASE, in BASE's size: TARGET was moved to BASE for the wrap and is still where it was in the scene (`target_moved`). `--on-target` puts the new mesh onto TARGET instead. Only its transform differs: its points stay in BASE's frame, so it still fits BASE as a blend shape.
 
 ## Reading the result
 
@@ -29,7 +84,8 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
 - `quality.jump_p95`: how many times a face differs in size from its neighbor, again against BASE. Above 1.3 the mesh reads as patches: `uneven`.
 - `quality.bend_p95` (degrees a face is bent out of its plane more than on BASE) and `growth_p99` (how many times longer the most grown faces are) describe the result; neither is a problem by itself.
-- `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst value and a few vertex ids. `ok` is true when there are none.
+- `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst vertex and a few vertex ids. `ok` is true when there are none.
+- `fixes`: what to do about each kind of problem, the one that causes the others first: a command, or that points will not help and what will.
 
 `-o FILE` draws BASE wrapped, with its edges. Where the faces kept their shape it is light grey; they turn yellow and then red as they get skewed or unlike their neighbors in size, and purple where BASE is off TARGET (full at 1%). The second row is the same close up: the part that changed when the rest stayed, else the worst spot; `close_up` in the reply says which. A red dot with a number marks each patch of `problems`, in that order, and shows through the mesh; the legend names the kinds. `--views front,right,back` is the default; `--size` sets the sheet's longest side. `-o` goes with `--keep mesh` or `--keep shape`; with `--keep shape` the sheet shows BASE with the new target at full weight. Look at the hands, feet and face: a wrong fit hides there first.
 

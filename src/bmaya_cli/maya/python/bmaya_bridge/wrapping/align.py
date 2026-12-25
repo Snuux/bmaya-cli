@@ -82,6 +82,10 @@ def umeyama(source: Points, target: Points, with_scale: bool = True) -> Similari
     return Similarity(scale, rotation, mu_t - scale * rotation @ mu_s)
 
 
+class AsideTarget(ValueError):
+    """A target taken where it stands, and it stands beside the base."""
+
+
 class FlatTarget(ValueError):
     """A target with no height cannot be sized to the base."""
 
