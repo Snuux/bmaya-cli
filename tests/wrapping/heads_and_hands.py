@@ -67,6 +67,20 @@ def curl(p: Points, degrees: tuple[float, ...]) -> Points:
 
 MOUTH_Y = -0.045
 MOUTH_HALF = 0.024
+MOUTH = [(MOUTH_HALF, MOUTH_Y, 0.077), (0.0, -0.05, 0.085), (0.0, -0.04, 0.085)]
+"""Its corner, the lower and the upper lip."""
+FEATURES = [
+    (0.0, -0.012, 0.108),
+    (0.0, 0.02, 0.088),
+    (0.0165, 0.022, 0.08),
+    (0.05, 0.022, 0.066),
+    (0.032, 0.039, 0.078),
+    (0.032, 0.005, 0.078),
+    (0.078, -0.018, -0.02),
+    (0.088, 0.038, -0.03),
+    (0.0, -0.1, 0.066),
+]
+"""The tip and the root of the nose, an eye all round, the ends of an ear, the chin."""
 
 
 def head_sdf(p: Points, mouth: bool = True) -> Points:

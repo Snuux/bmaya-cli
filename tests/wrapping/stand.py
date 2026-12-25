@@ -65,6 +65,7 @@ WORSE_FLOOR = {
     "err": 2.0,
     "err95": 5.0,
     "rest": 0.05,
+    "spot": 0.2,
     "held": 0.0,
     "asym": 2.0,
 }
