@@ -71,6 +71,12 @@ class Borders:
         self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs)
         return self._pairs != before
 
+    def unpaired(self) -> Index:
+        """The vertices of the borders where the target goes on."""
+        paired = {a for a, _ in self._pairs}
+        alone = [rim[:, :2] for a, rim in enumerate(self._mine) if a not in paired]
+        return np.unique(np.concatenate([np.empty((0, 2), dtype=np.int64), *alone]))
+
     def find(self, x: Points) -> Led:
         """The border vertices of the base that have a border of the target to go to."""
         return self._lead(x, [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs])

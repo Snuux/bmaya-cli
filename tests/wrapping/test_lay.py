@@ -250,6 +250,32 @@ def test_kept_vertices_do_not_move_and_marks_are_met() -> None:
     assert np.linalg.norm(result[vertex] - place) < 0.03
 
 
+def curled(points: Points, degrees: float) -> Points:
+    """A tube along y in 0..1 bent toward +z, its foot in place."""
+    turn = np.radians(degrees) * points[:, 1]
+    radius = 1 / np.radians(degrees)
+    high = (radius - points[:, 2]) * np.sin(turn)
+    return np.stack([points[:, 0], high, radius - (radius - points[:, 2]) * np.cos(turn)], axis=1)
+
+
+def test_a_hint_leads_a_finger_round_and_then_lets_go() -> None:
+    (coarse, quads), (dense, fine) = tube(12, 24), tube(24, 72)
+    thin = np.array([0.08, 1.0, 0.08])
+    finger = Net.of(coarse * thin, np.full(len(quads), 4), np.ravel(quads))
+    target = Surface(split(curled(dense * thin, 200), fine))
+    answer = curled(finger.points, 200)
+    tip = np.flatnonzero(finger.points[:, 1] == 1)
+
+    def led(off: float) -> Points:
+        hints = Marks.at_vertices(tip, answer[tip] + [off, 0, 0])
+        return lay(finger, target, hints=hints).points
+
+    alone, exact = lay(finger, target).points, led(0.0)
+    assert np.linalg.norm(alone - answer, axis=1).mean() > 0.2
+    assert np.linalg.norm(exact - answer, axis=1).mean() < 0.05
+    assert led(0.02) == pytest.approx(exact, abs=0.005)
+
+
 def test_a_lock_over_the_target_does_not_pull_the_net_off() -> None:
     """A lock of hair lies an edge above a forehead: the net stays on the skin and stays even."""
     net, fine = sheet(20), sheet(50)
