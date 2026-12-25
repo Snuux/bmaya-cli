@@ -17,6 +17,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 from scipy.spatial import cKDTree
 
+from bmaya_bridge.wrapping.align import Similarity, umeyama
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks, Progress
 from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, hems, rims
@@ -29,13 +30,13 @@ from bmaya_bridge.wrapping.mesh import (
     Index,
     Mesh,
     Points,
-    mirror_twins,
     sample_surface,
     vertex_normals,
 )
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.partplace import onto_its_own
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import apart, carry, riders
+from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
 from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, round_holes, settled
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -218,15 +219,25 @@ def lay(
 
     skin = np.flatnonzero(~rides)
     alone = []
-    for part, own in zip(parts, owned):  # noqa: B905
+    small = {part[0] for part in riders(rest.mesh)}
+    for k in np.argsort([-len(part) for part in parts], kind="stable"):
+        part, own, beside = parts[k], owned[k], parts[k][0] in small
         if lies[part].all():
             continue  # teeth that a morph leaves in place do not follow the lip
-        out[part] = carry(rest.mesh, out, part, skin)
+        on = host(rest.mesh, part, parts, skin) if beside else skin
+        out[part] = carry(rest.mesh, out, part, on)
         if own is None:
+            if beside:
+                out[part] = seated(rest.mesh, out, part, ~rides)
             alone.append(part)
-        else:
-            there = Surface(Mesh(whole.points, whole.triangles[own]))
-            out[part] = lay(_part_of(rest, part, out), there, morph=morph, counterpart=True).points
+            continue
+        there = Mesh(whole.points, whole.triangles[own])
+        if beside:
+            net = _part_of(rest, part, rest.points)
+            turns = [Similarity.identity(), umeyama(net.points, out[part])]
+            out[part] = onto_its_own(net.mesh, there, turns).apply(net.points)
+        net = _part_of(rest, part, out)
+        out[part] = lay(net, Surface(there), morph=morph, counterpart=True).points
     if taken and masks.mirror is not None:
         out = _alike(rest, out, masks)
     out = out * unit + center
@@ -342,12 +353,15 @@ def _solve(
     target: Surface,
     still: Surface | None,
     tick: Tick,
+    refused: frozenset[int] = frozenset(),
 ) -> tuple[Points, Mask]:
-    """Where the net comes to lie, and the rims of holes that were left alone."""
+    """Where the net comes to lie, and the rims of holes that were left alone. The `refused` of its
+    borders are known to have no counterpart."""
+    asked = job
     net, rest, movable = job.net, job.net.points, ~job.keep
     cells = Cells(net)
     stiff = Cells(net, SHEAR_COST_NODES)
-    borders = Borders(job.borders, target, job.same_part)
+    borders = Borders(job.borders, target, job.same_part, refused)
     borders.pair(rest)
 
     holes = round_holes(net.mesh, [*job.borders, *job.hidden])
@@ -404,6 +418,11 @@ def _solve(
         firm = np.where((lying.firm > 0) & stayed, FIXED, lying.firm)
         job = replace(job, lying=_Lying(firm, lying.move))
     x = descend(range(len(nodes), len(levels)), x)
+    if crushed := borders.crushed(net, x):
+        past = np.zeros(len(x), dtype=bool)
+        past[np.concatenate([job.borders[a][:, :2].ravel() for a in crushed])] = True
+        asked = replace(asked, pulled=asked.pulled & ~past, free=asked.free | past)
+        return _solve(asked, target, still, tick, refused | crushed)
 
     x = _snap(net.mesh.moved(x - job.aside), target, pulls.pulled) + job.aside
     held = job.keep.copy()
@@ -553,7 +572,7 @@ def _symmetric(base: Net, surface: Surface, marks: Marks | None, masks: Masks) -
         apart, _ = cKDTree(pairs).query(pairs * np.tile(flip, 2))
         if apart.max() > slack:
             return masks
-    twin, found = mirror_twins(base.mesh)
+    twin, found = mirrored(base.mesh)
     named = [mask for mask in (masks.keep, masks.free) if mask is not None]
     if found.mean() < PAIRED or any(not np.array_equal(mask, mask[twin]) for mask in named):
         return masks

@@ -184,9 +184,9 @@ def check_wrap_riding() -> str:
     with meshes():
         skin = len(points(BASE))
         eye = cmds.polySphere(radius=1.5, subdivisionsX=8, subdivisionsY=8)[0]
-        cmds.move(0, 0, 9.5, eye)
+        cmds.move(1, 0, 9.4, eye)  # on one side alone: --symmetry is not refused for it
         cmds.polyUnite(BASE, eye, name="wrap_head", constructionHistory=False)
-        reply = call("wrap_mesh", **{**IN_PLACE, "base": "wrap_head"})
+        reply = call("wrap_mesh", **{**IN_PLACE, "base": "wrap_head"}, symmetry=True)
         riding = reply["riding"]
         assert riding["total"] == 1 and riding["parts"][0]["vertex"] == skin, riding
         laid = points(reply["mesh"])[skin:]
@@ -663,7 +663,9 @@ def check_wrap_finds_face() -> str:
         wrapped = call("wrap_mesh", **other, keep="none")
         assert wrapped["lines"]["used"] == ["lip_upper", "lip_lower"], wrapped["lines"]
 
-        closed = call("wrap_points", base="found_head", target="found_shut", in_place=True)
+        shut_mouth = {"base": "found_head", "target": "found_shut", "in_place": True}
+        closed = call("wrap_points", **shut_mouth, image=True, max_size=900)
+        Path(closed["path"]).unlink()
         rows = {row["name"]: row for row in closed["points"]}
         assert sorted(closed["unseen"]) == ["lip_bottom", "lip_top", "mouth_l", "mouth_r"], closed
         assert rows["mouth_l"]["state"] == "missing", rows["mouth_l"]

@@ -192,6 +192,30 @@ def test_a_border_does_not_follow_a_chance_hole() -> None:
     assert np.abs(result - net.points - [0, 0, 0.05])[inside].max() < 0.01
 
 
+def helmet(neck: float) -> Net:
+    """A dome on a flat ring, and a round neck of this length down from the hole in the ring."""
+    grid, quads = tube(32, 14)
+    row = np.round(14 * grid[:, 1]).astype(int)
+    outline = [[0.4, -neck], [0.4, -neck / 2], [0.4, 0.0], [0.6, 0.0], [0.8, 0.0], [1.0, 0.0]]
+    outline += [[np.cos(turn), np.sin(turn)] for turn in np.linspace(0.0, 1.45, 10)[1:]]
+    out, high = np.array(outline)[row].T
+    return Net.of(
+        np.stack([out * grid[:, 0], high, out * grid[:, 2]], axis=1),
+        [4] * len(quads),
+        np.ravel(quads),
+    )
+
+
+def test_a_neck_stays_a_neck_on_a_head_cut_high_on_it() -> None:
+    base = helmet(0.3)
+
+    laid = lay(base, Surface(helmet(0.1).mesh)).points
+
+    rows, rest_rows = (at[:96].reshape(3, 32, 3) for at in (laid, base.points))
+    long, rest_long = (np.linalg.norm(np.diff(at, axis=0), axis=2) for at in (rows, rest_rows))
+    assert (long > 0.8 * rest_long).all()
+
+
 def test_a_plain_border_does_not_follow_a_rolled_one() -> None:
     """Two sleeves; the end of the target's goes back down inside it, its other end is plain."""
     grid, quads = tube(16, 20)

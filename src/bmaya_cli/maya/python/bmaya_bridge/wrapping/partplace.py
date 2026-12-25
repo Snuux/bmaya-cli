@@ -224,6 +224,23 @@ def _alike(misfit: float, best: float) -> bool:
     return misfit < max(ALIKE * best, best + SAME_FIT)
 
 
+def onto_its_own(base: Mesh, own: Mesh, turns: list[Similarity]) -> Similarity:
+    """Where `base` lies on `own`, the same small thing on the target, by small steps from the
+    middle of it, with the size and the turn of the best of `turns`."""
+    spacing = float(np.sqrt(face_areas(base).sum() / POINTS))
+    one, other = (
+        thinned(*sample_surface(mesh, POINTS * PER_CELL, seed=1)[:2], spacing)
+        for mesh in (base, own)
+    )
+    ends = tuple(np.zeros(len(level.points), dtype=bool) for level in (one, other))
+    middle, there = one.points.mean(axis=0), other.points.mean(axis=0)
+    settled = []
+    for turn in turns:
+        start = replace(turn, offset=turn.offset + there - turn.apply(middle[None])[0])
+        settled.append(_settle(start, one, other, ends, base.diagonal, ROUNDS))
+    return min(settled, key=lambda found: found[1])[0]
+
+
 class Finder:
     """A base and a target, read once for every question about how the one lies on the other."""
 

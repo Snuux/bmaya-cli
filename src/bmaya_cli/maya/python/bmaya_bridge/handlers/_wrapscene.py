@@ -138,8 +138,8 @@ def build_masks(
     pair: str,
 ) -> Masks | None:
     from bmaya_bridge.wrapping.asked import FEATHER, Masks
-    from bmaya_bridge.wrapping.mesh import mirror_twins
     from bmaya_bridge.wrapping.points import mirrored_name
+    from bmaya_bridge.wrapping.riding import mirrored
 
     if not (hold or region or free or symmetry):
         return None
@@ -163,7 +163,7 @@ def build_masks(
     loose = vertex_mask(free, base_shape, base_name) if free else None
     twins = None
     if symmetry:
-        twins, found = mirror_twins(base_mesh)
+        twins, found = mirrored(base_mesh)
         if not found.all():
             lonely_ids = np.flatnonzero(~found)
             shown = ", ".join(str(i) for i in lonely_ids[:10])
