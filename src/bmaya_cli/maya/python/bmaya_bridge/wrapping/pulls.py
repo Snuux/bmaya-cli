@@ -164,6 +164,9 @@ class Pulls:
         corners = over.mesh.triangles[hits.triangles]
         use = self._movable[corners].any(axis=1) & self._pulled[corners].all(axis=1)
         use &= hits.distances <= np.minimum(REACH_BACK * cut, self._others)
+        # a sample the base already covers does not pull, whatever layer it is of
+        covered = COVERED * self._net.shortest[corners].mean(axis=1)
+        use &= hits.distances > covered
         use[use] = self._own_layer(
             hits.points[use], np.flatnonzero(use), over.normals[hits.triangles[use]]
         )
@@ -174,8 +177,7 @@ class Pulls:
 
         corners, distances = corners[use], hits.distances[use]
         weights = barycentric(hits.points[use], x[corners])
-        covered = COVERED * self._net.shortest[corners].mean(axis=1)
-        share = np.sqrt(np.clip(distances / covered - 1.0, 0.0, 1.0))
+        share = np.sqrt(np.clip(distances / covered[use] - 1.0, 0.0, 1.0))
         row = np.repeat(np.arange(len(corners)), 3)
         entries = ((weights * share[:, None]).ravel(), (row, corners.ravel()))
         rows = sp.csr_matrix(entries, (len(corners), len(x)))
