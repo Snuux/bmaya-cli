@@ -9,8 +9,10 @@ from bmaya_bridge.wrapping import engine
 from bmaya_bridge.wrapping.align import Fit, Similarity, fit, umeyama
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.mesh import Mesh, face_areas, vertex_normals
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pairvotes import Pairs, guesses, thinned
-from bmaya_bridge.wrapping.surface import prepare_target
+from bmaya_bridge.wrapping.quality import measure
+from bmaya_bridge.wrapping.surface import Surface, prepare_target
 from scipy.spatial.transform import Rotation
 
 from wrapping.body import ROUGH, make_case
@@ -129,3 +131,12 @@ def test_two_places_alike_are_named_and_a_mark_or_onto_picks_one() -> None:
     assert off(replace(named, transform=named.flipped), AWAY, right)[2] < 0.03
     turn, _, place = off(named, AWAY, right)
     assert turn > 90 and place < 0.15, "--flip is the same place, facing the other way"
+
+
+def test_a_part_does_not_have_to_cover_the_rest_of_its_target() -> None:
+    base = head()
+    net = Net.of(base.points, np.full(len(base.triangles), 3), base.triangles.ravel())
+
+    found = measure(net, base.points + LEFT, Surface(two_heads()))
+
+    assert found.metrics["uncovered"] < 5.0, "the other head counts as left bare"

@@ -21,7 +21,7 @@ from bmaya_bridge.wrapping.align import Fit, Other, Similarity, spread_out, umey
 from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.facing import Facing
-from bmaya_bridge.wrapping.mesh import Mesh, Points, face_areas, sample_surface
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, face_areas, sample_surface
 from bmaya_bridge.wrapping.pairvotes import LEVEL_STEP, Guess, Level, Pairs, guesses, thinned
 from bmaya_bridge.wrapping.riding import riders
 from bmaya_bridge.wrapping.surface import Surface, threads
@@ -123,10 +123,15 @@ class Seat:
     misfit: float
 
 
-def _rim(mesh: Mesh, surface: Surface, spacing: float) -> cKDTree | None:
+def _rim(mesh: Mesh, spacing: float) -> cKDTree | None:
     """Points along the open borders, no farther apart than `spacing`."""
-    corner = np.stack([np.roll(mesh.triangles, -turn, axis=1) for turn in range(3)], axis=2)
-    ends = mesh.points[corner[surface.open_edges][:, :2]]
+    t = mesh.triangles
+    sides = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    low, high = sides.min(axis=1), sides.max(axis=1)
+    _, first, count = np.unique(
+        low * len(mesh.points) + high, return_index=True, return_counts=True
+    )
+    ends = mesh.points[sides[first[count == 1]]]
     if not len(ends):
         return None
     long = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
@@ -153,7 +158,7 @@ def placed(
     as_it_is = standing.transform.inverse()
     whole = Fitness(base)
     stands = target.moved(standing.transform.apply(target.points))
-    stood = whole.measure(stands, face_areas(stands))
+    stood = whole.measure(stands, face_areas(target) * standing.transform.scale**2)
     as_it_stands = replace(standing, misfit=stood.misfit)
     if stood.whole and (stood.misfit < SNUG or not whole.cuts.any()):
         return as_it_stands
@@ -228,6 +233,7 @@ class Finder:
         self.fitness = Fitness(self.base)
         self.middle = base.points.mean(axis=0)
         self._areas = face_areas(target)
+        self._ends: dict[tuple[bool, int], tuple[Mask, Mask]] = {}
 
     @cached_property
     def _own(self) -> tuple[Level, Level, cKDTree | None]:
@@ -235,7 +241,7 @@ class Finder:
         spacing = float(np.sqrt(face_areas(self.base).sum() / POINTS))
         points, normals, _ = sample_surface(self.base, POINTS * 64, seed=1)
         rough, fine = thinned(points, normals, spacing), thinned(points, normals, spacing / 2)
-        return rough, fine, _rim(self.base, self.fitness.mine, spacing / 2)
+        return rough, fine, _rim(self.base, spacing / 2)
 
     @cached_property
     def _theirs(self) -> tuple[list[Level], cKDTree | None]:
@@ -249,12 +255,20 @@ class Finder:
         for step in steps:
             some = int(len(points) / max(LEVEL_STEP ** (2 * step), 1.0))
             levels.append(thinned(points[:some], normals[:some], first * LEVEL_STEP**step))
-        return levels, _rim(self.target, Surface(self.target), first / 2)
+        return levels, _rim(self.target, first / 2)
+
+    @cached_property
+    def _tree(self) -> cKDTree:
+        return cKDTree(self.target.points)
 
     def measure(self, onto: Similarity) -> Measured:
         """How the base lies on the target when `onto` takes it there."""
+        fitness = self.fitness
         brought = self.target.moved(onto.inverse().apply(self.target.points))
-        return self.fitness.measure(brought, self._areas / onto.scale**2)
+        around = self._tree.query_ball_point(
+            onto.apply(fitness.middle[None])[0], onto.scale * fitness.radius
+        )
+        return fitness.measure(brought, self._areas / onto.scale**2, np.asarray(around))
 
     def seats(self, agrees: Callable[[Similarity], bool] | None = None) -> list[Seat]:
         """The places where the base fits the target, the best first; with `agrees`, only
@@ -302,8 +316,10 @@ class Finder:
     ) -> tuple[Similarity, float]:
         own = self._own[1 if fine else 0]
         level = self._theirs[0][at - FINER if fine else at]
-        ends = _at_border(self._own[2], own), _at_border(self._theirs[1], level)
-        return _settle(pose, own, level, ends, self.base.diagonal, rounds)
+        if (fine, at) not in self._ends:
+            ends = _at_border(self._own[2], own), _at_border(self._theirs[1], level)
+            self._ends[fine, at] = ends
+        return _settle(pose, own, level, self._ends[fine, at], self.base.diagonal, rounds)
 
     def apart(self, seats: list[Seat]) -> list[Seat]:
         """The seats that are not one of those before them."""
@@ -430,23 +446,25 @@ def _settle(
     return Similarity(scale, turn, offset), float(cost / cap)
 
 
+def cut_ends(mesh: Mesh, borders: list[Index]) -> Mask:
+    """Which open borders (`borders.rims`) are long enough to be where a part was cut off its
+    model."""
+    ends = [mesh.points[rim[:, :2]] for rim in borders]
+    long = [np.linalg.norm(end[:, 1] - end[:, 0], axis=1).sum() for end in ends]
+    return np.asarray(np.array(long) > CUT * mesh.diagonal, dtype=bool)
+
+
 def coarse(mesh: Mesh, cell: float) -> Mesh:
     """The mesh with the vertices of every cell of a grid drawn into one, at their middle."""
-    low = mesh.points.min(axis=0)
-    _, first, cells = np.unique(
-        np.floor((mesh.points - low) / cell).astype(np.int64),
-        axis=0,
-        return_index=True,
-        return_inverse=True,
-    )
+    at = np.floor((mesh.points - mesh.points.min(axis=0)) / cell).astype(np.int64)
+    assert at.max() < 1 << 21, "a grid this fine does not fit its key"
+    _, cells = np.unique((at[:, 0] << 42) | (at[:, 1] << 21) | at[:, 2], return_inverse=True)
     cells = cells.reshape(-1)
-    points = np.stack(
-        [np.bincount(cells, mesh.points[:, axis], len(first)) for axis in range(3)], axis=1
-    )
-    points /= np.bincount(cells, minlength=len(first))[:, None]
+    inside = np.bincount(cells)
+    points = np.stack([np.bincount(cells, mesh.points[:, axis]) for axis in range(3)], axis=1)
     triangles = cells[mesh.triangles]
     a, b, c = triangles.T
-    return Mesh(points, triangles[(a != b) & (b != c) & (c != a)])
+    return Mesh(points / inside[:, None], triangles[(a != b) & (b != c) & (c != a)])
 
 
 @dataclass(frozen=True)
@@ -480,22 +498,28 @@ class Fitness:
         self.mine = Surface(base)
         self.facing = Facing(self.mine, self.reach)
         self.rims = rims(self.mine)
-        long = [
-            np.linalg.norm(np.diff(base.points[rim[:, :2]], axis=1), axis=2).sum()
-            for rim in self.rims
-        ]
-        self.cuts = np.array(long) > CUT * base.diagonal
-        """Which open borders are long enough to be where a part was cut off its model."""
+        self.cuts = cut_ends(base, self.rims)
         self.points, self.normals, _ = sample_surface(base, BASE_SAMPLES, seed=3)
         self.tree = cKDTree(self.points)
+        self.middle = 0.5 * (base.points.min(axis=0) + base.points.max(axis=0))
+        self.radius = (0.5 + ROOM) * base.diagonal
+        """Nothing farther from the middle is within `ROOM` of the base."""
 
-    def measure(self, target: Mesh, areas: NDArray[np.float64]) -> Measured:
-        """`areas` of the target's triangles as it lies."""
+    def measure(
+        self, target: Mesh, areas: NDArray[np.float64], around: Index | None = None
+    ) -> Measured:
+        """`areas` of the target's triangles as it lies; `around`, the only vertices of it that
+        can be within `radius` of the middle."""
         base, reach = self.base, self.reach
+        some = np.arange(len(target.points)) if around is None else around
         apart, _ = self.tree.query(
-            target.points, distance_upper_bound=ROOM * base.diagonal, workers=threads(len(areas))
+            target.points[some],
+            distance_upper_bound=ROOM * base.diagonal,
+            workers=threads(len(some)),
         )
-        near = np.isfinite(apart)[target.triangles].any(axis=1)
+        beside = np.zeros(len(target.points), dtype=bool)
+        beside[some[np.isfinite(apart)]] = True
+        near = beside[target.triangles].any(axis=1)
         if near.sum() < 4 or areas[near].sum() <= 0:
             return NOWHERE
         nearby = Mesh(target.points, target.triangles[near])
@@ -524,6 +548,6 @@ class Fitness:
         back = np.minimum(hits.distances[counted], reach)
 
         points, normals, _ = sample_surface(theirs.mesh, BASE_SAMPLES, seed=5)
-        beside = np.isfinite(self.facing.closest(points, normals, reach).distances).mean()
-        covered = beside * areas[near].sum() / areas.sum()
+        with_base = np.isfinite(self.facing.closest(points, normals, reach).distances).mean()
+        covered = with_base * areas[near].sum() / areas.sum()
         return Measured(float(0.5 * (there.mean() + back.mean()) / reach), cut, float(covered))

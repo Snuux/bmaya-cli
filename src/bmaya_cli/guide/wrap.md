@@ -27,7 +27,7 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 Distances are in percent of BASE's bounding box diagonal, so the numbers mean the same at any scene scale (on a 183 cm body 1% is about 2 cm).
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
-- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
+- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. For a part of a model on a bigger TARGET (a hand on a whole figure) only the part's own piece of TARGET counts. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
 - `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few at fingertips and toes are common; dozens mean a bad fit.
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
 - `quality.jump_p95`: how many times a face differs in size from its neighbor, again against BASE. Above 1.3 the mesh reads as patches: `uneven`.

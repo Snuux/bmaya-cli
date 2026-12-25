@@ -13,11 +13,15 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.belongs import own_part
+from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, face_normals, sample_surface
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.partplace import cut_ends
 from bmaya_bridge.wrapping.surface import Surface
 
 LIMITS = {
@@ -42,6 +46,9 @@ GAP = 1.0
 """A spot of the target farther than this from the wrapped base is uncovered (percent)."""
 
 COVER_SAMPLES = 20000
+OWN = 0.15
+"""What a part of a model has to cover lies within this share of its diagonal of it, wrapped: the
+strip `belongs` keeps past a cut end is 0.1."""
 
 ON_TARGET = 0.3
 """A face lies on the target when its middle is this close, as a share of its own edges."""
@@ -61,6 +68,28 @@ class Quality:
     @property
     def ok(self) -> bool:
         return not self.problems
+
+
+def _to_cover(wrapped: Surface, target: Surface) -> Mesh:
+    """What of the target the wrapped base has to cover: all of it, but for a part of a model that
+    ends in a cut where the target goes on (a hand on a whole figure) only its own part."""
+    mesh = wrapped.mesh
+    open_borders = rims(wrapped)
+    cut = cut_ends(mesh, open_borders)
+    borders = Borders([rim for rim, long in zip(open_borders, cut) if long], target)  # noqa: B905
+    borders.pair(mesh.points)
+    ends = borders.unpaired()
+    if not len(ends):
+        return target.mesh
+
+    whole = target.mesh
+    apart, _ = cKDTree(mesh.points).query(whole.points, distance_upper_bound=OWN * mesh.diagonal)
+    near = np.isfinite(apart)[whole.triangles].any(axis=1)
+    if not near.any():
+        return whole
+    beside = Surface(Mesh(whole.points, whole.triangles[near]))
+    own = own_part(mesh, ends, beside, OWN * mesh.diagonal)
+    return Mesh(whole.points, beside.mesh.triangles[own])
 
 
 def measure(
@@ -105,8 +134,8 @@ def measure(
 
     # Every base vertex can lie on the target while the base slides around a bulge and leaves
     # it bare, so also measure from the target to the base.
-    samples, _, _ = sample_surface(surface.mesh, COVER_SAMPLES)
     back = Surface(wrapped)
+    samples, _, _ = sample_surface(_to_cover(back, surface), COVER_SAMPLES)
     reached = back.closest(samples)
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)

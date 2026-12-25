@@ -7,7 +7,8 @@ placed by `engine.place`, as the command does it. Where it comes back to is comp
 it lay, after the same small steps that end the search (`Finder.seat_from`): a target bent or
 grown against the base has its best place a little off the one it was given in. `--wrap` also
 wraps the base onto the target as placed for the first move and holds the result to the limits of
-`stand_score`. Private cases come from the folder of `stand.py`.
+`stand_score`, where the case has a right answer. Private cases come from the folder of
+`stand.py`.
 """
 
 from __future__ import annotations
@@ -133,7 +134,10 @@ def wrapped(job: Job, lying: Similarity) -> list[str]:
     """What a wrap onto the target as placed breaks of the limits of its case."""
     assert job.case is not None and job.case.answer is not None
     target = job.case.target.moved(lying.apply(job.case.target.points))
-    case = replace(job.case, target=target, answer=lying.apply(job.case.answer))
+    marks = job.case.marks
+    if marks is not None:
+        marks = replace(marks, targets=lying.apply(marks.targets))
+    case = replace(job.case, target=target, answer=lying.apply(job.case.answer), marks=marks)
     own = score(case, case.answer)
     return failures(score(case, solve(case)), limits_of(case, own))
 
@@ -168,7 +172,8 @@ def run(name: str, moves: int, wrap: bool) -> bool:
             wrong += ["size"] if size > SIZE else []
             wrong += ["place"] if place > PLACE else []
             wrong += [f"{len(fit.others)} alike"] if fit.others else []
-        if wrap and number == 0 and work.case is not None and not wrong:
+        answered = work.case is not None and work.case.answer is not None
+        if wrap and number == 0 and answered and not wrong:
             wrong += wrapped(work, lying)
         clear = "" if fit.clear is None else f"{fit.clear:5.2f}"
         print(
