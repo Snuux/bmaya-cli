@@ -104,8 +104,11 @@ def vertex_normals(mesh: Mesh) -> Points:
 def edges(mesh: Mesh) -> Index:
     """Unique undirected edges (e, 2), smaller index first."""
     t = mesh.triangles
-    pairs = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
-    return np.unique(np.sort(pairs, axis=1), axis=0)
+    pairs = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    n = len(mesh.points)
+    # one number per edge: unique rows sort several times slower
+    edge = np.unique(pairs[:, 0].astype(np.int64) * n + pairs[:, 1])
+    return np.stack([edge // n, edge % n], axis=1)
 
 
 def adjacency(mesh: Mesh, weighted: bool = False) -> sp.csr_matrix:
@@ -118,13 +121,6 @@ def adjacency(mesh: Mesh, weighted: bool = False) -> sp.csr_matrix:
         values = np.ones(len(e))
     half = sp.coo_matrix((values, (e[:, 0], e[:, 1])), shape=(n, n))
     return (half + half.T).tocsr()
-
-
-def laplacian(mesh: Mesh) -> sp.csr_matrix:
-    """Uniform graph Laplacian: each row is degree times the vertex minus its neighbors."""
-    a = adjacency(mesh)
-    degree = np.asarray(a.sum(axis=1)).ravel()
-    return (sp.diags(degree) - a).tocsr()
 
 
 def components(mesh: Mesh) -> Index:

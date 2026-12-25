@@ -69,6 +69,13 @@ class Spot:
     def vertices(self, mesh: Mesh) -> Index:
         return np.asarray(mesh.triangles[self.triangle])
 
+    def corner(self, mesh: Mesh) -> int:
+        """The vertex it is nearest to."""
+        return int(self.vertices(mesh)[self.weights.argmax()])
+
+    def at_corner(self) -> Spot:
+        return Spot(self.triangle, np.eye(3)[self.weights.argmax()])
+
 
 @dataclass(frozen=True)
 class Frame:

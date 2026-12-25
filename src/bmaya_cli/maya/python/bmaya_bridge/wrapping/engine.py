@@ -14,27 +14,16 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bmaya_bridge.wrapping.align import Fit, Similarity, fit
-from bmaya_bridge.wrapping.even import GROWTH, lay_changed
-from bmaya_bridge.wrapping.mesh import Mesh, Points
-from bmaya_bridge.wrapping.parts import ChartError
+from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
+from bmaya_bridge.wrapping.lay import lay
+from bmaya_bridge.wrapping.lines import Line
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.quality import Quality, measure
-from bmaya_bridge.wrapping.solver import PRESETS, Marks, Masks, Progress, Report, held, wrap
 from bmaya_bridge.wrapping.surface import Surface, prepare_target
 
-__all__ = [
-    "LAYOUTS",
-    "PRESETS",
-    "ChartError",
-    "Marks",
-    "Masks",
-    "Mesh",
-    "Placement",
-    "Result",
-    "place",
-    "run",
-]
-
-LAYOUTS = ("auto", "even", "nearest")
+SHOWN = 8
+"""How many of the parts that ride along the reply names."""
 
 
 @dataclass(frozen=True)
@@ -107,86 +96,63 @@ def place(
 
 
 def run(
-    base: Mesh,
+    base: Net,
     target: Mesh,
     marks: Marks | None = None,
+    lines: list[Line] | None = None,
     masks: Masks | None = None,
-    preset: str = "normal",
     up: int = 1,
     scale: float = 1.0,
     flip: bool = False,
     transform: Similarity | None = None,
     progress: Progress | None = None,
     morph: bool = False,
-    layout: str = "auto",
 ) -> Result:
-    """Place the target, wrap the base onto it and measure the result.
+    """Place the target, lay the base onto it and measure the result.
 
     `marks` hold base spots and, in `marks.targets`, where they land in the
-    target's own frame; they are moved along with the target. `morph`: the
-    target is the base with some parts changed; what already matches stays.
-
-    `layout`: "nearest" follows closest points, "even" spreads the parts that changed over
-    the target through a flat map and raises ChartError when they do not suit. "auto" takes
-    "even" for a morph or a base with kept vertices where a part grows a lot.
+    target's own frame; they are moved along with the target. `lines` go
+    through some of these marks and do not help to place the target: the many
+    vertices of a lip would outweigh the rest. `morph`: the target is the base
+    with some parts changed; what already matches stays.
     """
-    assert layout in LAYOUTS, layout
-    if preset not in PRESETS:
-        raise ValueError(f"unknown preset {preset!r}; choose one of {', '.join(PRESETS)}")
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
-    placement = place(base, target, up, scale, flip, marks, target_marks, transform)
-    placed_marks = None
+    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform)
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
-        placed_marks = Marks(marks.corners, marks.weights, moved)
+        marks = Marks(marks.corners, marks.weights, moved)
     surface = Surface(placement.target)
-    report = Report()
-    kept = masks is not None and masks.keep is not None and bool(masks.keep.any())
-    evened = refusal = None
-    if layout == "even" or (layout == "auto" and (morph or kept)):
-        least_growth = None if layout == "even" else GROWTH
-        try:
-            evened = lay_changed(base, surface, placed_marks, masks, least_growth)
-        except ChartError as exc:
-            if layout == "even":
-                raise
-            refusal = exc
+    for line in lines or []:
+        assert marks is not None, "a line goes through marks"
+        marks = marks.joined(*line.between(base, marks.targets, surface))
+    laid = lay(base, surface, marks, masks, morph, progress)
 
-    if evened is not None:
-        points = evened.points
-        pulled = evened.moved | evened.left
-        if evened.left.any():
-            near = wrap(base, surface, None, masks, preset, progress, report, morph)
-            points[evened.left] = near[evened.left]
-        refusal = evened.refusal
-        how = {
-            "method": "even",
-            "parts": evened.parts,
-            "vertices": int(evened.moved.sum()),
-            "growth": round(evened.growth, 2),
-        }
-    else:
-        points = wrap(base, surface, placed_marks, masks, preset, progress, report, morph)
-        pulled = np.ones(len(base.points), dtype=bool)
-        how = {"method": "nearest"}
-    if refusal is not None:
-        how.update(not_even=str(refusal), advice=refusal.advice)
-    free = np.zeros(len(base.points), dtype=bool)
-    if report.pockets is not None:
-        free |= report.pockets
+    free = laid.pockets.copy()
+    for part in laid.riding:
+        free[part] = True
     if masks is not None and masks.free is not None:
         free |= masks.free
-    pulled &= ~free
-    if not kept:
-        hold = np.zeros(len(base.points))
-    elif evened is not None:
-        hold = masks.keep.astype(float)
-    else:
-        hold = held(base, masks)
-    quality = measure(base, points, surface, placed_marks, pulled & (hold == 0))
-    extra: dict[str, Any] = {"layout": how, "free_vertices": int(free.sum())}
-    if hold.any():
-        extra["held_vertices"] = int((hold == 1).sum())
-        extra["blended_vertices"] = int(((hold > 0) & (hold < 1)).sum())
-    return Result(points, placement, quality, time.perf_counter() - started, extra, hold)
+    quality = measure(base, laid.points, surface, marks, ~free & (laid.held == 0))
+    extra: dict[str, Any] = {"free_vertices": int(free.sum())}
+    if laid.riding:
+        extra["riding"] = _named(laid.riding, laid.points)
+    if laid.held.any():
+        extra["held_vertices"] = int((laid.held == 1).sum())
+        extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
+    seconds = time.perf_counter() - started
+    return Result(laid.points, placement, quality, seconds, extra, laid.held)
+
+
+def _named(parts: list[Index], points: Points) -> dict[str, Any]:
+    """The biggest parts, each by its size, middle and a vertex to select it by."""
+    biggest = sorted(parts, key=len, reverse=True)[:SHOWN]
+    rows = [
+        {
+            "vertices": len(part),
+            "centre": np.round(points[part].mean(axis=0), 4).tolist(),
+            "vertex": int(part[0]),
+        }
+        for part in biggest
+    ]
+    return {"parts": rows, "shown": len(rows), "total": len(parts)}

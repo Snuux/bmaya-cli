@@ -4,11 +4,17 @@ title: Натягивать волосы и одежду
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:23Z'
+updated_date: '2026-12-24T23:46:48Z'
+field_updated_at:
+  content: '2026-12-24T23:46:48.498Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
   - TASK-42
+  - TASK-58
+  - TASK-60
+  - TASK-52
 decisions:
   - decision-2
 priority: medium
@@ -29,6 +35,5 @@ workflow_history:
 <!-- AC:BEGIN -->
 - [ ] #1 Случаи волос и одежды на стенде проходят пороги
 - [ ] #2 Внутренняя сторона идёт за внешней сама, без ручного списка граней
-- [ ] #3 Открытые края базы ложатся на края цели
-- [ ] #4 Где цель для обёртки не годится, ответ говорит это прямо
+- [ ] #3 Где цель для обёртки не годится, ответ говорит это прямо
 <!-- AC:END -->

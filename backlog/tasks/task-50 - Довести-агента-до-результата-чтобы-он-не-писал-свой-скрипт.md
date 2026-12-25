@@ -4,19 +4,19 @@ title: Довести агента до результата, чтобы он н
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:24Z'
-updated_date: '2026-12-24T19:06:36Z'
+updated_date: '2026-12-24T23:46:50Z'
 field_updated_at:
-  content: '2026-12-24T19:06:36.273Z'
+  content: '2026-12-24T23:46:50.068Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
-  - TASK-44
   - TASK-45
   - TASK-46
   - TASK-47
   - TASK-48
   - TASK-49
+  - TASK-58
 decisions:
   - decision-2
 priority: high

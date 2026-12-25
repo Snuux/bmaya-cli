@@ -26,11 +26,19 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE.parent), str(ROOT / "src" / "bmaya_cli" / "maya" / "python")]
 
 import numpy as np  # noqa: E402
-from bmaya_bridge.wrapping import engine  # noqa: E402
-from bmaya_bridge.wrapping.align import Similarity  # noqa: E402
+from bmaya_bridge.wrapping.asked import Marks, Masks  # noqa: E402
+from bmaya_bridge.wrapping.lay import lay  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins  # noqa: E402
+from bmaya_bridge.wrapping.net import Net  # noqa: E402
+from bmaya_bridge.wrapping.surface import Surface  # noqa: E402
 
-from wrapping.stand_score import Case, failures, limits_of, score  # noqa: E402
+from wrapping.stand_score import (  # noqa: E402
+    Case,
+    answer_failures,
+    failures,
+    limits_of,
+    score,
+)
 from wrapping.stand_shapes import CASES  # noqa: E402
 
 CAP_S = 120.0
@@ -50,6 +58,10 @@ WORSE_FLOOR = {
     "grow99": 0.2,
     "grow_max": 1.0,
     "uneven": 0.3,
+    "shear95": 0.1,
+    "shear99": 0.3,
+    "jump95": 0.05,
+    "bend95": 3.0,
     "err": 2.0,
     "err95": 5.0,
     "rest": 0.05,
@@ -106,33 +118,29 @@ def load(folder: Path, entry: dict[str, Any]) -> Case:
     target = Mesh.of(arrays.pop("target_points"), arrays.pop("target_triangles"))
     if "marks_vertices" in arrays:
         spots = arrays.pop("marks_vertices")
-        options["marks"] = engine.Marks.at_vertices(spots, arrays.pop("marks_targets"))
+        options["marks"] = Marks.at_vertices(spots, arrays.pop("marks_targets"))
     return Case(target=target, **arrays, **options)
 
 
 def solve(case: Case) -> Points:
     twins = mirror_twins(case.base)[0] if case.mirror else None
-    masks = engine.Masks(keep=case.keep, feather=case.feather, mirror=twins)
-    result = engine.run(
-        case.base,
-        case.target,
-        case.marks,
-        masks,
-        case.preset,
-        transform=Similarity.identity(),
-        morph=case.morph,
-    )
-    return result.points
+    masks = Masks(keep=case.keep, mirror=twins)
+    net = Net.of(case.points, case.counts, case.indices)
+    return lay(net, Surface(case.target), case.marks, masks, case.morph).points
 
 
 def work(
-    name: str, entry: dict[str, Any] | None, folder: Path, out: Path | None, pipe: Connection
+    name: str,
+    entry: dict[str, Any] | None,
+    folder: Path,
+    out: Path | None,
+    pipe: Connection,
 ) -> None:
     """Runs in a process of its own: says when the case is ready, then sends its numbers."""
     case = CASES[name]() if entry is None else load(folder, entry)
     own = None if case.answer is None else score(case, case.answer)
     limits = limits_of(case, own)
-    if own is not None and (wrong := failures(own, limits)):
+    if own is not None and (wrong := answer_failures(case, own)):
         pipe.send(f"BAD LIMIT: the right answer fails {', '.join(wrong)}")
         return
     pipe.send("ready")

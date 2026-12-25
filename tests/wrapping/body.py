@@ -243,6 +243,10 @@ def curl_fingers(p: Points, degrees: float) -> Points:
     return out
 
 
+ROUGH = {"cell": 0.024, "target_cell": 0.014}
+"""A body of 5 000 vertices that still has fingers, for the tests."""
+
+
 @dataclass(frozen=True)
 class Case:
     base: Mesh

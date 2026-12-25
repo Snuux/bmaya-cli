@@ -1,0 +1,140 @@
+"""Open borders of the base led onto open borders of the target: a neck cut, a hem, a cuff.
+
+A border of the base that has no counterpart on the target is left alone: a hand cut from its arm
+does not look for an edge on a whole body.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import scipy.sparse as sp
+from numpy.typing import NDArray
+from scipy.optimize import linear_sum_assignment
+from scipy.sparse.csgraph import connected_components
+
+from bmaya_bridge.wrapping.mesh import Index, Points
+from bmaya_bridge.wrapping.surface import Surface
+
+ALIKE = 2.0
+"""Two borders are one and the same when neither is longer than this many times the other."""
+NEAR = 0.1
+"""And they lie this close to each other on average, against the longer one. The right pairs of the
+stand have up to 0.08, a chance hole in a scan had 0.19; a round border moved by half its width
+has 0.1."""
+SAME_WAY = 0.5
+"""And both surfaces end the same way there, as the mean cosine: the right pairs have 0.6 and more.
+A plain sleeve near the rolled end of another has -0.5, and turned itself inside out."""
+FAR = 1e6
+
+
+def rims(surface: Surface) -> list[Index]:
+    """The open borders of a mesh, each as its edges (m, 3): both ends and the corner across."""
+    triangles = surface.mesh.triangles
+    corner = np.stack([np.roll(triangles, -turn, axis=1) for turn in range(3)], axis=2)
+    edges = corner[surface.open_edges]
+    if not len(edges):
+        return []
+    n = len(surface.mesh.points)
+    graph = sp.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), (n, n))
+    _, label = connected_components(graph, directed=False)
+    owner = label[edges[:, 0]]
+    return [edges[owner == rim] for rim in np.unique(owner)]
+
+
+@dataclass(frozen=True)
+class Led:
+    """Border vertices of the base, their places on the target's borders and its direction there."""
+
+    vertices: Index
+    places: Points
+    along: Points
+
+
+class Borders:
+    """`mine` are the borders of the base that may move, as edges of the solved part."""
+
+    def __init__(self, mine: list[Index], target: Surface) -> None:
+        self._mine = mine
+        self._corners = rims(target) if mine else []
+        self._theirs = [target.mesh.points[rim] for rim in self._corners]
+        self._pairs: list[tuple[int, int]] = []
+
+    def pair(self, x: Points) -> bool:
+        """Settle which border goes to which, one to one, by where they lie now.
+
+        Once before the solve and once when the big proportions stand. Asked at every step, a
+        face opening found a chance hole of a scan and followed it.
+        """
+        before = self._pairs
+        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs)
+        return self._pairs != before
+
+    def find(self, x: Points) -> Led:
+        """The border vertices of the base that have a border of the target to go to."""
+        return self._lead(x, [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs])
+
+    def past(self, x: Points, beside: Index, corners: Index) -> Led:
+        """The vertices out of `beside` past a border where the base ends too: nothing of it
+        belongs there. `corners` are of the target's triangle next to each."""
+        ends = [np.unique(self._corners[b][:, :2]) for _, b in self._pairs]
+        return self._lead(x, [beside[np.isin(corners, end).any(axis=1)] for end in ends])
+
+    def _lead(self, x: Points, ids_of: list[Index]) -> Led:
+        vertices, places = [np.zeros(0, dtype=np.int64)], [np.zeros((0, 3))]
+        along = [np.zeros((0, 3))]
+        for (_, b), ids in zip(self._pairs, ids_of):  # noqa: B905
+            rim = self._theirs[b]
+            place, edge = _closest(x[ids], rim)
+            vertices.append(ids)
+            places.append(place)
+            along.append(_unit(rim[edge, 1] - rim[edge, 0]))
+        return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
+
+
+def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
+    if not mine or not theirs:
+        return []
+    long, their_long = _lengths(mine), _lengths(theirs)
+    longer = np.maximum(long[:, None], their_long)
+    cost = np.full(longer.shape, FAR)
+    for a, b in np.argwhere(longer <= ALIKE * np.minimum(long[:, None], their_long)):
+        there, edge = _closest(mine[a][:, 0], theirs[b])
+        back, _ = _closest(theirs[b][:, 0], mine[a])
+        off = np.linalg.norm(there - mine[a][:, 0], axis=1).mean()
+        off_back = np.linalg.norm(back - theirs[b][:, 0], axis=1).mean()
+        apart = 0.5 * (off + off_back) / longer[a, b]
+        same_way = np.einsum("ij,ij->i", _off(mine[a]), _off(theirs[b])[edge]).mean()
+        if apart <= NEAR and same_way >= SAME_WAY:
+            cost[a, b] = apart
+    rows, columns = linear_sum_assignment(cost)
+    found = cost[rows, columns] < FAR
+    return [(int(a), int(b)) for a, b in np.stack([rows, columns], axis=1)[found]]
+
+
+def _lengths(borders: list[Points]) -> NDArray[np.float64]:
+    """Of every border, given as the places of its edges (m, 3, 3)."""
+    return np.array([np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1).sum() for rim in borders])
+
+
+def _off(rim: Points) -> Points:
+    """The direction that leads off the surface at every edge."""
+    edge = _unit(rim[:, 1] - rim[:, 0])
+    out = rim[:, 0] - rim[:, 2]
+    return _unit(out - np.einsum("ij,ij->i", out, edge)[:, None] * edge)
+
+
+def _unit(vectors: Points) -> Points:
+    length = np.linalg.norm(vectors, axis=1, keepdims=True)
+    return np.asarray(vectors / np.maximum(length, 1e-30))
+
+
+def _closest(points: Points, rim: Points) -> tuple[Points, Index]:
+    """The closest place on the edges (m, 3, 3) to every point, and its edge."""
+    start, step = rim[:, 0], rim[:, 1] - rim[:, 0]
+    squared = np.maximum(np.einsum("ij,ij->i", step, step), 1e-30)
+    share = np.einsum("pmj,mj->pm", points[:, None] - start, step) / squared
+    places = start + np.clip(share, 0.0, 1.0)[:, :, None] * step
+    best = np.linalg.norm(places - points[:, None], axis=2).argmin(axis=1)
+    return places[np.arange(len(points)), best], best

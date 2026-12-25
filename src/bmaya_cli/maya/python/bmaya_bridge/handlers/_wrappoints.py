@@ -2,14 +2,14 @@
 
 The base keeps its points as spots on its own faces (vertex ids and weights), so they
 survive moving, skinning and saving the base. The target keeps where each point lands, in
-its own object space, with whether a person or agent set it or a wrap proposed it. Both are
-JSON in a string attribute.
+its own object space, with whether a person or agent set it or a wrap proposed it. The base also
+keeps the lines: names of its points in order. Both are JSON in a string attribute.
 """
 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -20,9 +20,10 @@ from bmaya_bridge.handlers._wrapscene import from_world, to_world
 from bmaya_bridge.handlers.mesh import transform_of
 
 if TYPE_CHECKING:
+    from bmaya_bridge.wrapping.asked import Marks
+    from bmaya_bridge.wrapping.lines import Line
     from bmaya_bridge.wrapping.mesh import Mesh, Points
     from bmaya_bridge.wrapping.points import Spot
-    from bmaya_bridge.wrapping.solver import Marks
 
 # The first name of this data: scenes that already hold points must still read.
 ATTR = "mwrapPoints"
@@ -42,9 +43,18 @@ class Landing:
 class Pairs:
     base: dict[str, Spot] = field(default_factory=dict)
     target: dict[str, Landing] = field(default_factory=dict)
+    lines: dict[str, list[str]] = field(default_factory=dict)
 
     def confirmed(self) -> list[str]:
         return [name for name in self.base if name in self.target and self.target[name].set]
+
+    def waits_for(self, line: str) -> list[str]:
+        """The points of a line that are not set yet; it pins the wrap once there are none."""
+        ready = self.confirmed()
+        return [name for name in dict.fromkeys(self.lines[line]) if name not in ready]
+
+    def ready_lines(self) -> list[str]:
+        return [line for line in self.lines if not self.waits_for(line)]
 
 
 class Frames:
@@ -65,7 +75,7 @@ class Frames:
 
 def solver_marks(pairs: Pairs, frames: Frames, mesh: Mesh) -> Marks | None:
     """The set pairs as the solver takes them: corner vertex ids, weights and goals."""
-    from bmaya_bridge.wrapping.solver import Marks
+    from bmaya_bridge.wrapping.asked import Marks
 
     names = pairs.confirmed()
     if not names:
@@ -74,6 +84,22 @@ def solver_marks(pairs: Pairs, frames: Frames, mesh: Mesh) -> Marks | None:
     weights = np.array([pairs.base[n].weights for n in names])
     targets = frames.target_to_base(np.array([pairs.target[n].at for n in names]))
     return Marks(mesh.triangles[corners], weights, targets)
+
+
+def solver_lines(pairs: Pairs, mesh: Mesh) -> list[Line]:
+    """The lines whose points are all set, going by the marks of `solver_marks`."""
+    order = {name: index for index, name in enumerate(pairs.confirmed())}
+    lines = []
+    for line in pairs.ready_lines():
+        marks = tuple(order[name] for name in pairs.lines[line])
+        lines.append(replace(base_line(pairs, line, mesh), marks=marks))
+    return lines
+
+
+def base_line(pairs: Pairs, name: str, mesh: Mesh) -> Line:
+    from bmaya_bridge.wrapping.lines import Line
+
+    return Line(name, tuple(pairs.base[point].corner(mesh) for point in pairs.lines[name]))
 
 
 def _load(node: str, restart: str) -> dict[str, Any]:
@@ -86,8 +112,12 @@ def _load(node: str, restart: str) -> dict[str, Any]:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
         raise _unreadable(f"{node}.{ATTR} is not valid JSON ({exc}).", node, restart) from exc
-    points = data.get("points", {}) if isinstance(data, dict) else {}
-    return points if isinstance(points, dict) else {}
+    return data if isinstance(data, dict) else {}
+
+
+def _part(data: dict[str, Any], key: str) -> dict[str, Any]:
+    part = data.get(key, {})
+    return part if isinstance(part, dict) else {}
 
 
 def _unreadable(problem: str, node: str, pair: str) -> BridgeError:
@@ -105,7 +135,8 @@ def read(base_shape: str, base_mesh: Mesh, target_shape: str, pair: str) -> Pair
     pairs = Pairs()
     by_corners = {tuple(row): index for index, row in enumerate(base_mesh.triangles.tolist())}
     base_node = transform_of(base_shape)
-    for name, entry in _load(base_node, pair).items():
+    kept = _load(base_node, pair)
+    for name, entry in _part(kept, "points").items():
         try:
             vertices = tuple(int(v) for v in entry["vertices"])
             weights = np.asarray(entry["weights"], dtype=np.float64)
@@ -122,8 +153,13 @@ def read(base_shape: str, base_mesh: Mesh, target_shape: str, pair: str) -> Pair
             )
             raise _unreadable(moved, base_node, pair)
         pairs.base[name] = Spot(triangle, weights)
+    for name, through in _part(kept, "lines").items():
+        if not isinstance(through, list) or any(point not in pairs.base for point in through):
+            damaged = f"Line '{name}' in {base_node}.{ATTR} is damaged."
+            raise _unreadable(damaged, base_node, pair)
+        pairs.lines[name] = through
     target_node = transform_of(target_shape)
-    for name, entry in _load(target_node, pair).items():
+    for name, entry in _part(_load(target_node, pair), "points").items():
         try:
             at = [float(v) for v in entry["at"]]
             if len(at) != 3:
@@ -138,14 +174,14 @@ def read(base_shape: str, base_mesh: Mesh, target_shape: str, pair: str) -> Pair
 
 def dump(base_mesh: Mesh, pairs: Pairs) -> tuple[dict[str, Any], dict[str, Any]]:
     """What `write` stores on the base and on the target, as plain data."""
-    base = {
+    points = {
         name: {
             "vertices": spot.vertices(base_mesh).tolist(),
             "weights": [round(float(w), 6) for w in spot.weights],
         }
         for name, spot in pairs.base.items()
     }
-    target = {
+    landings = {
         name: {
             "at": [round(v, 6) for v in landing.at],
             "set": landing.set,
@@ -154,14 +190,14 @@ def dump(base_mesh: Mesh, pairs: Pairs) -> tuple[dict[str, Any], dict[str, Any]]
         for name, landing in pairs.target.items()
         if name in pairs.base
     }
-    return base, target
+    return {"points": points, "lines": pairs.lines}, {"points": landings}
 
 
 def write(base_shape: str, base_mesh: Mesh, target_shape: str, pairs: Pairs) -> None:
     base, target = dump(base_mesh, pairs)
-    for shape, points in ((base_shape, base), (target_shape, target)):
+    for shape, kept in ((base_shape, base), (target_shape, target)):
         node = transform_of(shape)
         if not cmds.attributeQuery(ATTR, node=node, exists=True):
             cmds.addAttr(node, longName=ATTR, dataType="string")
-        text = json.dumps({"version": VERSION, "points": points})
+        text = json.dumps({"version": VERSION, **kept})
         cmds.setAttr(f"{node}.{ATTR}", text, type="string")

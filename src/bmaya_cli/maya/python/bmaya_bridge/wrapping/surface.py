@@ -1,13 +1,13 @@
 """Closest points on a target surface, and the rules for which of them to trust.
 
-The point-to-triangle test, the open-border rule and fold damping are adapted
-from Chameleon Warp (MIT, see NOTICE).
+The point-to-triangle test and the open-border rule are adapted from Chameleon Warp (MIT, see
+NOTICE).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cache, cached_property
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,7 +24,12 @@ from bmaya_bridge.wrapping.mesh import (
     weld,
 )
 
+SEED_STEPS = 32
+"""A big triangle gets at most this many seeds along a side."""
 INSIDE, EDGE_AB, EDGE_BC, EDGE_CA, CORNER_A, CORNER_B, CORNER_C = range(7)
+OPEN = 0.2
+"""A part with more missing than this share of its area is a sheet, not a body with a cut: a head
+without its neck has 0.06, half a ball 0.5."""
 
 
 @dataclass(frozen=True)
@@ -35,15 +40,6 @@ class Hits:
     triangles: Index
     distances: NDArray[np.float64]
     regions: NDArray[np.int8]
-
-
-@dataclass(frozen=True)
-class Matches:
-    """Query indices that survived pruning, with their surface points and normals."""
-
-    index: Index
-    points: Points
-    normals: Points
 
 
 class Surface:
@@ -63,15 +59,54 @@ class Surface:
         self.normals = face_normals(mesh)
 
         pairs = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
-        _, inverse, counts = np.unique(pairs, axis=0, return_inverse=True, return_counts=True)
-        open_edge = counts[inverse.ravel()] == 1
+        # one number per edge: unique rows sort several times slower
+        edge = pairs[:, 0].astype(np.int64) * len(p) + pairs[:, 1]
+        _, inverse, counts = np.unique(edge, return_inverse=True, return_counts=True)
+        open_edge = counts[inverse] == 1
         self.open_edges = open_edge.reshape(3, len(t)).T
         self.open_vertices = np.zeros(len(p), dtype=bool)
         self.open_vertices[pairs[open_edge].ravel()] = True
 
-        seeds, owners = _tree_seeds(self.corner_a, self.edge_ab, self.edge_ac)
-        self._seed_owner = owners
-        self._tree = cKDTree(seeds)
+        self._sow()
+
+    @cached_property
+    def _tree(self) -> cKDTree:
+        return cKDTree(self.seeds)
+
+    def moved(self, points: Points) -> Surface:
+        """The same triangles over new vertex positions; which edges are open stays known."""
+        out = object.__new__(Surface)
+        out.mesh = self.mesh.moved(points)
+        t = self.mesh.triangles
+        out.corner_a = points[t[:, 0]]
+        out.edge_ab = points[t[:, 1]] - out.corner_a
+        out.edge_ac = points[t[:, 2]] - out.corner_a
+        out.normals = face_normals(out.mesh)
+        out.open_edges, out.open_vertices = self.open_edges, self.open_vertices
+        out._sow()
+        return out
+
+    def _sow(self) -> None:
+        """Points for the tree: one per triangle, more on the big ones."""
+        size = np.maximum(
+            np.linalg.norm(self.edge_ab, axis=1), np.linalg.norm(self.edge_ac, axis=1)
+        )
+        typical = float(np.median(size)) if len(size) else 0.0
+        self.seed_gap = 2.0 * typical
+        """No point of the surface is farther than this from a seed of its triangle."""
+        self.seeds = self.corner_a + (self.edge_ab + self.edge_ac) / 3.0
+        self.seed_owner = np.arange(len(size))
+        big = np.flatnonzero(size > self.seed_gap)
+        if typical <= 0 or not len(big):
+            return
+        steps = np.minimum(np.ceil(size[big] / typical).astype(np.int64), SEED_STEPS)
+        self.seed_gap = max(self.seed_gap, float((2.0 * size[big] / steps).max()))
+        owner = np.repeat(big, steps * steps)
+        grid = np.concatenate([_unit_grid(int(count)) for count in steps])
+        extra = self.corner_a[owner] + grid[:, :1] * self.edge_ab[owner]
+        extra += grid[:, 1:] * self.edge_ac[owner]
+        self.seeds = np.concatenate([self.seeds, extra])
+        self.seed_owner = np.concatenate([self.seed_owner, owner])
 
     @cached_property
     def vertex_normals(self) -> Points:
@@ -88,15 +123,15 @@ class Surface:
         """With `facing`, only triangles whose normal is within that cosine of it count; the
         distance is infinite where no candidate does."""
         n = len(points)
-        k = max(1, min(candidates, len(self._seed_owner)))
+        k = max(1, min(candidates, len(self.seed_owner)))
         out = np.empty((n, 3))
         tri_out = np.empty(n, dtype=np.int64)
         dist_out = np.empty(n)
         region_out = np.empty(n, dtype=np.int8)
         for lo in range(0, n, chunk):
             query = points[lo : lo + chunk]
-            _, seed = self._tree.query(query, k, workers=-1)
-            tris = self._seed_owner[seed.reshape(len(query), k)].ravel()
+            _, seed = self._tree.query(query, k, workers=threads(len(query)))
+            tris = self.seed_owner[seed.reshape(len(query), k)].ravel()
             repeated = np.repeat(query, k, axis=0)
             found, region = closest_on_triangles(
                 repeated, self.corner_a[tris], self.edge_ab[tris], self.edge_ac[tris]
@@ -165,29 +200,11 @@ class Surface:
         )
         return border
 
-    def match(
-        self,
-        points: Points,
-        normals: Points,
-        max_angle: float = 60.0,
-        distance_floor: float = 0.0,
-        spread: float = 3.0,
-    ) -> Matches:
-        """Closest points that face the same way, are not on a hole border, and are not outliers.
 
-        The distance cut is `spread` times the median distance, never below
-        `distance_floor`: early on everything is far and keeps its pull, later
-        the cut tightens and regions with nothing under them let go.
-        """
-        hits = self.closest(points)
-        facing = np.einsum("ij,ij->i", self.normals[hits.triangles], normals)
-        keep = facing >= np.cos(np.radians(max_angle))
-        keep &= ~self.on_open_border(hits)
-        if keep.any():
-            cut = max(distance_floor, spread * float(np.median(hits.distances[keep])))
-            keep &= hits.distances <= cut
-        index = np.flatnonzero(keep)
-        return Matches(index, hits.points[index], self.normals[hits.triangles[index]])
+def threads(queries: int) -> int:
+    """Threads worth starting for a tree search: on a busy machine each one takes longer to start
+    than it needs for a few hundred points."""
+    return min(8, 1 + queries // 2000)
 
 
 def closest_on_triangles(
@@ -243,27 +260,35 @@ def _ratio(top: NDArray[np.float64], bottom: NDArray[np.float64]) -> NDArray[np.
     return top / np.where(bottom == 0, 1.0, bottom)
 
 
-def _tree_seeds(a: Points, ab: Points, ac: Points) -> tuple[Points, Index]:
-    centroids = a + (ab + ac) / 3.0
-    owners = np.arange(len(a))
-    size = np.maximum(np.linalg.norm(ab, axis=1), np.linalg.norm(ac, axis=1))
-    typical = float(np.median(size)) if len(size) else 0.0
-    big = np.flatnonzero(size > 2.0 * typical) if typical > 0 else np.empty(0, np.int64)
-    if not len(big):
-        return centroids, owners
-    steps = np.minimum(np.ceil(size[big] / typical).astype(np.int64), 32)
-    owner = np.repeat(big, steps * steps)
-    grid = np.concatenate([_unit_grid(int(s)) for s in steps])
-    extra = a[owner] + grid[:, :1] * ab[owner] + grid[:, 1:] * ac[owner]
-    return np.concatenate([centroids, extra]), np.concatenate([owners, owner])
-
-
+@cache
 def _unit_grid(steps: int) -> NDArray[np.float64]:
     u, v = np.meshgrid(np.arange(steps), np.arange(steps), indexing="ij")
     uv = (np.stack([u.ravel(), v.ravel()], axis=1) + 0.5) / steps
     inside = uv.sum(axis=1) > 1
     uv[inside] = 1 - uv[inside]
     return uv
+
+
+def _inside_out(corners: Points, part: Index, parts: int) -> NDArray[np.bool_]:
+    """The parts whose volume is negative, seen from their own middle.
+
+    A sheet, a lock or an ear cut off has no inside, and its volume means nothing: it stays as it
+    is. A part whose triangles are wound both ways is not repaired.
+    """
+
+    def total(values: Points) -> Points:
+        columns = [np.bincount(part, weights=column, minlength=parts) for column in values.T]
+        return np.stack(columns, axis=1)
+
+    across = 0.5 * np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    area = np.linalg.norm(across, axis=1)
+    middle = corners.mean(axis=1)
+    whole = np.maximum(np.bincount(part, weights=area, minlength=parts), 1e-30)
+    center = total(area[:, None] * middle) / whole[:, None]
+    volume = np.einsum("ij,ij->i", middle - center[part], across)
+    open_share = np.linalg.norm(total(across), axis=1) / whole
+    negative: NDArray[np.bool_] = np.bincount(part, weights=volume, minlength=parts) < 0
+    return negative & (open_share < OPEN)
 
 
 def prepare_target(mesh: Mesh, min_component_share: float = 0.005) -> Mesh:
@@ -281,35 +306,11 @@ def prepare_target(mesh: Mesh, min_component_share: float = 0.005) -> Mesh:
     tris = welded.triangles[keep_tri].copy()
     tri_label = tri_label[keep_tri]
 
-    # The sign of a part's volume says whether the whole part is inside out. A part whose
-    # triangles are wound both ways is not repaired.
     p = welded.points
-    signed = np.einsum("ij,ij->i", p[tris[:, 0]], np.cross(p[tris[:, 1]], p[tris[:, 2]]))
-    volume = np.bincount(tri_label, weights=signed, minlength=len(share))
-    flip = volume[tri_label] < 0
+    flip = _inside_out(p[tris], tri_label, len(share))[tri_label]
     tris[flip] = tris[flip][:, [0, 2, 1]]
 
     used = np.unique(tris)
     remap = np.full(len(p), -1, dtype=np.int64)
     remap[used] = np.arange(len(used))
     return Mesh(p[used], remap[tris])
-
-
-def damp_folds(before: Points, after: Points, triangles: Index, rounds: int = 4) -> Points:
-    """Pull the corners of triangles that turned over halfway back, a few times."""
-
-    def raw(points: Points) -> Points:
-        return np.cross(
-            points[triangles[:, 1]] - points[triangles[:, 0]],
-            points[triangles[:, 2]] - points[triangles[:, 0]],
-        )
-
-    reference = raw(before)
-    out = after.copy()
-    for _ in range(rounds):
-        flipped = np.einsum("ij,ij->i", raw(out), reference) < 0
-        if not flipped.any():
-            break
-        corners = np.unique(triangles[flipped])
-        out[corners] = 0.5 * (out[corners] + before[corners])
-    return out

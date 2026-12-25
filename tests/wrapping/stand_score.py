@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.mesh import (
     Index,
     Mesh,
@@ -18,7 +20,6 @@ from bmaya_bridge.wrapping.mesh import (
     sample_surface,
     triangulate_polygons,
 )
-from bmaya_bridge.wrapping.solver import Marks
 from bmaya_bridge.wrapping.surface import Surface
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
@@ -44,7 +45,8 @@ class Case:
     target: Mesh
     answer: Points | None = None
     exact: bool = True
-    """False: `answer` is one good layout out of many, so the distance from it is not judged."""
+    """False: `answer` is one good layout out of many, so neither the distance from it nor how
+    even it is itself says anything about the result."""
     keep: Mask | None = None
     loose: Mask | None = None
     """Vertices the target has nothing for (the inside of a mouth); nothing is measured there."""
@@ -54,8 +56,6 @@ class Case:
     symmetric: bool = False
     mirror: bool = False
     morph: bool = False
-    preset: str = "normal"
-    feather: float = 0.0
 
     @property
     def base(self) -> Mesh:
@@ -97,6 +97,10 @@ COMMON = {
     "grow99": 2.0,  # at twice its length an edge shows as a facet and the texture smears
     "grow_max": 5.0,  # a single edge this long is a spike
     "uneven": 3.0,  # past this the loose and the crowded skin differ at a glance
+    "shear95": 2.0,  # a square twice as long as wide is a brick; the answers have 1.1 to 1.8
+    "shear99": 3.0,  # one in a hundred may be a strip, in an armpit or behind an ear
+    "jump95": 1.25,  # neighbours differ in size by a quarter: more reads as patches
+    "bend95": 15.0,  # degrees; a real body answer has 10, past 15 the light breaks in the quad
 }
 LIMITS: dict[str, dict[str, float]] = {
     "volume": COMMON
@@ -104,6 +108,10 @@ LIMITS: dict[str, dict[str, float]] = {
         "seconds": 10.0,  # a body part; an even layout by a script of its own takes 1.4
         "turned": 1.0,  # the crease under a hanging sac: the hand-made layout has 0.5
         "folds": 1.0,  # the same crease: the hand-made layout has 0.5
+        "shear95": 2.5,  # at the foot of a ball the rows have to stretch along it
+        "shear99": 3.5,
+        "jump95": 1.3,
+        "bend95": 35.0,  # a big quad on a small ball bends with it; hand-made layouts have 31-33
         "err": 25.0,  # nothing says how skin slides round a ball; more moves its tip off the top
         "err95": 35.0,  # the same at the worst spots, an edge and a half of the stretched mesh
     },
@@ -135,6 +143,7 @@ LIMITS: dict[str, dict[str, float]] = {
     | {
         "seconds": 20.0,
         "turned": 1.0,  # locks are thin, the nearest spot is often on the lock behind
+        "shear95": 2.5,  # a lock grows along itself: the answer has 2.2
         "err": 25.0,  # a lock stays on its own lock
         "err95": 40.0,
     },
@@ -150,13 +159,26 @@ OVER_ANSWER = {"grow99": 1.25, "grow_max": 1.5, "uneven": 1.25}
 """A big new volume has to stretch the mesh: these may always go so many times over the answer's."""
 
 
+EVEN = ("shear95", "shear99", "jump95", "bend95")
+
+
 def limits_of(case: Case, own: dict[str, float] | None) -> dict[str, float]:
     """The limits of the case's job; `own` are the numbers of its right answer, if it has one."""
     limits = dict(LIMITS[case.job])
-    if own is not None:
-        for name, times in OVER_ANSWER.items():
-            limits[name] = max(limits[name], times * own[name])
+    if own is None:
+        return limits
+    for name, times in OVER_ANSWER.items():
+        limits[name] = max(limits[name], times * own[name])
+    if case.exact:
+        for name in EVEN:
+            limits[name] = max(limits[name], own[name])
     return limits
+
+
+def answer_failures(case: Case, own: dict[str, float]) -> list[str]:
+    """What the right answer itself breaks: such a limit asks for something nobody can do."""
+    judged = own if case.exact else {name: own[name] for name in own if name not in EVEN}
+    return failures(judged, limits_of(case, own))
 
 
 def score(case: Case, result: Points) -> dict[str, float]:
@@ -190,6 +212,9 @@ def score(case: Case, result: Points) -> dict[str, float]:
     out["grow99"] = float(np.quantile(growth, 0.99))
     out["grow_max"] = float(growth.max())
     out["uneven"] = float(high / max(low, 1e-3))
+
+    spread = spread_of(case.points, result, case.counts, case.indices)
+    out |= spread.numbers(changing)
 
     if case.answer is not None and case.exact:
         moved = np.linalg.norm(case.answer - case.points, axis=1)[changing]

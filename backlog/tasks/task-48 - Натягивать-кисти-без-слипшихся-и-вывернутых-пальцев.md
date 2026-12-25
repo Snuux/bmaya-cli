@@ -4,11 +4,15 @@ title: Натягивать кисти без слипшихся и выверн
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:22Z'
+updated_date: '2026-12-24T23:46:46Z'
+field_updated_at:
+  content: '2026-12-24T23:46:46.964Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
   - TASK-46
+  - TASK-58
 decisions:
   - decision-2
 priority: medium

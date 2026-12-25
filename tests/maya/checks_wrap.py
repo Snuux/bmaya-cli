@@ -15,7 +15,7 @@ from maya import cmds
 
 BASE = "wrap_base"
 TARGET = "wrap_scan"
-PAIR = {"base": BASE, "target": TARGET, "preset": "fast"}
+PAIR = {"base": BASE, "target": TARGET}
 IN_PLACE = {**PAIR, "in_place": True}
 
 
@@ -124,6 +124,21 @@ def check_wrap_masks() -> str:
     return f"{len(named)} held vertices exact, commas and repeats alike; free and region too"
 
 
+def check_wrap_riding() -> str:
+    with meshes():
+        skin = len(points(BASE))
+        eye = cmds.polySphere(radius=1.5, subdivisionsX=8, subdivisionsY=8)[0]
+        cmds.move(0, 0, 9.5, eye)
+        cmds.polyUnite(BASE, eye, name="wrap_head", constructionHistory=False)
+        reply = call("wrap_mesh", **{**IN_PLACE, "base": "wrap_head"})
+        riding = reply["riding"]
+        assert riding["total"] == 1 and riding["parts"][0]["vertex"] == skin, riding
+        laid = points(reply["mesh"])[skin:]
+        out = np.linalg.norm(laid - laid.mean(axis=0), axis=1)
+        assert out.max() / out.min() < 1.02, "the eye lost its shape"
+    return f"an eye rode with the skin, its radius within {out.max() / out.min() - 1:.1%}"
+
+
 def check_wrap_hints() -> str:
     with meshes():
         for option, item, says in (
@@ -198,6 +213,56 @@ def check_wrap_points() -> str:
     return "add with its mirror, set, accept, one undo, an unknown name, remove"
 
 
+def check_wrap_lines() -> str:
+    """A quarter of a ring of the ball, led to a row above it on the target."""
+    from bmaya_bridge.handlers import _images
+
+    ring = [6 * 16 + column for column in range(9)]
+    adds = [f"start_l=vtx:{ring[0]}", f"low=vtx:{ring[4]}", f"end=vtx:{ring[8]}"]
+    with meshes():
+        drawn = call(
+            "wrap_points",
+            **IN_PLACE,
+            add=adds,
+            line=["lip=start_l,low,end"],
+            image=True,
+            only="lip",
+            max_size=960,
+        )
+        assert [row["edges"] for row in drawn["lines"]] == [8], drawn["lines"]
+        assert drawn["lines"][0]["waits_for"] == ["start_l", "low", "end"], drawn["lines"]
+        picture = _images.load_opaque(drawn["path"])
+        assert picture.width() == drawn["width"] and "not_drawn" not in drawn, drawn
+        Path(drawn["path"]).unlink()
+        assert call("wrap_mesh", **IN_PLACE, keep="none")["lines"] == {"used": [], "on_base": 1}
+
+        expect_error("wrap_points", "is on line lip", **IN_PLACE, remove="low")
+        expect_error("wrap_points", "no point 'top' for the line", **IN_PLACE, line=["b=low,top"])
+        expect_error("wrap_points", "is a point", **IN_PLACE, line=["low=start_l,end"])
+        expect_error("wrap_points", "NAME=A,B,C", **IN_PLACE, line=["lip"])
+
+        goal = points(TARGET)
+        up = np.argsort(np.linalg.norm(goal - points(BASE)[ring[4]] - [0, 3, 0], axis=1))[0]
+        ready = call("wrap_points", **IN_PLACE, set=[f"low=vtx:{up}"], accept="start_l,end")
+        assert ready["lines"][0]["state"] == "set", ready["lines"]
+        wrapped = call("wrap_mesh", **IN_PLACE, keep="mesh")
+        assert wrapped["lines"]["used"] == ["lip"], wrapped["lines"]
+        lip = points(wrapped["mesh"])[ring]
+        assert np.linalg.norm(lip[4] - goal[up]) < 0.1, lip[4] - goal[up]
+        steps = np.linalg.norm(np.diff(lip, axis=0), axis=1)
+        for half in (steps[:4], steps[4:]):
+            assert half.max() / half.min() < 1.15, steps
+
+        cmds.duplicate(TARGET, name="wrap_other_scan")
+        cmds.deleteAttr("wrap_other_scan.mwrapPoints")
+        again = call("wrap_points", base=BASE, target="wrap_other_scan", in_place=True)
+        assert again["lines"][0]["state"] == "waits" and again["proposed"] == 3, again
+        cmds.undo()
+        gone = call("wrap_points", **IN_PLACE, remove="lip,low")
+        assert gone["lines"] == [] and len(gone["points"]) == 2, gone
+    return f"8 edges on the line, spacing within {max(steps[:4]) / min(steps[:4]) - 1:.0%}"
+
+
 def check_wrap_labels() -> str:
     from bmaya_bridge.handlers import _wrapsheet
 
@@ -231,6 +296,30 @@ def check_wrap_points_sheet() -> str:
     assert light > 0.4, f"only {light:.0%} of the sheet is mesh"
     assert apart < 0.01, f"{apart:.0%} of the sheet differs in a scene in metres"
     return f"{light:.0%} of the overview is mesh, the same in centimetres and metres"
+
+
+def check_wrap_hidden_target() -> str:
+    from bmaya_bridge.handlers import _images
+
+    def overview() -> np.ndarray:
+        reply = call("wrap_points", **IN_PLACE, image=True, show="overview", max_size=480)
+        image = _images.load_opaque(reply["path"])
+        Path(reply["path"]).unlink()
+        return np.array(image.constBits()).reshape(image.height(), -1).astype(int)
+
+    with meshes():
+        cmds.group(TARGET, name="wrap_parent")
+        layer = cmds.createDisplayLayer(name="wrap_layer", empty=True)
+        cmds.editDisplayLayerMembers(layer, "wrap_parent")
+        plain = overview()
+        for plug in (f"{TARGET}.visibility", "wrap_parent.visibility", f"{layer}.visibility"):
+            cmds.setAttr(plug, False)
+            apart = float((np.abs(plain - overview()) > 8).mean())
+            assert apart < 0.001, f"{plug} off: {apart:.0%} of the sheet differs"
+            assert not cmds.getAttr(plug), f"{plug} was left on"
+            cmds.setAttr(plug, True)
+        cmds.delete(layer)
+    return "drawn though hidden itself, by its parent and by a layer; left hidden after"
 
 
 @contextlib.contextmanager
@@ -322,58 +411,48 @@ def swell(name: str) -> None:
     fn.setPoints([om.MPoint(*p) for p in np.where((foot < edge)[:, None], ball, at)])
 
 
-def check_wrap_even() -> str:
+def check_wrap_grown() -> str:
     with meshes():
         cmds.delete(BASE, TARGET)
-        for name, count in ((BASE, 32), (TARGET, 80)):
+        for name, count in ((BASE, 48), (TARGET, 80)):
             cmds.polySphere(n=name, r=10, sx=count, sy=count, constructionHistory=False)
         swell(TARGET)
         rest = points(BASE)
         top = rest[:, 1] > 10 * np.cos(0.8)
 
-        wrapped = call("wrap_mesh", **IN_PLACE, morph=True, keep="mesh", name="wrap_even")
-        layout, quality = wrapped["layout"], wrapped["quality"]
-        assert layout["method"] == "even" and layout["growth"] > 4, layout
-        assert quality["flipped"] == 0 and quality["uncovered"] < 2, quality
+        wrapped = call("wrap_mesh", **IN_PLACE, morph=True, name="wrap_grown", image=True)
+        quality = wrapped["quality"]
+        # the sharp crease under the ball falls inside one row of faces, which cuts it off
+        assert quality["flipped"] == 0 and quality["uncovered"] < 3, quality
+        assert quality["jump_p95"] < 1.3, quality
         laid = points(wrapped["mesh"])
         away = rest[:, 1] < 10 * np.cos(1.2)
         assert np.array_equal(laid[away], rest[away]), "skin far from the part moved"
         assert far_from(TARGET, laid[top]) < 0.5
+        close = wrapped["close_up"]
+        assert close["of"] == "the worst spot" and len(close["views"]) == 3, close
+        Path(wrapped["path"]).unlink()
 
         cmds.sets([f"{BASE}.vtx[{v}]" for v in np.flatnonzero(top)], name="wrap_top")
         named = call("wrap_mesh", **IN_PLACE, region=["wrap_top"], keep="none")
-        assert named["layout"]["method"] == "even", named["layout"]
         assert named["held_vertices"] == int((~top).sum()), named
-
-        old = call("wrap_mesh", **IN_PLACE, region=["wrap_top"], keep="none", layout="nearest")
-        assert old["layout"] == {"method": "nearest"} and "--region" in old["hint"], old
-
-        ring = [f"{BASE}.vtx[{v}]" for v in np.flatnonzero(np.abs(rest[:, 1]) < 3)]
-        swollen = {**IN_PLACE, "keep": "none", "region": ring}
-        cmds.scale(1.4, 1, 1.4, [f"{TARGET}.vtx[{v}]" for v in low(TARGET)])
-        error = expect_error("wrap_mesh", **swollen, layout="even")
-        assert "--layout even does not suit" in str(error) and error.hint, error
-        fallen = call("wrap_mesh", **swollen)["layout"]
-        assert fallen["method"] == "nearest" and fallen["advice"], fallen
-        both = call("wrap_mesh", **{**swollen, "region": [*ring, "wrap_top"]})["layout"]
-        assert both["method"] == "even" and both["parts"] == 1 and both["advice"], both
-        expect_error("wrap_mesh", **IN_PLACE, layout="flat")
-    return f"grew {layout['growth']} times, {quality['uncovered']}% bare, reasons given"
-
-
-def low(name: str) -> list[int]:
-    return np.flatnonzero(np.abs(points(name)[:, 1]) < 3).tolist()
+    return (
+        f"{quality['uncovered']}% bare, neighbors differ {quality['jump_p95']} times, drawn close"
+    )
 
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
-    ("wrap lays a grown part evenly", check_wrap_even),
+    ("wrap riding parts", check_wrap_riding),
+    ("wrap lays a grown part evenly", check_wrap_grown),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
+    ("wrap lines", check_wrap_lines),
     ("wrap problem labels", check_wrap_labels),
     ("wrap points sheet", check_wrap_points_sheet),
+    ("wrap points of a hidden target", check_wrap_hidden_target),
     ("wrap without scipy", check_wrap_without_scipy),
     ("wrap without mwrap", check_wrap_without_mwrap),
     ("wrap old points", check_wrap_old_points),

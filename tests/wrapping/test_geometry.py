@@ -3,8 +3,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping.align import Similarity, axis_rotations, umeyama
-from bmaya_bridge.wrapping.mesh import Mesh, edges, mirror_twins, triangulate_polygons, weld
-from bmaya_bridge.wrapping.surface import Surface, closest_on_triangles, prepare_target
+from bmaya_bridge.wrapping.mesh import (
+    Mesh,
+    edges,
+    face_normals,
+    mirror_twins,
+    triangulate_polygons,
+    weld,
+)
+from bmaya_bridge.wrapping.surface import closest_on_triangles, prepare_target
+from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
 
@@ -168,15 +176,6 @@ def test_closest_on_triangles_matches_brute_force() -> None:
     assert np.all(brute - exact < 0.05)
 
 
-def test_surface_rejects_points_facing_away() -> None:
-    surface = Surface(cube())
-    points = np.array([[0.5, 0.5, 1.2], [0.5, 0.5, 1.2]])
-    normals = np.array([[0, 0, 1.0], [0, 0, -1.0]])
-    match = surface.match(points, normals)
-    assert match.index.tolist() == [0]
-    assert np.allclose(match.points[0], [0.5, 0.5, 1.0])
-
-
 def test_prepare_target_turns_an_inside_out_part_outward() -> None:
     mesh = cube()
     inside_out = Mesh(mesh.points, mesh.triangles[:, ::-1].copy())
@@ -207,3 +206,22 @@ def test_there_are_24_axis_rotations() -> None:
     rotations = axis_rotations()
     assert len({tuple(r.ravel()) for r in rotations}) == 24
     assert all(np.isclose(np.linalg.det(r), 1) for r in rotations)
+
+
+@pytest.mark.parametrize("away", [0.0, 50.0, -50.0])
+def test_an_open_part_is_not_turned_wherever_the_model_stands(away: float) -> None:
+    """The volume seen from the scene's origin turned the ears of a real head inside out."""
+    ball = sphere()
+    middles = ball.points[ball.triangles].mean(axis=1)
+    sheet = ball.triangles[middles[:, 0] > 0.6]
+    cut_body = ball.triangles[middles[:, 1] < 0.9]
+
+    def looks_out(triangles: NDArray[np.int64]) -> bool:
+        ready = prepare_target(Mesh(ball.points + [away, 0, 0], triangles.copy()))
+        out = ready.points[ready.triangles].mean(axis=1) - [away, 0, 0]
+        return bool((face_normals(ready) * out).sum() > 0)
+
+    assert looks_out(sheet)
+    assert not looks_out(sheet[:, ::-1])
+    assert looks_out(cut_body)
+    assert looks_out(cut_body[:, ::-1])

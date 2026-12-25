@@ -212,6 +212,17 @@ def read_part(
     return softrender.Part(points, list(triangles), edges, softrender.part_color(index))
 
 
+def triangles_in(meshes: list[str], box: Box) -> int:
+    """How many triangles reach into the box."""
+    count = 0
+    for shape in meshes:
+        points = np.array(read_points(shape))
+        inside = ((points >= box[0]) & (points <= box[1])).all(axis=1)
+        _, triangles = om.MFnMesh(_sampling.dag_path(shape)).getTriangles()
+        count += int(inside[np.array(triangles).reshape(-1, 3)].any(axis=1).sum())
+    return count
+
+
 def part_name(shape: str) -> str:
     return display_name(cmds.listRelatives(shape, parent=True, fullPath=True)[0])
 
@@ -522,10 +533,11 @@ def get_model_views(
         notes.append(dense_note(triangles, drawings, bool(section_text)))
     drawn = style != "shaded"
     wire = drawn and style not in WIRELESS and not bool_param(params, "no_wire")
-    if wire and not softrender.wire_fits(triangles, tile):
+    in_sight = triangles if frame is None else triangles_in(meshes, frame)
+    if wire and not softrender.wire_fits(in_sight, tile):
         wire = False
         notes.append(
-            f"edges left out: {triangles} triangles are too dense for {tile} px tiles; "
+            f"edges left out: {in_sight} triangles are too dense for {tile} px tiles; "
             "name fewer meshes, pass fewer --views or a bigger --size to see them"
         )
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
@@ -687,7 +699,7 @@ def get_model_views(
                     unit,
                     ink,
                     labels,
-                    measure=read.fit is None,
+                    measure=read.fit is None and frame is None,
                 )
                 label = f"{row.label} | {entry.label}" if row.label else entry.label
                 images.append((label, image))

@@ -1,0 +1,97 @@
+"""Vertices of the base that the target does not pull, or pulls less. Lengths are in units of the
+base's bounding-box diagonal."""
+
+from __future__ import annotations
+
+import numpy as np
+from numpy.typing import NDArray
+from scipy.sparse.csgraph import dijkstra
+
+from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, edges, vertex_normals
+from bmaya_bridge.wrapping.surface import Surface
+
+Mask = NDArray[np.bool_]
+Values = NDArray[np.float64]
+
+SETTLED = 0.1
+"""A vertex already lies on the target when it is within this share of the base's median edge."""
+SETTLED_COSINE = 0.5
+"""One triangle around the place has to face so much the way the vertex does: at the rim of a lid
+the others look anywhere."""
+
+
+def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
+    """Vertices inside a pocket of the base: a mouth bag, eye sockets, a nostril.
+
+    Seven rays leave each vertex (along the normal and tilted 50 degrees
+    around it); a vertex is in a pocket when `enclosed` of them hit the base
+    itself within `depth` diagonals. The target usually has nothing to match it, so
+    these vertices are not pulled and follow their neighbors.
+    """
+    normals = vertex_normals(mesh)
+    helper = np.where(np.abs(normals[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
+    u = np.cross(normals, helper)
+    u /= np.maximum(np.linalg.norm(u, axis=1, keepdims=True), 1e-12)
+    v = np.cross(normals, u)
+    tilt = np.radians(50.0)
+    directions = [normals] + [
+        np.cos(tilt) * normals + np.sin(tilt) * (np.cos(a) * u + np.sin(a) * v)
+        for a in np.linspace(0.0, 2.0 * np.pi, 6, endpoint=False)
+    ]
+    own = Surface(mesh)
+    start = depth / 8  # leave the vertex's own faces before looking
+    hits = np.zeros(len(mesh.points), dtype=np.int64)
+    for cast, direction in enumerate(directions):
+        maybe = np.flatnonzero(hits + len(directions) - cast >= enclosed)
+        ray = direction[maybe]
+        found, _, _ = own.along(
+            mesh.points[maybe] + start * ray, ray, depth, steps=12, both_ways=False
+        )
+        hits[maybe] += found
+    pocket: Mask = hits >= enclosed
+    return pocket
+
+
+def settled(mesh: Mesh, target: Surface) -> Mask:
+    """The vertices that already lie on the target, each with its whole ring: two different
+    surfaces that cross touch along a line, not over a patch."""
+    ends = edges(mesh)
+    length = np.median(np.linalg.norm(mesh.points[ends[:, 0]] - mesh.points[ends[:, 1]], axis=1))
+    hits = target.closest(mesh.points, facing=vertex_normals(mesh), least=SETTLED_COSINE)
+    off = hits.distances > SETTLED * length
+    around: Mask = adjacency(mesh) @ off.astype(np.float64) > 0
+    return ~off & ~around
+
+
+def aside(rest: Mesh, keep: Mask, feather: float, target: Surface) -> tuple[Points, Values]:
+    """How far off the target the vertices next to a kept border are asked to lie.
+
+    The faces at the border take a step of one edge by themselves. What is over that fades over
+    `feather` along the surface, on a smooth curve, so there is no crease at either end; a face
+    asked to fade a smaller step only loses its shape. Also returns how much of the step each
+    vertex takes, 1 on kept vertices.
+    """
+    off = np.zeros_like(rest.points)
+    held = keep.astype(np.float64)
+    if feather <= 0 or not keep.any():
+        return off, held
+    lengths = adjacency(rest, weighted=True)
+    away, _, nearest = dijkstra(
+        lengths,
+        directed=False,
+        indices=np.flatnonzero(keep),
+        min_only=True,
+        limit=feather,
+        return_predecessors=True,
+    )
+    near = np.flatnonzero(np.isfinite(away) & ~keep)
+    border = nearest[near]
+    step = rest.points[border] - target.closest(rest.points[border]).points
+    edge = (np.asarray(lengths.sum(axis=1)).ravel() / lengths.getnnz(axis=1))[border]
+    height = np.linalg.norm(step, axis=1)
+    high = height > edge
+    near, step = near[high], step[high] * (1.0 - edge[high] / height[high])[:, None]
+    t = away[near] / feather
+    held[near] = 1.0 - t * t * (3.0 - 2.0 * t)
+    off[near] = held[near, None] * step
+    return off, held

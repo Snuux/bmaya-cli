@@ -912,13 +912,13 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         raise usage(
             "--views and --size go with -o.", f"bmaya wrap {args.base} {args.target} -o wrap.png"
         )
-    edits = (args.add, args.set, args.remove, args.accept, args.mirror, args.propose)
+    edits = (args.add, args.set, args.line, args.remove, args.accept)
+    edits += (args.mirror, args.propose)
     if args.points or any(edits) or args.show or args.only:
         return wrap_points(args)
     params = {
         "base": args.base,
         "target": args.target,
-        "preset": args.preset,
         "keep": args.keep,
         "name": args.name,
         "scale": args.scale,
@@ -930,7 +930,6 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "free": args.free,
         "symmetry": args.symmetry,
         "feather": args.feather,
-        "layout": args.layout,
         "image": bool(args.output),
         "views": args.views,
         "max_size": args.size,
@@ -956,12 +955,11 @@ def wrap_points(args: argparse.Namespace) -> int:
         args.free,
         args.symmetry,
         args.feather is not None,
-        args.layout != "auto",
     )
     if args.keep != "mesh" or any(wrap_only):
         raise usage(
-            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry, --feather "
-            "and --layout go with a wrap, not with the point options.",
+            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry and "
+            "--feather go with a wrap, not with the point options.",
             f"{pair} --points -o pairs.png",
         )
     if (args.show or args.only) and not args.output:
@@ -971,13 +969,13 @@ def wrap_points(args: argparse.Namespace) -> int:
         "target": args.target,
         "add": args.add,
         "set": args.set,
+        "line": args.line,
         "remove": ",".join(args.remove),
         "accept": ",".join(args.accept),
         "mirror": args.mirror,
         "propose": args.propose,
         "show": args.show,
         "only": args.only,
-        "preset": args.preset,
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
