@@ -26,7 +26,15 @@ Look at the hands, the armpits and the face. Clothes and hair on the scan are sk
 bmaya wrap head other_head -o check.png --views front,right
 ```
 
-Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid (see Points).
+Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
+
+```bash
+bmaya wrap head other_head --add face -o pairs.png            # nose, chin, ears, eyes, lips and their lines
+bmaya wrap head other_head --accept all                       # after a look, the red pairs first
+bmaya wrap head other_head -o check.png                      # wrap with them
+```
+
+`unseen` names the places TARGET has no opening for: set those by hand on the pairs sheet, or remove them.
 
 **A blend shape from a sculpt of the same model** (a fatter body, a face morph with other topology, a chest or a belly sculpted as a piece without the rest of the body)
 
@@ -118,7 +126,10 @@ bmaya wrap body tripo -o check.png                                       # wrap 
 
 - A SPEC is `VIEW:U,V` read off the overview (`front`, `back`, `left`, `right`, `top`, `bottom`; U left to right, V top to bottom), `crop:U,V` inside that point's crop on the pairs sheet, `vtx:ID` (a vertex of BASE for `--add`, of TARGET as numbered in the scene for `--set`), or `X,Y,Z` in BASE's object space. A ray that passes just beside a thin part moves onto it, and `notes` says so; a ray that misses fails with a hint.
 - `--add body` and `--add hands` find the points themselves, from the shape, with no world axes: `crown`, and with `_l` and `_r` `wrist`, `elbow`, `shoulder`, `hip`, `knee`, `ankle`, `heel`, `toe`; per hand `thumb_tip`, `index_tip`, `middle_tip`, `ring_tip`, `little_tip`, the skin between two fingers as `thumb_web`, `index_web`, `middle_web`, `ring_web` (named by the finger on the thumb's side), and `wrist_thumb`, `wrist_little`. BASE may be a hand alone: its points have no side and go onto the nearest hand of TARGET. The same places are found on TARGET, and the skin around each fingertip of BASE is laid on TARGET's to say where its vertex lands. The fingertips, the skin between the fingers and the crown are sure; a ring around a limb with nothing sharp on it (wrist, elbow, shoulder, knee, ankle, hip) and the broad ends of a foot (toe, heel) always come in `to_check`. A name that is taken keeps its point. The sheet starts with all pairs of one side on BASE and on TARGET, names beside them: a finger that got another finger's name shows there.
-- `--add face` finds the places of a face the same way, whatever way the head is turned and whether it is a head alone or sits on a body: `nose_tip`, `nose_root`, `chin`, with `_l` and `_r` `ear_top`, `ear_lobe`, and where the mesh has the opening `eye_inner`, `eye_outer`, `lid_top`, `lid_bottom`, `mouth` (its corner), and `lip_top`, `lip_bottom`. With them come the lines `lid_upper_l`, `lid_lower_l`, `lid_upper_r`, `lid_lower_r`, `lip_upper`, `lip_lower`, ready once their points are accepted. An eye is read as a hole in the skin, as a pocket behind the lids, or by the eyeball that shows between them when it is a piece of its own; a mouth by its pocket or by the teeth that show. An eye sculpted into the skin and a mouth shut without a slit have no rim: they are not named, on either mesh. The places BASE has and TARGET does not show are listed in `unseen` and get no landing: `--set` one by hand or `--remove` it with its line. The nose tip, the corners and the ears are sure; the root of the nose always comes in `to_check`, and so does every pair that lies at different spots of the two faces or at an opening that is open on one and shut on the other. The pairs sheet has one close tile with the whole face on BASE and on TARGET.
+- `--add face` does the same for a face, whichever way the head is turned, alone or on a body: `nose_tip`, `nose_root`, `chin`, with `_l` and `_r` `ear_top`, `ear_lobe`, and where the mesh has the opening `eye_inner`, `eye_outer`, `lid_top`, `lid_bottom`, `mouth` (a corner), `lip_top`, `lip_bottom`. The lines `lid_upper_l`, `lid_lower_l`, `lid_upper_r`, `lid_lower_r`, `lip_upper`, `lip_lower` come with them and work once their points are set.
+  - An opening is a hole in the skin, a pocket behind the lids or lips, or an eyeball or teeth that show between them. An eye sculpted into the skin and a mouth shut without a slit have none and are not named.
+  - `unseen` lists the places BASE has and TARGET does not show: `--set` one by hand or `--remove` it with its line.
+  - In `to_check` always: the root of the nose, a pair that lies at different spots of the two faces, an opening that is open on one and shut on the other.
 - A TARGET whose fingers are grown together (a mitten, a rough scan) gets no landings for them: `fused` names the fingers, and a wrap leaves the sides between these fingers in BASE's shape instead of tearing them over the lump.
 - The points stay on BASE. With the next TARGET, `bmaya wrap BASE OTHER --points` finds the landings of these names on it by shape; a point you moved by hand is proposed by a wrap, like any other.
 - `--add` puts a point on BASE; moving one drops its landing. Each missing landing is proposed by a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
