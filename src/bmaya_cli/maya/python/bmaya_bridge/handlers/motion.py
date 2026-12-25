@@ -76,12 +76,24 @@ def is_top_joint(node: str) -> bool:
     return not parents or cmds.nodeType(parents[0]) != "joint"
 
 
+def joints_under(node: str) -> list[str]:
+    below = cmds.listRelatives(node, allDescendents=True, fullPath=True, type="joint")
+    return sorted(below or [])
+
+
+def holds_skeleton(node: str) -> bool:
+    """A locator or a control with a skeleton under it."""
+    shaped = cmds.nodeType(node) == "transform" and cmds.listRelatives(node, shapes=True)
+    return bool(shaped and joints_under(node))
+
+
 def group_members(node: str) -> list[str]:
     """A group stands for the transforms and joints under it, a skeleton's top joint for the
-    whole skeleton; any other node for itself."""
+    whole skeleton, a node with a shape for the skeleton under it; any other node for itself."""
     if is_top_joint(node):
-        below = cmds.listRelatives(node, allDescendents=True, fullPath=True, type="joint")
-        return [node] + sorted(below or [])
+        return [node, *joints_under(node)]
+    if holds_skeleton(node):
+        return joints_under(node)
     if cmds.nodeType(node) != "transform" or cmds.listRelatives(node, shapes=True):
         return [node]
     below = cmds.listRelatives(node, allDescendents=True, fullPath=True, type="transform")
@@ -122,6 +134,17 @@ def pick_nodes(params: dict[str, Any]) -> tuple[list[str], str]:
             hint="Name the nodes to check: bmaya motion hand_r foot_l.",
         )
     return nodes, "scene"
+
+
+def attr_nodes(params: dict[str, Any], nodes: list[str]) -> list[str]:
+    """A named control gives its own attributes, not those of the skeleton under it."""
+    names = split_names(text_param(params, "names"))
+    if not names:
+        return nodes
+    found = []
+    for match in matching(names):
+        found.extend([match] if holds_skeleton(match) else group_members(match))
+    return unique(found)[:MAX_NODES]
 
 
 def pick_frames(params: dict[str, Any]) -> tuple[list[float], str]:
@@ -302,6 +325,8 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     nodes, source = pick_nodes(params)
     sampled_total = len(nodes)
     nodes = nodes[:MAX_NODES]
+    named = matching(split_names(text_param(params, "names")))
+    holders = [node for node in named if node not in nodes and holds_skeleton(node)]
     frames, clip = pick_frames(params)
     contacts = contact_paths(params)
     asked = matching(split_names(text_param(params, "joints")))
@@ -320,11 +345,11 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         )
     groups = _motionreport.groups_of(contacts, asked, nodes) if even else []
     parts = [path for group in groups for path in group.parents]
-    paths = unique(nodes + hidden + parts)
+    paths = unique(nodes + hidden + holders + parts)
     attrs = split_names(text_param(params, "attrs"))
     with scene_kept():
         poses = _sampling.sample_poses(paths, frames, _sampling.deadline_after())
-        table = attr_values(nodes, frames, attrs) if attrs else None
+        table = attr_values(attr_nodes(params, nodes), frames, attrs) if attrs else None
     tracks = {
         path: motioncheck.Track(
             path,
@@ -337,6 +362,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     size = _motionreport.body_size(groups, tracks, contacts)
     if size < 1.0:
         size = reference_size([tracks[path] for path in nodes], nodes, unit)
+    nodes += [path for path in holders if motioncheck.moves(tracks[path])]
     shown = [tracks[path] for path in nodes]
 
     all_clips = [(float(c["range"][0]), float(c["range"][1])) for c in clips()]

@@ -21,6 +21,8 @@ POP_MOVE = 0.03
 POP_TURN = 25.0
 FLIP_TURN = 90.0
 FLIP_RATIO = 3.0
+MOVED = 1e-3
+TURNED = 0.01
 PLANT_HEIGHT = 0.02
 PLANT_RISE = 0.005
 SLIDE_SPEED = 0.004
@@ -217,6 +219,13 @@ def pop_issues(tracks: list[Track], setup: Setup) -> list[dict[str, Any]]:
         for first, last in setup.spans:
             issues.extend(span_pops(track, setup, first, last))
     return issues
+
+
+def moves(track: Track) -> bool:
+    return any(
+        math.dist(place, track.positions[0]) > MOVED or turn(spin, track.rotations[0]) > TURNED
+        for place, spin in zip(track.positions, track.rotations, strict=True)
+    )
 
 
 def horizontal(vector: Vec, up: int) -> Vec:

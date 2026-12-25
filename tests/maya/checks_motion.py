@@ -199,6 +199,46 @@ def check_motion_ik_walk() -> str:
     return f"IK walk: stride {cycle['stride']}, knee {min(knee):.1f}..{max(knee):.1f}"
 
 
+def check_motion_any_name_measures_the_same_body() -> str:
+    """A locator, a group, the top joint and a joint deep inside, with the same contacts."""
+    build_skeleton("xyz")
+    walk_on_handles()
+    handle = cmds.ls(type="ikHandle")[0]
+    for at in range(6, 16):
+        cmds.setKeyframe(handle, attribute="translateX", time=at, value=9.0 + min(at - 6, 5))
+    cmds.parent("hips", cmds.spaceLocator(name="rig")[0])
+    cmds.group("rig", name="holder")
+    cmds.parent(cmds.polyCube(name="sword", height=400)[0], "ball_l")
+
+    def report(names: str, **params: object) -> dict[str, Any]:
+        found = assert_read_only("get_motion", names=names, loop=True, **params)
+        slides = [item for item in found["issues"]["items"] if item["type"] == "foot_slide"]
+        return {**found, "slides": slides}
+
+    feet = {"contacts": "foot_l,foot_r"}
+    first = report("hips", **feet)
+    (slide,) = first["slides"]
+    left = first["contacts"]["foot_l"]
+    assert (slide["node"], slide["frames"]) == ("foot_l", [6, 11]), slide
+    assert slide["slide"] == left["slide"] and abs(left["slide"] - 5.0) < 0.05, (slide, left)
+    same = ("size", "limits", "contacts", "joints", "cycle", "slides")
+    for names in ("rig", "holder", "spine", "foot_r", "hips,sword"):
+        other = report(names, **feet)
+        for key in same:
+            assert other[key] == first[key], (names, key, other[key], first[key])
+
+    alone, whole = report("hips"), report("rig")
+    assert alone["nodes"]["total"] == 10 and whole["size"] == alone["size"] > 100, whole["size"]
+    assert whole["nodes"] == alone["nodes"] and whole["loop"] == alone["loop"], whole["loop"]
+    values = call("get_motion", names="rig", frames="0:4", attrs="tx")["values"]
+    assert list(values["nodes"]) == ["rig"], values
+    cmds.setKeyframe("rig", attribute="translateX", time=0, value=0)
+    cmds.setKeyframe("rig", attribute="translateX", time=24, value=5)
+    moving = report("rig")
+    assert moving["nodes"]["total"] == 11 and moving["size"] == alone["size"], moving["nodes"]
+    return f"size {first['size']} and a slide of {slide['slide']} by any of six names"
+
+
 def check_motion_contacts_without_a_skeleton() -> str:
     build_skeleton()
     walk_on_handles()
@@ -394,6 +434,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion angles", check_motion_angles),
     ("motion any orient", check_motion_same_for_any_orient),
     ("motion ik walk", check_motion_ik_walk),
+    ("motion any name", check_motion_any_name_measures_the_same_body),
     ("motion without a skeleton", check_motion_contacts_without_a_skeleton),
     ("motion constraint", check_motion_constraint_drives_a_joint),
     ("motion rest from the skin", check_motion_rest_from_the_skin),
