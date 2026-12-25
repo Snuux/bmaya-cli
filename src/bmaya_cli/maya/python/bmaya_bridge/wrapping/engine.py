@@ -24,6 +24,7 @@ from bmaya_bridge.wrapping.partplace import placed
 from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.surface import Surface, prepare_target
+from bmaya_bridge.wrapping.turnups import outer
 
 SHOWN = 8
 """How many of the parts that ride along the reply names."""
@@ -168,6 +169,8 @@ def run(
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)
     surface = Surface(placement.target)
+    if not morph:
+        surface = outer(surface)
     for line in lines or []:
         assert marks is not None, "a line goes through marks"
         marks = marks.joined(*line.between(base, marks.targets, surface))
