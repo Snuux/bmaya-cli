@@ -53,6 +53,36 @@ Keys stay where they are when a clip moves: `--set` changes the range, not the a
 
 Thresholds scale with the size of what is checked (`size` in the result, scene units), so they hold for a coin and for a giant; `limits` shows them. A descendant that only inherits its parent's problem is counted under the parent as `children`. `--values` adds world positions per frame, `--attrs` lists attributes per frame; both stay under 3000 numbers.
 
+## Measuring motion
+
+The same `bmaya motion` call says how the character moves, not only what is wrong. The reply carries a short summary; `--save` writes every frame to a file.
+
+```bash
+bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save walk.csv
+```
+
+| In the reply | Holds |
+|---|---|
+| `joints` | Per joint its name, what the angle is `against` (its parent, or `ground`), the smallest and largest angle, the peak speed in degrees per second and the frame of it. |
+| `contacts` | Per contact the frames it stands (`planted`), the `share` of the time it stands, and `slide`: how far it slipped in one stance, in scene units. |
+| `cycle` | With `--loop`: length in frames and seconds, the `stride`, the `leg` length at rest and `stride_to_leg`. A clip that repeats the cycle several times gives one cycle. |
+
+A clip without a cycle or without contacts has no such fields.
+
+Which joints: the legs of the `--contacts` (hip, knee, ankle, and the tilt of the foot against the ground), else up to 8 joints that turn most. `--joints upperarm_r,lowerarm_r` names others; `*` and `?` work.
+
+What an angle means:
+
+- 0 is the rest pose. `rest` in the reply says where that pose comes from: `bind`, the pose the skin was bound in; `zero`, all rotate values at 0; `built`, for a skeleton that has neither, a pose made up from its bones: limbs straight down, feet flat on the ground.
+- Bending is positive: a knee or an elbow that bends, a thigh or an arm that swings forward, toes that come up, a back or a head that leans forward. For the foot against the ground, heel up is positive.
+- The angle comes from the world poses, so it is the same whichever way the local axes point, and whether keys, IK or a constraint turn the joint. Left and right read alike.
+- A joint that turns about several axes gives the part of its turn about its bending axis. The JSON file has the whole turn as well.
+- With a `built` rest pose legs read as well as with a real one, elbows less: an elbow whose arm is rolled can read up to about 15 degrees too little. A skeleton with its skin or its joint orients does not have this.
+
+A foot stands from heel strike to toe-off: the point under the ankle and the joints below it are judged together, so name the ankle joint and the toe joint is taken along. `slide` follows the point the foot stands on, so rolling over the toe is no slip, and for a cycle in place the treadmill speed is taken off.
+
+`--save FILE.csv` writes a row per frame. The column names carry the unit: `calf_l_deg`, `calf_l_deg_s`, `foot_l_ground_deg`, `foot_l_height_cm`, `foot_l_slide_cm`, `foot_l_planted` (1 or 0), `phase` (0 to 1 from the landing of the first contact). `--save FILE.json` writes the whole report, with the legs seen from the side and the issues. Neither needs Maya or bmaya to read.
+
 ## Rigs
 
 `bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets.
