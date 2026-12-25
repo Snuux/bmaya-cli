@@ -34,7 +34,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import carry, counterparts, loose, riders, twins
+from bmaya_bridge.wrapping.riding import apart, carry
 from bmaya_bridge.wrapping.still import Mask, Values, aside, cavities, settled
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -170,7 +170,7 @@ def lay(
     if masks.mirror is None:
         masks = _symmetric(base, surface, marks, masks)
     whole = target.mesh
-    parts, owned = _apart(rest.mesh, whole, keep, marks, masks.mirror)
+    parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
     lies = settled(rest.mesh, target) if morph else np.zeros(n, dtype=bool)
@@ -279,6 +279,16 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
     return out
 
 
+def _named(keep: Mask, marks: Marks | None, mirror: Index | None) -> Mask:
+    """The vertices the caller holds or has put marks on, and their twins across the middle."""
+    asked = keep.copy()
+    if marks is not None:
+        asked[marks.corners.ravel()] = True
+    if mirror is not None:
+        asked |= asked[mirror]
+    return asked
+
+
 def _ends(mesh: Mesh) -> list[Index]:
     """Where the surface of the base ends: its open borders and the hems of cloth with two sides."""
     surface = Surface(mesh)
@@ -292,39 +302,6 @@ def _part_of(net: Net, vertices: Index, points: Points) -> Net:
     own = place[net.indices[np.cumsum(net.counts) - net.counts]] >= 0
     corners = net.indices[np.repeat(own, net.counts)]
     return Net(points[vertices], net.counts[own], place[corners])
-
-
-def _apart(
-    mesh: Mesh, target: Mesh, keep: Mask, marks: Marks | None, mirror: Index | None
-) -> tuple[list[Index], list[Index | None]]:
-    """The parts that leave the solve of the skin, and the triangles of the target each has for
-    itself: not the ones the caller holds or has put marks on.
-
-    Small parts beside the skin ride with it or go onto their counterpart. Any other separate part
-    with a twin on the target is laid onto that twin alone; when most have one, the target is
-    made of the same parts, and those without a twin ride instead of looking for a place on it.
-    """
-    asked = keep.copy()
-    if marks is not None:
-        asked[marks.corners.ravel()] = True
-    if mirror is not None:
-        asked |= asked[mirror]
-    hanging = [part for part in loose(mesh) if not asked[part].any()]
-    theirs = dict(zip([part[0] for part in hanging], twins(mesh, hanging, target)))  # noqa: B905
-    small = [part for part in riders(mesh) if not asked[part].any()]
-    beside = [part for part in small if theirs[part[0]] is None]
-    owned = dict(zip([part[0] for part in beside], counterparts(mesh, beside, target)))  # noqa: B905
-    taken = {own[0] for own in theirs.values() if own is not None}
-    owned = {first: None if own is None or own[0] in taken else own for first, own in owned.items()}
-
-    paired = sum(own is not None for own in theirs.values())
-    parts, own_of = [], []
-    for part in hanging:
-        own = theirs[part[0]] if theirs[part[0]] is not None else owned.get(part[0])
-        if own is not None or part[0] in owned or 2 * paired > len(hanging):
-            parts.append(part)
-            own_of.append(own)
-    return parts, own_of
 
 
 def _solve(

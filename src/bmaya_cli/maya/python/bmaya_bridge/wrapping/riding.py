@@ -8,6 +8,7 @@ has such parts of its own: then each goes onto its counterpart, and the skin doe
 from __future__ import annotations
 
 import numpy as np
+from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
@@ -185,3 +186,31 @@ def carry(mesh: Mesh, laid: Points, part: Index, skin: Index) -> Points:
     size = stretch.sum(axis=1) / spread
     moved = np.einsum("vij,vj->vi", left @ right, points - middle)
     return np.asarray(goal + size[:, None] * moved)
+
+
+def apart(
+    mesh: Mesh, target: Mesh, asked: NDArray[np.bool_]
+) -> tuple[list[Index], list[Index | None]]:
+    """The parts that leave the solve of the skin, and the triangles of the target each has for
+    itself: not the ones with a vertex in `asked`, which the caller holds or has put marks on.
+
+    Small parts beside the skin ride with it or go onto their counterpart. Any other separate part
+    with a twin on the target is laid onto that twin alone; when most have one, the target is
+    made of the same parts, and those without a twin ride instead of looking for a place on it.
+    """
+    hanging = [part for part in loose(mesh) if not asked[part].any()]
+    theirs = dict(zip([part[0] for part in hanging], twins(mesh, hanging, target)))  # noqa: B905
+    small = [part for part in riders(mesh) if not asked[part].any()]
+    beside = [part for part in small if theirs[part[0]] is None]
+    owned = dict(zip([part[0] for part in beside], counterparts(mesh, beside, target)))  # noqa: B905
+    taken = {own[0] for own in theirs.values() if own is not None}
+    owned = {first: None if own is None or own[0] in taken else own for first, own in owned.items()}
+
+    paired = sum(own is not None for own in theirs.values())
+    parts, own_of = [], []
+    for part in hanging:
+        own = theirs[part[0]] if theirs[part[0]] is not None else owned.get(part[0])
+        if own is not None or part[0] in owned or 2 * paired > len(hanging):
+            parts.append(part)
+            own_of.append(own)
+    return parts, own_of
