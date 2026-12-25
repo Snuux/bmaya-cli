@@ -96,7 +96,7 @@ class Pulls:
     ) -> None:
         self._net = net
         self._target = target
-        self._pulled = pulled
+        self.pulled = pulled
         self._movable = movable
         self._over = Surface(net.mesh)
         self._beside_free = _touching(net, free)
@@ -137,7 +137,7 @@ class Pulls:
     def _from_base(self, x: Points, reach: float, led: Led) -> tuple[Values, Wishes, float]:
         n = len(x)
         hits = self._facing.closest(x, vertex_normals(self._net.mesh.moved(x)))
-        believed = np.isfinite(hits.distances) & self._pulled
+        believed = np.isfinite(hits.distances) & self.pulled
         cut = reach
         if believed.any():
             cut = max(reach, OUTLIER * float(np.median(hits.distances[believed])))
@@ -166,7 +166,7 @@ class Pulls:
         over = self._over.moved(x)
         hits = Facing(over, reach).closest(self._samples, self._normals, REACH_BACK * cut)
         corners = over.mesh.triangles[hits.triangles]
-        use = self._movable[corners].any(axis=1) & self._pulled[corners].all(axis=1)
+        use = self._movable[corners].any(axis=1) & self.pulled[corners].all(axis=1)
         use &= hits.distances <= np.minimum(REACH_BACK * cut, self._others)
         # a sample the base already covers does not pull, whatever layer it is of
         covered = COVERED * self._net.shortest[corners].mean(axis=1)
