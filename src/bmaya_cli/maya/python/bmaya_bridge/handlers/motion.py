@@ -336,6 +336,8 @@ def sampled_tracks(
 
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
+    from bmaya_bridge.handlers import _motionstage  # it imports viewport, which imports this module
+
     target = text_param(params, "save")
     image = bool_param(params, "image")
     nodes, source = pick_nodes(params)
@@ -466,11 +468,14 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     for issue in issues:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
+    shown = _motionstage.frame_index(report, text_param(params, "at")) if image else 0
     if target:
         result["saved"] = _motionreport.save(report, target)
     if image:
         size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        result.update(_motionsheet.write(report, size, compared))
+        whole = measured._replace(report=report)
+        picture = _motionstage.drawn(whole, compared, ground, shown, size)
+        result.update({"at": frame(frames[shown]), **_motionsheet.write(picture)})
     if table:
         result["values"] = table
     elif bool_param(params, "values"):

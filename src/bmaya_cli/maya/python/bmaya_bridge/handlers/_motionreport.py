@@ -45,6 +45,16 @@ class Group(NamedTuple):
     loose: bool
 
 
+class Body(NamedTuple):
+    """A skeleton or a loose node over the clip with its rest pose, the nodes measured in it and
+    those that touch the ground."""
+
+    nodes: dict[str, Node]
+    rest: dict[str, Place]
+    measured: list[str]
+    contacts: list[str]
+
+
 class Measured(NamedTuple):
     """`report` still lacks its issues; `picked` holds the paths of the joints it has the angles
     of, `slides` the issues of the contacts. `belt` is the speed of the ground in scene units
@@ -54,6 +64,7 @@ class Measured(NamedTuple):
     picked: list[str]
     belt: float
     slides: list[dict[str, Any]]
+    bodies: list[Body]
 
 
 def dag_parent(node: str) -> str:
@@ -198,7 +209,7 @@ def measure(
     loop: bool,
 ) -> Measured:
     skeleton: dict[str, Node] = {}
-    bodies: dict[str, Node] = {}
+    legged: dict[str, Node] = {}
     rest: dict[str, Place] = {}
     sources = []
     parts = []
@@ -220,23 +231,25 @@ def measure(
                 skeleton[path] = nodes[path]
                 rest[path] = places[path]
                 # The parent of a loose node is no leg of it.
-                bodies[path] = nodes[path]._replace(parent="") if group.loose else nodes[path]
+                legged[path] = nodes[path]._replace(parent="") if group.loose else nodes[path]
 
     picked = asked
     if not picked:
-        legs = [path for path in contacts if len(limb(bodies, rest, path)) > 1]
+        legs = [path for path in contacts if len(limb(legged, rest, path)) > 1]
         known = [path for path in candidates if path in skeleton]
         picked = default_joints(skeleton, rest, legs, known)
 
     joints = []
+    bodies = []
     counted_from = ZERO
     for (nodes, places, standing), source in zip(parts, sources, strict=True):
         here = [path for path in picked if path in nodes and skeleton[path] is nodes[path]]
         if not here:
             continue
         joints += joint_angles(nodes, places, here, standing, setup, loop)
+        bodies.append(Body(nodes, places, here, standing))
         counted_from = source
-    ground = gait.measure(bodies, rest, contacts, setup, loop)
+    ground = gait.measure(legged, rest, contacts, setup, loop)
 
     scene = cmds.file(query=True, sceneName=True, shortName=True)
     unit = cmds.currentUnit(query=True, linear=True)
@@ -255,7 +268,7 @@ def measure(
         ground.cycle,
         [],
     )
-    return Measured(motionreport.settled(report), picked, ground.belt, ground.slides)
+    return Measured(motionreport.settled(report), picked, ground.belt, ground.slides, bodies)
 
 
 def summary(measured: Measured) -> dict[str, Any]:

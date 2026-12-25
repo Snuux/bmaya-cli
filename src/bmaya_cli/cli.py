@@ -1513,7 +1513,8 @@ def build_parser() -> argparse.ArgumentParser:
         "height range and peak speed, plus problems with their measurements:\n"
         "  pop, flip       a jump in one frame, far above the motion around it\n"
         "  loop_pose/speed with --loop: the last frame does not repeat the first\n"
-        "  foot_slide      with --contacts: a planted node moves along the ground\n"
+        "  foot_slide      with --contacts: a foot slips while its sole is on the ground; `slide`\n"
+        "                  is how far\n"
         "  below_ground    with --contacts: a node under --ground (default 0)\n"
         "  euler_jump      a rotate curve jumps more than 180 between keys\n"
         "  clip_edge       a channel has no key on a clip's first or last frame\n"
@@ -1532,8 +1533,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Thresholds scale with the size of what is checked; `size` and `limits` say what\n"
         "was used. Distances are scene units, speeds scene units per second, turns degrees.\n"
         "Name what you check: a group stands for everything under it, a skeleton's top\n"
-        "joint for the whole skeleton. Without names it checks the selection, else every\n"
-        "joint and animated object, which mixes in other characters.\n\n"
+        "joint, or a locator or control above it, for the whole skeleton. Without names it\n"
+        "checks the selection, else every joint and animated object, which mixes in other\n"
+        "characters.\n\n"
         "--values adds the world position of each node per frame; --attrs lists those\n"
         "attributes instead. Both keep to 3000 numbers by taking every Nth frame.\n"
         "--save FILE.json writes the whole report, FILE.csv one row per frame, for work\n"
@@ -1541,7 +1543,10 @@ def build_parser() -> argparse.ArgumentParser:
         "-o FILE.png draws the same numbers on one sheet: the angle of each joint over the\n"
         "frames (the phase of the cycle with --loop), when each foot stands, angular speed,\n"
         "the path of the legs, a table, and the issues numbered on the charts at their\n"
-        "frames. It draws 8 joints; --joints picks which.\n"
+        "frames. It draws 8 joints; --joints picks which. In the middle stands the character\n"
+        "with its bones, a line from each chart to its joint with the angle there, at one\n"
+        "frame that is marked on the charts too: --at FRAME, else where the first issue\n"
+        "begins, else the first frame. `at` in the reply names it.\n"
         "--against NAME compares with another clip of the scene, or with a FILE.json that\n"
         "--save wrote, such as this clip before a change. `against` says per joint how far\n"
         "the clip is `off` where that is most, at which frame, and the numbers of the\n"
@@ -1551,6 +1556,7 @@ def build_parser() -> argparse.ArgumentParser:
         "until you name a sample.",
         examples(
             "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
+            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r -o hit.png --at 12",
             "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
             "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save before.json",
             "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.json",
@@ -1566,6 +1572,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     motion.add_argument(
         "--size", type=int, default=0, help="with -o: width of the sheet (default 1920)"
+    )
+    motion.add_argument(
+        "--at",
+        dest="shown_at",
+        default="",
+        metavar="FRAME",
+        help="with -o: the frame to show the character at (default: where the first issue "
+        "begins, else the first one)",
     )
     add_frames(motion, "frames to sample (default: the playback range)")
     motion.add_argument(

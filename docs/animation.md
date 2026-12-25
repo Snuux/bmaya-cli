@@ -38,14 +38,14 @@ Keys stay where they are when a clip moves: `--set` changes the range, not the a
 
 ## Checking motion
 
-`bmaya motion [NAMES]` (a group means everything under it, a skeleton's top joint the whole skeleton) samples the world position and rotation of nodes on every frame, the way playback shows them (IK, constraints, expressions), and reports:
+`bmaya motion [NAMES]` (a group means everything under it, a skeleton's top joint, or a locator or control above it, the whole skeleton) samples the world position and rotation of nodes on every frame, the way playback shows them (IK, constraints, expressions), and reports:
 
 | Issue | Means |
 |---|---|
 | `pop` | A node moves or turns in one frame far more than in the frames around it. |
 | `flip` | A node turns 90° or more in one frame. |
 | `loop_pose`, `loop_speed` | With `--loop`: the last frame does not repeat the first pose, or the motion does not continue smoothly through the seam. Measured relative to the common parent. |
-| `foot_slide` | With `--contacts`: a node that is planted on the ground moves along it. For a cycle in place the planted feet share a treadmill speed, which is subtracted and reported as `treadmill_speed`. |
+| `foot_slide` | With `--contacts`: a foot slips while its sole is on the ground, by `slide`. For a cycle in place the planted feet share a treadmill speed, which is subtracted and reported as `treadmill_speed`. |
 | `below_ground` | With `--contacts`: a node under `--ground` (default 0). |
 | `euler_jump` | A rotate curve changes by more than 180° between two keys. The issue carries the `cmds.filterCurve` call that fixes it. |
 | `clip_edge` | A channel has keys before and after a clip's first or last frame but none on it, so the pose there leans toward the next clip. |
@@ -89,18 +89,21 @@ A foot stands from heel strike to toe-off: the point under the ankle and the joi
 bmaya motion root --clip walk --loop --contacts foot_l,foot_r -o walk.png
 ```
 
-`-o FILE.png` draws the motion on one sheet, 1920 x 1080 or `--size N` wide (1280 to 3840), and adds `path`, `width` and `height` to the reply. The numbers on the sheet are the numbers of the reply and of `--save`.
+`-o FILE.png` draws the motion on one sheet, 1920 x 1080 or `--size N` wide (1280 to 3840), and adds `path`, `width`, `height` and `at`, the frame it shows, to the reply. The numbers on the sheet are the numbers of the reply and of `--save`.
 
 | On the sheet | Shows |
 |---|---|
 | Joint angles | A chart per joint, up to 8 (`--joints` picks them). |
+| The character | In the middle, at one frame: the model with its bones over it, those of the measured joints in red, and a line from each chart to its joint with the angle there. |
 | On the ground | With `--contacts`: when each foot stands. |
 | Angular speed | All the joints together, the fastest in red. |
 | Issues | Each one numbered and told, its number on the charts at its frame and on the leg. |
 | Tables | Smallest and largest angle, peak speed and its frame; the share of time a foot stands and how far it slips. |
 | Leg trail | With `--contacts`: the leg from the side at even times, dark while the foot stands. |
 
-With `--loop` the charts go over the phase of the cycle, from 0 where the first contact lands, with the frames in a row above. Without it they go over the frames. What a clip does not have is left out and the rest takes its place. A clip in which no joint turns has nothing to draw: `-o` then fails and says what to name.
+With `--loop` the charts go over the phase of the cycle, from 0 where the first contact lands, with the frames in a row above. Without it they go over the frames. What a clip does not have is left out and the rest takes its place.
+
+The character is shown at `--at FRAME`, one of the frames of the report. Without `--at` it is the frame where the first issue of the list begins, or the first frame when nothing is wrong. That frame is marked on every chart, on the bars of the steps and on the speed. The view is from the right side, or from the left when only joints of the left side are measured, turned a little to the front. Other models, controls and lights are not in the picture; a skeleton without a model is drawn as bones. Fingers and helper joints are left out unless they are measured. The charts go down in the order in which their lines do not cross. The scene, its cameras, the time and the selection stay as they were, in a Maya with a window and without one. An animated object without a skeleton gets wider charts instead of a picture. A clip in which no joint turns has nothing to draw: `-o` then fails and says what to name.
 
 ### Against another clip
 

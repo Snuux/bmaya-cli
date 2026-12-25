@@ -156,6 +156,7 @@ def test_motion_maps_names_frames_and_checks(
         "save": "",
         "against": "",
         "image": False,
+        "at": "",
         "max_size": 0,
     }
     clip = run(capsys, "motion", "--clip", "walk", "--ground", "0")[1]["got"]
@@ -220,6 +221,27 @@ def test_motion_draws_its_sheet_and_keeps_every_number(
     assert out["cycle"] == {"frames": 32} and out["issues"]["total"] == 0
     code, _, err = run(capsys, "motion", "root", "--size", "2880")
     assert code == 2 and "--size goes with -o" in err
+
+
+def test_motion_shows_the_frame_it_is_asked_for(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    temp = tmp_path / "motion-from-maya.png"
+
+    def draw(params: dict[str, Any]) -> dict[str, Any]:
+        temp.write_bytes(PNG)
+        picture = {"path": str(temp), "width": 1920, "height": 1080, "got": params}
+        return {**picture, "at": float(params["at"])} if params["at"] != "7" else picture
+
+    one_maya(home, make_bridge, {"get_motion": draw})
+    argv = ["motion", "root", "-o", str(tmp_path / "walk.png"), "--at"]
+    code, out, err = run(capsys, *argv, "12")
+    assert code == 0, err
+    assert out["at"] == 12 and "state" not in out["got"], out["got"]
+    code, _, err = run(capsys, *argv, "7")
+    assert code == 1 and "older bmaya bridge, which ignored --at" in err
+    code, _, err = run(capsys, "motion", "root", "--at", "12")
+    assert code == 2 and "--at goes with -o" in err
 
 
 def test_motion_says_when_an_older_bridge_draws_no_sheet(

@@ -5,7 +5,7 @@ import glob
 import os
 import re
 from collections.abc import Iterator
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -19,6 +19,9 @@ from bmaya_bridge.handlers._common import (
 from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers._state import holding
 from bmaya_bridge.handlers.framing import look_rotation
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QImage
 
 TILE_TOKENS = re.compile(r"<udim>|<uvtile>|<u>|<v>|<f>|u<u>_v<v>", re.IGNORECASE)
 
@@ -359,7 +362,8 @@ def openpbr_as_lambert() -> Iterator[None]:
             cmds.delete(stand_in)
 
 
-def ogs_frame(camera_path: str, at: float, path: str, size: tuple[int, int]) -> None:
+def ogs_picture(camera_path: str, at: float, size: tuple[int, int]) -> QImage:
+    """What the camera sees at the frame, see-through where nothing is drawn."""
     cmds.currentTime(at, update=True)
     written = cmds.ogsRender(camera=camera_path, width=size[0], height=size[1], currentFrame=True)
     if not written or not os.path.isfile(written):
@@ -368,17 +372,21 @@ def ogs_frame(camera_path: str, at: float, path: str, size: tuple[int, int]) -> 
             hint="Maya's hardware renderer may have no usable GPU here. Use a Maya with a UI, "
             "or inspect the scene with `bmaya scene` and `bmaya audit`.",
         )
-    gui = qt_gui()
     try:
-        rendered = gui.QImage(written)
-        image = gui.QImage(rendered.size(), gui.QImage.Format_RGB32)
-        image.fill(gui.QColor(*OFFSCREEN_BACKGROUND))
-        painter = gui.QPainter(image)
-        try:
-            painter.drawImage(0, 0, rendered)
-        finally:
-            painter.end()
-        if not image.save(path, "PNG"):
-            raise BridgeError(f"Could not write the screenshot to {path}.")
+        return qt_gui().QImage(written)
     finally:
         os.remove(written)
+
+
+def ogs_frame(camera_path: str, at: float, path: str, size: tuple[int, int]) -> None:
+    gui = qt_gui()
+    rendered = ogs_picture(camera_path, at, size)
+    image = gui.QImage(rendered.size(), gui.QImage.Format_RGB32)
+    image.fill(gui.QColor(*OFFSCREEN_BACKGROUND))
+    painter = gui.QPainter(image)
+    try:
+        painter.drawImage(0, 0, rendered)
+    finally:
+        painter.end()
+    if not image.save(path, "PNG"):
+        raise BridgeError(f"Could not write the screenshot to {path}.")

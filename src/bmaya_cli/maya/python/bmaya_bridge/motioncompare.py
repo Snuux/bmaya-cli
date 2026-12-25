@@ -135,6 +135,18 @@ def compare(report: Report, samples: list[Sample]) -> Comparison:
     return Comparison(aligned, joints, contacts)
 
 
+def in_order(compared: Comparison, order: list[int]) -> Comparison:
+    """The comparison for a clip whose joints were put in another order."""
+    aligned = [
+        each._replace(
+            joints=[each.joints[index] for index in order],
+            shifts=[each.shifts[index] for index in order],
+        )
+        for each in compared.aligned
+    ]
+    return compared._replace(aligned=aligned, joints=[compared.joints[index] for index in order])
+
+
 def align(report: Report, sample: Sample) -> Aligned:
     other = sample.report
     if report.loop != other.loop:

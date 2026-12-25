@@ -3,7 +3,8 @@
 Start that Maya with `bmaya start --gui` and BMAYA_HOME pointed at a scratch folder, never
 in the user's own Maya. `result` says per case where the marker was drawn and where the
 projection put it, with and without the camera's overscan; `shadows` gives the ground's
-value in the light and in a cast shadow per --light.
+value in the light and in a cast shadow per --light; `sheet` how much of the place of the
+character on the motion sheet its model takes and what changed in the scene and the view.
 """
 
 from typing import Any
@@ -88,8 +89,55 @@ def shadows() -> dict[str, Any]:
     return found
 
 
+def view_state() -> dict[str, Any]:
+    panels = cmds.getPanel(type="modelPanel")
+    looking = {panel: cmds.modelPanel(panel, query=True, camera=True) for panel in panels}
+    return {
+        "looking": looking,
+        "lights": {panel: cmds.modelEditor(panel, query=True, dl=True) for panel in panels},
+        "cameras": {
+            camera: cmds.xform(camera, query=True, worldSpace=True, matrix=True)
+            for camera in looking.values()
+        },
+        "time": cmds.currentTime(query=True),
+        "selected": cmds.ls(selection=True, long=True),
+        "nodes": sorted(cmds.ls(long=True)),
+        "modified": cmds.file(query=True, modified=True),
+    }
+
+
+def sheet() -> dict[str, Any]:
+    """The motion sheet of a bending arm with a wall before it, in this Maya with a window."""
+    cmds.file(new=True, force=True)
+    cmds.playbackOptions(minTime=0, maxTime=24, animationStartTime=0, animationEndTime=24)
+    for name, height in (("upper", 0), ("lower", 20), ("end", 40)):
+        cmds.joint(name=name, position=(0, height, 0))
+    arm = cmds.polyCylinder(name="arm", radius=4, height=40, subdivisionsHeight=12)[0]
+    cmds.move(0, 20, 0, arm)
+    cmds.skinCluster(["upper", "lower", "end"], arm, toSelectedBones=True)
+    cmds.setKeyframe("lower", attribute="rotateX", time=0, value=0)
+    cmds.setKeyframe("lower", attribute="rotateX", time=24, value=80)
+    cmds.move(-30, 20, 0, cmds.polyCube(width=1, height=90, depth=90, name="wall")[0])
+    cmds.select("arm")
+    cmds.currentTime(5)
+    cmds.file(modified=False)
+
+    before = view_state()
+    drawn = COMMANDS["get_motion"]({"names": "upper", "image": True, "at": "12"})
+    after = view_state()
+    image = QtGui.QImage(drawn["path"])
+    paper = image.pixel(1360, 1060)
+    taken = [image.pixel(x, y) != paper for x in range(760, 1340, 4) for y in range(84, 980, 4)]
+    return {
+        "path": drawn["path"],
+        "taken": round(sum(taken) / len(taken), 3),
+        "changed": [name for name in before if before[name] != after[name]],
+    }
+
+
 def run() -> dict[str, Any]:
     found = shadows()
+    motion_sheet = sheet()
     camera = build()
     shape = cmds.listRelatives(camera, shapes=True)[0]
     cases = []
@@ -125,6 +173,7 @@ def run() -> dict[str, Any]:
         "cases": cases,
         "trail": trail.get("trail"),
         "shadows": found,
+        "sheet": motion_sheet,
     }
 
 
