@@ -1547,6 +1547,10 @@ def build_parser() -> argparse.ArgumentParser:
         "with its bones, a line from each chart to its joint with the angle there, at one\n"
         "frame that is marked on the charts too: --at FRAME, else where the first issue\n"
         "begins, else the first frame. `at` in the reply names it.\n"
+        "-o FILE.mp4 (or .gif) plays the clip on that sheet, for people: the character moves,\n"
+        "the frame runs over the charts, the angles count. Every frame, at the scene's rate,\n"
+        "joined by ffmpeg; without it the PNG frames stay and `path` says where. You cannot\n"
+        "watch it: read the PNG.\n"
         "--against NAME compares with another clip of the scene, or with a FILE.json that\n"
         "--save wrote, such as this clip before a change. `against` says per joint how far\n"
         "the clip is `off` where that is most, at which frame, and the numbers of the\n"
@@ -1557,6 +1561,7 @@ def build_parser() -> argparse.ArgumentParser:
         examples(
             "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
             "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r -o hit.png --at 12",
+            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.mp4",
             "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
             "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save before.json",
             "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.json",
@@ -1569,17 +1574,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     motion.add_argument("names", nargs="*", help="nodes to check; * and ? work")
     motion.add_argument(
-        "-o", "--output", default="", metavar="FILE", help="draw the motion on one sheet, a PNG"
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="draw the motion on one sheet, a PNG, or play it there in an .mp4 or a .gif",
     )
     motion.add_argument(
-        "--size", type=int, default=0, help="with -o: width of the sheet (default 1920)"
+        "--size", type=int, default=0, help="with -o: width of the sheet or film (default 1920)"
     )
     motion.add_argument(
         "--at",
         dest="shown_at",
         default="",
         metavar="FRAME",
-        help="with -o: the frame to show the character at (default: where the first issue "
+        help="with -o FILE.png: the frame to show the character at (default: where the first issue "
         "begins, else the first one)",
     )
     add_frames(motion, "frames to sample (default: the playback range)")

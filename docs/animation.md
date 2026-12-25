@@ -105,6 +105,20 @@ With `--loop` the charts go over the phase of the cycle, from 0 where the first 
 
 The character is shown at `--at FRAME`, one of the frames of the report. Without `--at` it is the frame where the first issue of the list begins, or the first frame when nothing is wrong. That frame is marked on every chart, on the bars of the steps and on the speed. The view is from the right side, or from the left when only joints of the left side are measured, turned a little to the front. Other models, controls and lights are not in the picture; a skeleton without a model is drawn as bones. Fingers and helper joints are left out unless they are measured. The charts go down in the order in which their lines do not cross. The scene, its cameras, the time and the selection stay as they were, in a Maya with a window and without one. An animated object without a skeleton gets wider charts instead of a picture. A clip in which no joint turns has nothing to draw: `-o` then fails and says what to name.
 
+### The sheet as a film
+
+```bash
+bmaya motion root --clip walk --loop --contacts foot_l,foot_r -o walk.mp4
+```
+
+With `-o FILE.mp4` or `-o FILE.gif` the clip plays on the sheet, at the frame rate of the scene: the character moves, the frame runs over the charts and the angles beside them count. It is for people. An agent cannot watch it and reads the PNG, so `next` in the reply names that call.
+
+- Each frame is the sheet of that frame. The charts, their order and the camera are the same in all of them, picked for the whole clip, so the lines to the joints may cross for a moment where they would not on a sheet of one frame.
+- A character that walks away stays in its place: the camera goes along with the body, evenly, and the grid on the ground goes by. The grid stands still in the world, or goes with the ground of a cycle in place, so a foot that slips is seen to slip on it.
+- The reply is that of the sheet, with `film`: how many frames, their rate and how long it took. `--at` picks one frame, so it does not go with a film.
+- ffmpeg joins the frames. Without it on PATH they stay as PNGs in a folder beside the output, `path` names it and `encoded` is false.
+- A frame takes about 0.3 to 0.5 seconds. They come from Maya in chunks, as with [`playblast`](#preview-for-people), so a long clip does not time out.
+
 ### Against another clip
 
 ```bash
@@ -144,7 +158,7 @@ On the sheet the sample is blue, under the red of the clip: a line for one, a ra
 
 ## Preview for people
 
-`bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame and joins them into a GIF or an MP4 with ffmpeg when it is on PATH; without it, or with a folder as the output, the PNG frames are kept. The frames are sent to Maya in chunks that each finish well within the 50-second reply limit, so a long range does not time out. A frame takes about 0.2 to 0.4 seconds.
+`bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame and joins them into a GIF or an MP4 with ffmpeg when it is on PATH; without it, or with a folder as the output, the PNG frames are kept. The frames are sent to Maya in chunks that each finish well within the 50-second reply limit, so a long range does not time out. A frame takes about 0.2 to 0.4 seconds. To see the numbers beside the motion, make [the sheet as a film](#the-sheet-as-a-film).
 
 An agent cannot watch the result, so `next` in the reply is the `bmaya motion ... -o` call that draws the same frames on [one sheet](#one-sheet).
 
