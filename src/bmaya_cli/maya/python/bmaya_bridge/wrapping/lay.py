@@ -128,6 +128,8 @@ class _Job:
     net: Net
     keep: Mask
     pulled: Mask
+    free: Mask
+    """Left free by the caller, not because it is the inside of a mouth."""
     marks: tuple[sp.csr_matrix, Points] | None
     hints: tuple[sp.csr_matrix, Points] | None
     twins: Masks | None
@@ -257,6 +259,7 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         Net(rest.points[ids], rest.counts[live], place[rest.indices[corners]]),
         asked.keep[ids],
         asked.pulled[ids],
+        np.zeros(len(ids), dtype=bool) if masks.free is None else masks.free[ids],
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         twins,
@@ -320,7 +323,7 @@ def _solve(
         own = own_part(net.mesh.moved(x), borders.unpaired(), target, REACH_FIRST)
         whole = target.mesh
         part = target if own.all() else Surface(Mesh(whole.points, whole.triangles[own]))
-        return Pulls(net, part, job.pulled, movable, still, borders)
+        return Pulls(net, part, job.pulled, movable, still, borders, job.free)
 
     pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)

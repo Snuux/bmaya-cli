@@ -43,6 +43,8 @@ ROUGH = 1500
 more of it: every body of the stand reads the same with these as with all, in half the time."""
 FACING = 0.5
 """A vertex looks at the next finger when its normal is within 60 degrees of the way there."""
+FLAT = 0.87
+"""And it is on the palm or on the back of the hand when it looks within 30 degrees of their way."""
 
 
 def kind_of(name: str) -> str | None:
@@ -91,8 +93,8 @@ class Matched:
     fused: list[str]
     """Fingers of the base that share one lump of the target with their neighbours."""
     between: Index
-    """The vertices of the base on the sides of those fingers that face each other: the target
-    has no skin for them."""
+    """The vertices of the base on the sides of those fingers that face each other and in the
+    valley between them: the target has no skin for them."""
     alone: list[str] = field(default_factory=list)
     """The places of those fingers: the target has no place of its own for them."""
 
@@ -233,6 +235,7 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
                         _facing(base, normals, hand.finger(a), hand.finger(b))
                         for a, b in zip(group, group[1:])  # noqa: B905
                     ]
+                    between += [_valley(base, normals, hand, a) for a in group[:-1]]
                 continue
             mine, theirs = (
                 hand.names[group[0] if fewer else k],
@@ -303,6 +306,15 @@ def _facing(base: Mesh, normals: Points, one: Index, other: Index) -> Index:
         toward /= np.maximum(np.linalg.norm(toward, axis=1, keepdims=True), 1e-30)
         out.append(mine[np.einsum("ij,ij->i", normals[mine], toward) > FACING])
     return np.concatenate(out)
+
+
+def _valley(base: Mesh, normals: Points, hand: Hand, k: int) -> Index:
+    """The skin between the finger `k` and the next one: what does not look along the way of the
+    palm or of the back of the hand."""
+    web, one, other = base.points[hand.at([hand.webs[k], hand.tips[k], hand.tips[k + 1]])]
+    flat = np.cross(one - web, other - web)
+    around = hand.around(hand.webs[k], max(hand.cap(k), hand.cap(k + 1)))
+    return around[np.abs(normals[around] @ flat) < FLAT * np.linalg.norm(flat)]
 
 
 def _same_hand(
