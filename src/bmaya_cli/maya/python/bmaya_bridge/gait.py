@@ -11,18 +11,20 @@ import math
 from bisect import bisect_right
 from collections.abc import Collection
 from statistics import median
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from bmaya_bridge import motioncheck
 from bmaya_bridge.jointmotion import Rest, Skeleton, add, limb, rotate, side, times
 from bmaya_bridge.motioncheck import Setup, Vec
-from bmaya_bridge.motionreport import Contact, Cycle, Leg
+from bmaya_bridge.motionreport import CURVE_DIGITS, Contact, Cycle, Leg
 from bmaya_bridge.skeleton import dot, length, sub
 
 HEEL_SHARE = 0.4
 SWING_SHARE = 0.5
 TRAVEL_SHARE = 0.5
 GAP_SECONDS = 0.05
+STILL_SPEED = 0.001
+STILL_SHARE = 1.0 / 3.0
 REPEAT_SHARE = 0.05
 STILL = (0.0, 0.0, 0.0)
 
@@ -34,6 +36,16 @@ class Walk(NamedTuple):
     belt: Vec
     travel: Vec
     along: Vec
+
+
+class Ground(NamedTuple):
+    """`belt` is the speed of the ground in scene units per frame; `slides` are the issues of
+    contacts that move along it while they stand."""
+
+    contacts: list[Contact]
+    cycle: Cycle | None
+    belt: float
+    slides: list[dict[str, Any]]
 
 
 def mean(vectors: list[Vec]) -> Vec:
@@ -74,54 +86,77 @@ def sole(skeleton: Skeleton, rest: Rest, chain: list[str], up: int) -> list[list
     return paths
 
 
-def step_velocity(points: list[Vec], setup: Setup, index: int) -> Vec:
-    moved = sub(points[index + 1], points[index])
-    return times(moved, 1.0 / motioncheck.per_frame(setup, index))
+def step_over(path: list[Vec], belt: Vec, setup: Setup, index: int) -> tuple[Vec, float]:
+    """How a point slips over the ground in a step and how it rises, per frame."""
+    moved = sub(path[index + 1], path[index])
+    velocity = times(moved, 1.0 / motioncheck.per_frame(setup, index))
+    return sub(motioncheck.horizontal(velocity, setup.up), belt), velocity[setup.up]
 
 
-def standing_steps(points: list[list[Vec]], walk: Walk, setup: Setup) -> dict[int, Vec]:
+def standing_steps(points: list[list[Vec]], walk: Walk, setup: Setup, loop: bool) -> dict[int, Vec]:
     """The steps the sole stands in, each with how the point it stands on slips per frame."""
     up = setup.up
     lowest = min(point[up] for path in points for point in path)
     near = lowest + motioncheck.PLANT_HEIGHT * setup.size
+    level = motioncheck.PLANT_RISE * setup.size
     pace = length(walk.travel) / (setup.frames[-1] - setup.frames[0])
     walking = pace > motioncheck.SLIDE_SPEED * setup.size
 
-    def stands(slip: Vec, rise: float) -> bool:
-        # A toe that skims the ground as the leg swings through is not standing on it.
-        if walking:
-            return math.hypot(*slip, rise) < SWING_SHARE * pace
-        return abs(rise) < motioncheck.PLANT_RISE * setup.size
-
-    found = {}
+    found: dict[int, Vec] = {}
+    fast = []
+    flat: dict[int, Vec] = {}
     for index, following in motioncheck.steps_of(setup):
-        for path in sorted(points, key=lambda path: path[index][up] + path[following][up]):
-            if max(path[index][up], path[following][up]) > near:
-                break
-            velocity = step_velocity(path, setup, index)
-            slip = sub(motioncheck.horizontal(velocity, up), walk.belt)
-            if stands(slip, velocity[up]):
-                found[index] = slip
-                break
+        low = [path for path in points if max(path[index][up], path[following][up]) <= near]
+        low.sort(key=lambda path: path[index][up] + path[following][up])
+        steps = [step_over(path, walk.belt, setup, index) for path in low]
+        # A toe that skims the ground as the leg swings through is not standing on it.
+        slow = [
+            slip
+            for slip, rise in steps
+            if (math.hypot(*slip, rise) < SWING_SHARE * pace if walking else abs(rise) < level)
+        ]
+        if slow:
+            found[index] = slow[0]
+            continue
+        fast.append(index)
+        if len(low) == len(points) and all(abs(rise) < level for _, rise in steps):
+            flat[index] = steps[0][0]
+
+    # A foot that moves fast and never leaves the ground on the way slides, it does not step.
+    runs = motioncheck.index_runs(fast)
+    if loop and len(runs) > 1 and runs[0][0] == 0 and runs[-1][-1] == len(setup.frames) - 2:
+        runs[0] += runs.pop()
+    for run in runs:
+        if flat.keys() >= set(run):
+            found.update((index, flat[index]) for index in run)
     return found
 
 
-def without_gaps(standing: dict[int, Vec], setup: Setup, loop: bool) -> dict[int, Vec]:
-    """A foot does not leave the ground for a frame or two in the middle of a stance."""
+def without_gaps(
+    standing: dict[int, Vec], points: list[list[Vec]], belt: Vec, setup: Setup, loop: bool
+) -> dict[int, Vec]:
+    """A foot does not leave the ground for a frame or two in the middle of a stance: it slips
+    there by as much as the stillest point of its sole."""
     longest = GAP_SECONDS * setup.fps
-    filled = dict(standing)
+    inside = {index for index, _ in motioncheck.steps_of(setup)}
     runs = motioncheck.index_runs(sorted(standing))
     last = len(setup.frames) - 1
+    missing: list[int] = []
     for before, after in zip(runs, runs[1:], strict=False):
-        if setup.frames[after[0]] - setup.frames[before[-1] + 1] <= longest:
-            for index in range(before[-1] + 1, after[0]):
-                filled[index] = STILL
+        between = range(before[-1] + 1, after[0])
+        gap = setup.frames[after[0]] - setup.frames[between[0]]
+        if gap <= longest and inside.issuperset(between):
+            missing += between
     if loop and runs:
         gap = setup.frames[last] - setup.frames[runs[-1][-1] + 1]
         gap += setup.frames[runs[0][0]] - setup.frames[0]
         if 0.0 < gap <= longest:
-            for index in [*range(runs[-1][-1] + 1, last), *range(runs[0][0])]:
-                filled[index] = STILL
+            missing += [*range(runs[-1][-1] + 1, last), *range(runs[0][0])]
+
+    filled = dict(standing)
+    for index in missing:
+        slips = [step_over(path, belt, setup, index)[0] for path in points]
+        filled[index] = min(slips, key=length)
     return filled
 
 
@@ -145,6 +180,37 @@ def slide_of(standing: dict[int, Vec], setup: Setup, loop: bool) -> list[float]:
     return [length(gone) for gone in path]
 
 
+def slide_issues(
+    name: str, standing: dict[int, Vec], slide: list[float], setup: Setup
+) -> list[dict[str, Any]]:
+    """Where a contact moves along the ground while it stands. `slide` of an issue is the most
+    that the contact's own `slide` reaches in those frames."""
+    fast = [
+        index
+        for index in sorted(standing)
+        if length(standing[index]) > motioncheck.SLIDE_SPEED * setup.size
+    ]
+    issues = []
+    for run in motioncheck.index_runs(fast):
+        if len(run) < motioncheck.SLIDE_STEPS:
+            continue
+        first, last = run[0], run[-1] + 1
+        speed = max(length(standing[index]) for index in run)
+        issues.append(
+            {
+                "type": "foot_slide",
+                "node": name,
+                "frames": [
+                    motioncheck.label(setup.frames[first]),
+                    motioncheck.label(setup.frames[last]),
+                ],
+                "slide": motioncheck.rnd(max(slide[first : last + 1])),
+                "speed": motioncheck.rnd(speed * setup.unit),
+            }
+        )
+    return issues
+
+
 def through_seam(standing: Collection[int], steps: int) -> bool:
     """In a loop a stance at the end of the clip goes on at its start."""
     return 0 in standing and steps - 1 in standing and len(standing) < steps
@@ -156,10 +222,29 @@ def landings(standing: Collection[int], steps: int, loop: bool) -> list[int]:
     return starts[1:] if loop and through_seam(standing, steps) else starts
 
 
+def treadmill(skeleton: Skeleton, contacts: Collection[str], setup: Setup) -> Vec:
+    """The ground's own speed for a cycle in place: the median velocity of the feet on it.
+
+    One contact alone cannot tell a treadmill from a slide, so it gets none. Neither does a
+    character with feet that stand still in the world: there one foot that slides must not
+    pass half of its slide to the other.
+    """
+    if len(contacts) < 2:
+        return STILL
+    speeds = [
+        step_over(skeleton[path].positions, STILL, setup, index)[0]
+        for path in contacts
+        for index in motioncheck.level_steps(skeleton[path].positions, setup)
+    ]
+    still = sum(length(speed) < STILL_SPEED * setup.size for speed in speeds)
+    if still >= STILL_SHARE * len(speeds):
+        return STILL
+    x, y, z = (median(part) for part in zip(*speeds, strict=True))
+    return (x, y, z)
+
+
 def read_walk(skeleton: Skeleton, rest: Rest, chains: dict[str, list[str]], setup: Setup) -> Walk:
-    tracks = [motioncheck.Track(path, skeleton[path].name, *skeleton[path][3:5]) for path in chains]
-    planted = {track.path: motioncheck.planted_steps(track, setup) for track in tracks}
-    belt = motioncheck.treadmill(tracks, setup, planted)
+    belt = treadmill(skeleton, chains, setup)
     tops = [skeleton[chain[0]].positions for chain in chains.values()]
     moved = motioncheck.horizontal(mean([sub(top[-1], top[0]) for top in tops]), setup.up)
     travel = sub(moved, times(belt, setup.frames[-1] - setup.frames[0]))
@@ -260,19 +345,18 @@ def phases(setup: Setup, landed: float, period: float) -> list[float]:
 
 def measure(
     skeleton: Skeleton, rest: Rest, contacts: list[str], setup: Setup, loop: bool
-) -> tuple[list[Contact], Cycle | None]:
+) -> Ground:
     whole = setup.frames[-1] - setup.frames[0]
     if not contacts:
         if not loop:
-            return [], None
+            return Ground([], None, 0.0, [])
         # Whatever repeats its pose has moved on with the body; a root left behind has not.
         moved = [sub(node.positions[-1], node.positions[0]) for node in skeleton.values()]
         travel = [median(part) for part in zip(*moved, strict=True)] or [0.0, 0.0, 0.0]
         travel[setup.up] = 0.0
         stride = math.hypot(*travel) * setup.unit
-        return [], Cycle(
-            whole, whole / setup.fps, stride, 0.0, phases(setup, setup.frames[0], whole)
-        )
+        phase = phases(setup, setup.frames[0], whole)
+        return Ground([], Cycle(whole, whole / setup.fps, stride, 0.0, phase), 0.0, [])
 
     chains = {path: limb(skeleton, rest, path) for path in contacts}
     walk = read_walk(skeleton, rest, chains, setup)
@@ -280,11 +364,15 @@ def measure(
     steps = len(setup.frames) - 1
 
     found = []
+    slides = []
     landed = {}
     for path, chain in chains.items():
         down = chain.index(path)
         points = sole(skeleton, rest, chain[down:], setup.up)
-        standing = without_gaps(standing_steps(points, walk, setup), setup, loop)
+        standing = standing_steps(points, walk, setup, loop)
+        standing = without_gaps(standing, points, walk.belt, setup, loop)
+        slide = [round(gone * setup.unit, CURVE_DIGITS) for gone in slide_of(standing, setup, loop)]
+        slides += slide_issues(skeleton[path].name, standing, slide, setup)
         landed[path] = landings(standing, steps, loop)
         time_down = sum(motioncheck.per_frame(setup, index) for index in standing)
         leg = None
@@ -304,12 +392,13 @@ def measure(
                     for run in motioncheck.index_runs(sorted(standing))
                 ],
                 time_down / whole,
-                [gone * setup.unit for gone in slide_of(standing, setup, loop)],
+                slide,
                 leg,
             )
         )
+    belt = length(walk.belt) * setup.unit
     if not loop:
-        return found, None
+        return Ground(found, None, belt, slides)
 
     counts = [len(starts) for starts in landed.values() if starts]
     count = strides(skeleton, chains, counts, setup)
@@ -322,4 +411,4 @@ def measure(
         sum(lengths) / len(lengths) if lengths else 0.0,
         phases(setup, setup.frames[first[0]] if first else setup.frames[0], whole / count),
     )
-    return found, cycle
+    return Ground(found, cycle, belt, slides)

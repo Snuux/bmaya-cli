@@ -318,7 +318,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
             "Joint angles need evenly spaced frames at most 2 apart.",
             hint="Use --frames A:B, --frames A:B:2 or --clip NAME.",
         )
-    groups = _motionreport.groups_of(asked + contacts, nodes) if even else []
+    groups = _motionreport.groups_of(contacts, asked, nodes) if even else []
     parts = [path for group in groups for path in group.parents]
     paths = unique(nodes + hidden + parts)
     attrs = split_names(text_param(params, "attrs"))
@@ -334,11 +334,13 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         )
         for index, path in enumerate(paths)
     }
+    size = _motionreport.body_size(groups, tracks, contacts)
+    if size < 1.0:
+        size = reference_size([tracks[path] for path in nodes], nodes, unit)
     shown = [tracks[path] for path in nodes]
 
     all_clips = [(float(c["range"][0]), float(c["range"][1])) for c in clips()]
     near = overlapping(all_clips, frames)
-    size = reference_size(shown, nodes, unit)
     setup = motioncheck.Setup(
         frames, motioncheck.spans(frames, near), size, unit, _sampling.up_index(), fps()
     )
@@ -368,18 +370,18 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         result["nodes"]["total"] = sampled_total
 
     if even:
-        issues.extend(motioncheck.pop_issues(shown, setup))
+        measured = _motionreport.measure(clip, groups, tracks, asked, contacts, nodes, setup, loop)
+        found = _motionreport.summary(measured)
         if contacts:
-            report, found = motioncheck.contact_report(
-                [tracks[path] for path in contacts], setup, ground
-            )
-            result["contacts"] = report
-            issues.extend(found)
+            result["contacts"] = found.pop("contacts")
+        issues.extend(motioncheck.pop_issues(shown, setup))
+        issues.extend(measured.slides)
+        issues.extend(motioncheck.sunk_issues([tracks[path] for path in contacts], setup, ground))
         if loop:
             anchor = tracks[root] if root else world_track(len(frames))
-            info, found = motioncheck.loop_report(shown, anchor, setup, set(contacts))
+            info, seams = motioncheck.loop_report(shown, anchor, setup, set(contacts))
             result["loop"] = info
-            issues.extend(found)
+            issues.extend(seams)
     else:
         result["note"] = (
             "Motion checks need evenly spaced frames at most 2 apart, so only the keys were "
@@ -397,14 +399,9 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     known = [tracks[path] for path in nodes + hidden]
     issues = sort_issues(motioncheck.fold_children(issues, known))
     if even:
-        measured = _motionreport.measure(
-            clip, groups, tracks, asked, contacts, nodes, setup, loop, issues
-        )
-        found = _motionreport.summary(measured)
-        for name, entry in found.pop("contacts", {}).items():
-            result["contacts"][name].update(entry)
+        report = measured.report._replace(issues=issues)
         result.update(found)
-        if image and not measured.report.joints:
+        if image and not report.joints:
             names = [tracks[path].name for path in nodes]
             raise BridgeError(
                 f"No joint turns in frames {frame(frames[0])}:{frame(frames[-1])}, so the sheet "
@@ -417,10 +414,10 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
     if target:
-        result["saved"] = _motionreport.save(measured.report, target)
+        result["saved"] = _motionreport.save(report, target)
     if image:
         size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        result.update(_motionsheet.write(measured.report, size))
+        result.update(_motionsheet.write(report, size))
     if table:
         result["values"] = table
     elif bool_param(params, "values"):

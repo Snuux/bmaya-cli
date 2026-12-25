@@ -94,9 +94,35 @@ def turned(turn: Quat, point: Vec) -> Vec:
 def measured(
     motion: tuple[Skeleton, Rest, list[float]], loop: bool = True
 ) -> tuple[list[Contact], Cycle | None]:
+    ground = grounded(motion, loop=loop)
+    return ground.contacts, ground.cycle
+
+
+def grounded(
+    motion: tuple[Skeleton, Rest, list[float]],
+    contacts: tuple[str, ...] = ("foot_l", "foot_r"),
+    loop: bool = True,
+    clips: tuple[tuple[float, float], ...] = (),
+) -> gait.Ground:
+    """Every measurement here also checks that the issues say what the contacts say."""
     skeleton, rest, frames = motion
-    setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
-    return gait.measure(skeleton, rest, ["foot_l", "foot_r"], setup, loop)
+    setup = Setup(frames, spans(frames, list(clips)), 100.0, 1.0, 1, 30.0)
+    ground = gait.measure(skeleton, rest, list(contacts), setup, loop)
+    by_name = {contact.name: contact for contact in ground.contacts}
+    for issue in ground.slides:
+        contact, (first, last) = by_name[issue["node"]], issue["frames"]
+        assert any(start <= first and last <= end for start, end in contact.planted), issue
+        reached = contact.slide[frames.index(first) : frames.index(last) + 1]
+        assert issue["slide"] == round(max(reached), 2) <= round(max(contact.slide), 2), issue
+    return ground
+
+
+def moved(motion: tuple[Skeleton, Rest, list[float]], side: str, by: dict[int, Vec]) -> None:
+    """Shifts a foot in the frames named."""
+    for name in (f"foot_{side}", f"ball_{side}"):
+        points = motion[0][name].positions
+        for at, offset in by.items():
+            points[at] = gait.add(points[at], offset)
 
 
 @pytest.mark.parametrize("in_place", [False, True])
@@ -164,16 +190,141 @@ def test_a_foot_stands_from_heel_strike_to_toe_off() -> None:
 
 
 def test_a_toe_that_skims_the_ground_is_not_standing() -> None:
-    left, right = measured(walk(lift=1.0))[0]
-    assert left.share == right.share == pytest.approx(0.65, abs=0.04)
+    skeleton, rest, frames = walk(lift=1.0)
+    ankle, toe = skeleton["foot_l"], skeleton["ball_l"].positions
+    reach = gait.sub(REST["foot_l"], REST["ball_l"])
+    for at in range(20, 32):
+        heel_up = pitch(40.0 * math.sin(math.pi * (at - 19) / 13))
+        ankle.positions[at] = gait.add(toe[at], gait.rotate(heel_up, reach))
+        ankle.rotations[at] = heel_up
+    ground = grounded((skeleton, rest, frames))
+    assert max(place[1] for place in toe) < 3.1, "the toe stays within a hair of the ground"
+    assert ground.contacts[0].share == pytest.approx(0.62, abs=0.04)
+    assert not [issue for issue in ground.slides if issue["node"] == "foot_l"]
+
+
+def test_a_foot_dragged_flat_along_the_ground_slides() -> None:
+    motion = walk()
+    for name in ("foot_l", "ball_l"):
+        height = REST[name][1]
+        points = motion[0][name].positions
+        points[:] = [(x, height, z) for x, _, z in points]
+    ground = grounded(motion)
+    assert ground.contacts[0].share == 1.0 and ground.contacts[1].share < 0.7
+    (issue,) = ground.slides
+    assert issue["node"] == "foot_l" and issue["slide"] == pytest.approx(STRIDE, abs=1.0)
+
+
+def low_step(start: int) -> tuple[Skeleton, Rest, list[float]]:
+    """In 60 frames the left foot goes up fast, forward and slowly down flat in the ten frames
+    from `start`, through the end of the clip if need be; the right one stands still."""
+    motion = walk(count=60)
+    for name, node in motion[0].items():
+        x, y, z = REST[name]
+        for at in range(61):
+            lift, ahead = 0.0, 0.5 * at
+            if name in ("foot_l", "ball_l"):
+                landed, since = divmod(at - start, 60)
+                share = min(since / 10, 1.0)
+                lift = 4.0 * math.sin(math.pi * share**0.3)
+                ahead = 30.0 * (landed + share)
+            elif name in ("foot_r", "ball_r"):
+                ahead = 0.0
+            node.positions[at] = (x, y + lift, z + ahead)
+    return motion
+
+
+def test_a_step_that_lands_flat_is_no_slide() -> None:
+    ground = grounded(low_step(start=10), loop=False)
+    left, right = ground.contacts
+    assert left.planted == [(0.0, 10.0), (20.0, 60.0)] and right.share == 1.0
+    assert ground.slides == []
+
+
+def test_a_step_through_the_seam_of_a_loop_is_no_slide() -> None:
+    ground = grounded(low_step(start=53))
+    assert ground.contacts[0].planted == [(3.0, 53.0)] and ground.slides == []
 
 
 def test_a_jump_of_one_frame_does_not_split_a_stance() -> None:
-    skeleton, rest, frames = walk()
-    for name in ("foot_l", "ball_l"):
-        points = skeleton[name].positions
-        points[10:20] = [gait.add(point, (6.0, 0.0, 0.0)) for point in points[10:20]]
-    assert measured((skeleton, rest, frames))[0][0].planted == [(0.0, 19.0)]
+    motion = walk()
+    moved(motion, "l", dict.fromkeys(range(10, 20), (6.0, 1.0, 0.0)))
+    ground = grounded(motion)
+    left = ground.contacts[0]
+    assert left.planted == [(0.0, 19.0)] and ground.slides == []
+    assert left.slide[9] < 0.1 and left.slide[10] == left.slide[19] == pytest.approx(6.0, abs=0.1)
+
+
+def test_a_jerk_there_and_back_says_one_number_everywhere() -> None:
+    motion = walk()
+    moved(motion, "l", {10: (0.0, 0.0, 23.0)})
+    ground = grounded(motion)
+    left = ground.contacts[0]
+    (issue,) = ground.slides
+    assert issue["frames"] == [9, 11] and issue["slide"] == pytest.approx(23.0, abs=0.1)
+    assert left.planted == [(0.0, 19.0)] and max(left.slide) == left.slide[10]
+
+
+def test_a_foot_that_slides_faster_than_the_walk_is_caught() -> None:
+    motion = walk()
+    gone = {at: (0.0, 0.0, 5.0 * min(at - 6, 6)) for at in range(6, 20)}
+    moved(motion, "l", gone)
+    (issue,) = grounded(motion).slides
+    assert issue["frames"] == [6, 12] and issue["slide"] == pytest.approx(30.0, abs=0.1)
+    assert issue["speed"] == pytest.approx(5.0, abs=0.1)
+
+
+def test_one_contact_that_goes_along_with_the_body_slides() -> None:
+    frames = [float(at) for at in range(21)]
+    skeleton = {
+        name: Node(name, name, PARENTS[name], [(x, y, z + 3.0 * at) for at in frames], [STILL] * 21)
+        for name, (x, y, z) in REST.items()
+    }
+    rest = {name: Place(at, STILL) for name, at in REST.items()}
+    alone = grounded((skeleton, rest, frames), ("foot_l",), loop=False)
+    assert alone.belt == 0.0 and alone.contacts[0].share == 1.0
+    assert [(issue["slide"], issue["speed"]) for issue in alone.slides] == [(60, 3)]
+    both = grounded((skeleton, rest, frames), loop=False)
+    assert both.belt == pytest.approx(3.0) and both.slides == []
+
+
+def loose_walk_in_place(drift_from: int = 99) -> tuple[Skeleton, Rest, list[float]]:
+    """Two nodes with no skeleton: each goes back with the ground and up and over again."""
+    left: list[Vec] = []
+    right: list[Vec] = []
+    for at in range(21):
+        if at <= 10:
+            left.append((-2.0 * at, 0.0, 0.0))
+            right.append((-20.0 + 2.0 * at, 5.0 * math.sin(math.pi * at / 10), 10.0))
+        else:
+            left.append((-20.0 + 2.0 * (at - 10), 5.0 * math.sin(math.pi * (at - 10) / 10), 0.0))
+            right.append((-2.0 * (at - 10), 0.0, 10.0 + max(0, min(at, 17) - drift_from)))
+    paths = {"foot_l": left, "foot_r": right}
+    skeleton = {name: Node(name, name, "", path, [STILL] * 21) for name, path in paths.items()}
+    rest = {name: Place(path[0], STILL) for name, path in paths.items()}
+    return skeleton, rest, [float(at) for at in range(21)]
+
+
+def test_nodes_without_a_skeleton_on_a_treadmill() -> None:
+    ground = grounded(loose_walk_in_place())
+    assert ground.belt == pytest.approx(2.0) and ground.slides == []
+    left, right = ground.contacts
+    assert left.planted == [(0.0, 10.0)] and right.planted == [(10.0, 20.0)]
+    assert ground.cycle.stride == pytest.approx(40.0) and ground.cycle.leg == 0.0
+
+
+def test_a_foot_that_drifts_sideways_on_a_treadmill_slides() -> None:
+    assert grounded(loose_walk_in_place(drift_from=13)).slides == [
+        {"type": "foot_slide", "node": "foot_r", "frames": [13, 17], "slide": 4, "speed": 1}
+    ]
+
+
+def test_a_stance_does_not_go_on_into_the_next_clip() -> None:
+    motion = walk()
+    moved(motion, "l", dict.fromkeys(range(11, 33), (50.0, 0.0, 0.0)))
+    ground = grounded(motion, loop=False, clips=((0.0, 10.0), (11.0, 32.0)))
+    assert ground.contacts[0].planted == [(0.0, 10.0), (11.0, 19.0)]
+    assert max(ground.contacts[0].slide) < 0.1 and ground.slides == []
 
 
 def test_frames_two_apart_give_the_same_shares() -> None:
@@ -185,7 +336,7 @@ def test_frames_two_apart_give_the_same_shares() -> None:
 def test_a_leg_down_to_the_toe_is_as_long_as_one_down_to_the_ankle() -> None:
     skeleton, rest, frames = walk()
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
-    (toe,), _ = gait.measure(skeleton, rest, ["ball_l"], setup, True)
+    (toe,) = gait.measure(skeleton, rest, ["ball_l"], setup, True).contacts
     assert toe.leg.length == pytest.approx(80.0, abs=0.1)
 
 
@@ -208,7 +359,7 @@ def test_two_unlike_strides_are_one_cycle() -> None:
 def test_phase_starts_where_the_first_contact_lands() -> None:
     skeleton, rest, frames = walk()
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
-    _, cycle = gait.measure(skeleton, rest, ["foot_r", "foot_l"], setup, True)
+    cycle = gait.measure(skeleton, rest, ["foot_r", "foot_l"], setup, True).cycle
     assert cycle.phase[16] == 0.0 and cycle.phase[0] == 0.5 and cycle.phase[24] == 0.25
 
 
@@ -218,10 +369,10 @@ def test_without_a_loop_or_contacts_only_what_is_known_is_said() -> None:
     assert len(contacts) == 2 and cycle is None
     skeleton, rest, frames = motion
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
-    assert gait.measure(skeleton, rest, [], setup, False) == ([], None)
-    contacts, cycle = gait.measure(skeleton, rest, [], setup, True)
+    assert gait.measure(skeleton, rest, [], setup, False) == ([], None, 0.0, [])
+    contacts, cycle, *_ = gait.measure(skeleton, rest, [], setup, True)
     assert contacts == [] and (cycle.frames, cycle.stride, cycle.leg) == (32.0, STRIDE, 0.0)
-    assert gait.measure({}, {}, [], setup, True)[1].stride == 0.0
+    assert gait.measure({}, {}, [], setup, True).cycle.stride == 0.0
 
 
 def test_a_lone_node_that_never_moves_stands_all_the_time() -> None:
@@ -229,6 +380,6 @@ def test_a_lone_node_that_never_moves_stands_all_the_time() -> None:
     ball = Node("ball", "ball", "", [(0.0, 5.0, 0.0)] * 3, [STILL] * 3)
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
     rest = {"ball": Place((0.0, 5.0, 0.0), multiply(STILL, STILL))}
-    (contact,), cycle = gait.measure({"ball": ball}, rest, ["ball"], setup, True)
+    (contact,), cycle, *_ = gait.measure({"ball": ball}, rest, ["ball"], setup, True)
     assert contact.planted == [(0.0, 2.0)] and contact.share == 1.0 and contact.leg is None
     assert cycle.phase == [0.0, 0.5, 1.0]

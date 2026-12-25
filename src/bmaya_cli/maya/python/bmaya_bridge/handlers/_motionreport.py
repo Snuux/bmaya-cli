@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing
+from bmaya_bridge.handlers._common import listing, rnd
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -35,19 +35,25 @@ BUILT = "built"
 
 
 class Group(NamedTuple):
-    """One skeleton with what hangs in it, or one loose node with its parent. `rest` holds the
-    world matrix of each node at the rest pose, `source` says where that pose comes from."""
+    """One skeleton with the contacts that hang in it, or one loose node with its parent. `rest`
+    holds the world matrix of each node at the rest pose, `source` says where that pose comes
+    from."""
 
     parents: dict[str, str]
     rest: dict[str, om.MMatrix]
     source: str
+    loose: bool
 
 
 class Measured(NamedTuple):
-    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+    """`report` still lacks its issues; `slides` are those of the contacts. `rest` says which
+    pose the angles count from: "bind", "zero" or "built". `belt` is the speed of the ground in
+    scene units per frame."""
 
     report: Report
     rest: str
+    belt: float
+    slides: list[dict[str, Any]]
 
 
 def dag_parent(node: str) -> str:
@@ -132,31 +138,35 @@ def skeleton_group(top: str, others: list[str]) -> Group:
         if member not in rest:
             parent = parents[member]
             rest[member] = own[member] * rest[parent] if parent else own[member]
-    return Group(parents, rest, source)
+    return Group(parents, rest, source, False)
 
 
 def loose_group(node: str) -> Group:
     parent = dag_parent(node)
     if not parent:
-        return Group({node: ""}, {node: unturned(node)}, ZERO)
+        return Group({node: ""}, {node: unturned(node)}, ZERO, True)
     above = world_matrix(parent)
-    return Group({parent: "", node: parent}, {parent: above, node: unturned(node) * above}, ZERO)
+    rest = {parent: above, node: unturned(node) * above}
+    return Group({parent: "", node: parent}, rest, ZERO, True)
 
 
-def groups_of(needed: list[str], more: list[str]) -> list[Group]:
-    """The skeletons and the loose nodes behind the nodes; those behind `more` while they fit."""
+def groups_of(contacts: list[str], asked: list[str], more: list[str]) -> list[Group]:
+    """The skeletons and the loose nodes behind the nodes; those behind `more` while they fit.
+
+    Of the nodes that are not joints only a contact joins the skeleton it hangs in: a leg must
+    not depend on what else was named."""
     skeletons: dict[str, list[str]] = {}
     loose = []
-    for node in dict.fromkeys(needed + more):
+    for node in dict.fromkeys(contacts + asked + more):
         top = top_joint(node)
-        if top:
+        if top and (is_joint(node) or node in contacts):
             skeletons.setdefault(top, []).append(node)
         else:
             loose.append(node)
 
     groups = []
     total = 0
-    wanted = set(needed)
+    wanted = {*contacts, *asked}
     for top, nodes in skeletons.items():
         group = skeleton_group(top, nodes)
         total += len(group.parents)
@@ -165,6 +175,16 @@ def groups_of(needed: list[str], more: list[str]) -> list[Group]:
     for node in loose:
         groups.append(loose_group(node))
     return groups
+
+
+def body_size(groups: list[Group], tracks: dict[str, Track], contacts: list[str]) -> float:
+    """cm: the largest skeleton a contact belongs to, whatever nodes were named; 0 for none."""
+    sizes = [
+        reference_size([tracks[path].positions[0] for path in group.parents if is_joint(path)])
+        for group in groups
+        if group.parents.keys() & set(contacts)
+    ]
+    return max(sizes, default=0.0)
 
 
 def measure(
@@ -176,9 +196,9 @@ def measure(
     candidates: list[str],
     setup: Setup,
     loop: bool,
-    issues: list[dict[str, Any]],
 ) -> Measured:
     skeleton: dict[str, Node] = {}
+    bodies: dict[str, Node] = {}
     rest: dict[str, Place] = {}
     sources = []
     parts = []
@@ -199,14 +219,12 @@ def measure(
             if path not in skeleton:
                 skeleton[path] = nodes[path]
                 rest[path] = places[path]
+                # The parent of a loose node is no leg of it.
+                bodies[path] = nodes[path]._replace(parent="") if group.loose else nodes[path]
 
-    if contacts:
-        body = next(nodes for nodes, _, standing in parts if standing)
-        size = reference_size([node.positions[0] for node in body.values()])
-        setup = setup._replace(size=max(size, 1.0) if len(body) > 2 else setup.size)
     picked = asked
     if not picked:
-        legs = [path for path in contacts if len(limb(skeleton, rest, path)) > 1]
+        legs = [path for path in contacts if len(limb(bodies, rest, path)) > 1]
         known = [path for path in candidates if path in skeleton]
         picked = default_joints(skeleton, rest, legs, known)
 
@@ -218,15 +236,25 @@ def measure(
             continue
         joints += joint_angles(nodes, places, here, standing, setup, loop)
         counted_from = source
-    stances, cycle = gait.measure(skeleton, rest, contacts, setup, loop)
+    ground = gait.measure(bodies, rest, contacts, setup, loop)
 
     scene = cmds.file(query=True, sceneName=True, shortName=True)
     unit = cmds.currentUnit(query=True, linear=True)
     up = "z" if setup.up == 2 else "y"
     report = Report(
-        scene, clip, unit, up, setup.fps, setup.frames, loop, joints, stances, cycle, issues
+        scene,
+        clip,
+        unit,
+        up,
+        setup.fps,
+        setup.frames,
+        loop,
+        joints,
+        ground.contacts,
+        ground.cycle,
+        [],
     )
-    return Measured(motionreport.settled(report), counted_from)
+    return Measured(motionreport.settled(report), counted_from, ground.belt, ground.slides)
 
 
 def summary(measured: Measured) -> dict[str, Any]:
@@ -239,8 +267,13 @@ def summary(measured: Measured) -> dict[str, Any]:
         out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": measured.rest}
     if report.contacts:
         out["contacts"] = {
-            contact.name: motionreport.contact_entry(contact) for contact in report.contacts
+            contact.name: {
+                "lowest": rnd(min(contact.height), 2),
+                **motionreport.contact_entry(contact),
+            }
+            for contact in report.contacts
         }
+        out["contacts"]["treadmill_speed"] = rnd(measured.belt * report.fps, 2)
     if report.cycle:
         out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts))
     return out

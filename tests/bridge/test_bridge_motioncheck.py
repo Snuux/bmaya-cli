@@ -70,42 +70,12 @@ def test_steps_between_clips_are_not_compared() -> None:
     assert mc.spans(frames, [(40, 60)]) == [(0, 20)]
 
 
-def walk_in_place(drift_from: int = 99) -> tuple[mc.Track, mc.Track]:
-    left = []
-    right = []
-    for at in range(21):
-        if at <= 10:
-            left.append((-2.0 * at, 0.0, 0.0))
-            right.append((-20.0 + 2.0 * at, 5.0 * math.sin(math.pi * at / 10), 10.0))
-        else:
-            left.append((-20.0 + 2.0 * (at - 10), 5.0 * math.sin(math.pi * (at - 10) / 10), 0.0))
-            side = 10.0 + max(0, min(at, 17) - drift_from)
-            right.append((-2.0 * (at - 10), 0.0, side))
-    return track("|foot_l", left), track("|foot_r", right)
-
-
-def test_a_walk_in_place_has_a_treadmill_but_no_slide() -> None:
-    left, right = walk_in_place()
-    report, issues = mc.contact_report([left, right], setup(frames_to(20)), 0.0)
-    assert issues == []
-    assert report["treadmill_speed"] == 48
-    assert report["foot_l"] == {"lowest": 0}
-
-
-def test_a_planted_foot_that_drifts_sideways_slides() -> None:
-    left, right = walk_in_place(drift_from=13)
-    _, issues = mc.contact_report([left, right], setup(frames_to(20)), 0.0)
-    assert issues == [
-        {"type": "foot_slide", "node": "foot_r", "frames": [13, 17], "slide": 4, "speed": 1}
-    ]
-
-
 def test_a_foot_under_the_ground_is_reported() -> None:
     heights = [0.0] * 21
     heights[5] = -1.0
     heights[6] = -0.8
     foot = track("|foot", [(0.0, h, 0.0) for h in heights])
-    _, issues = mc.contact_report([foot], setup(frames_to(20)), 0.0)
+    issues = mc.sunk_issues([foot], setup(frames_to(20)), 0.0)
     assert issues == [{"type": "below_ground", "node": "foot", "frames": [5, 6], "depth": 1}]
 
 

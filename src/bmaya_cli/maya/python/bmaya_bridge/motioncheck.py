@@ -25,8 +25,6 @@ PLANT_HEIGHT = 0.02
 PLANT_RISE = 0.005
 SLIDE_SPEED = 0.004
 SLIDE_STEPS = 2
-STILL_SPEED = 0.001
-STILL_SHARE = 1.0 / 3.0
 SINK = 0.005
 LOOP_MOVE = 0.005
 LOOP_TURN = 2.0
@@ -227,48 +225,18 @@ def horizontal(vector: Vec, up: int) -> Vec:
     return (flat[0], flat[1], flat[2])
 
 
-def planted_steps(track: Track, setup: Setup) -> list[int]:
-    heights = [p[setup.up] for p in track.positions]
-    lowest = min(heights)
-    near = PLANT_HEIGHT * setup.size
+def level_steps(positions: list[Vec], setup: Setup) -> list[int]:
+    """The steps a node spends low and level: where a foot may be standing, guessed before its
+    sole and the speed of the ground are known. `gait` says when it stands."""
+    heights = [place[setup.up] for place in positions]
+    near = min(heights) + PLANT_HEIGHT * setup.size
     rise = PLANT_RISE * setup.size
-    planted = []
-    for index, following in steps_of(setup):
-        low = heights[index] - lowest < near and heights[following] - lowest < near
-        still = abs(heights[following] - heights[index]) / per_frame(setup, index) < rise
-        if low and still:
-            planted.append(index)
-    return planted
-
-
-def velocity(track: Track, setup: Setup, index: int) -> Vec:
-    moved = sub(track.positions[index + 1], track.positions[index])
-    frames = per_frame(setup, index)
-    return (moved[0] / frames, moved[1] / frames, moved[2] / frames)
-
-
-def treadmill(contacts: list[Track], setup: Setup, planted: dict[str, list[int]]) -> Vec:
-    """The ground's own speed for a cycle in place: the median planted-foot velocity.
-
-    One contact alone cannot tell a treadmill from a slide, so it gets none. Neither does a
-    character with feet that stand still in the world: there one foot that slides must not
-    pass half of its slide to the other.
-    """
-    if len(contacts) < 2:
-        return (0.0, 0.0, 0.0)
-    speeds = [
-        horizontal(velocity(track, setup, index), setup.up)
-        for track in contacts
-        for index in planted[track.path]
+    return [
+        index
+        for index, following in steps_of(setup)
+        if max(heights[index], heights[following]) < near
+        and abs(heights[following] - heights[index]) / per_frame(setup, index) < rise
     ]
-    still = sum(math.hypot(*speed) < STILL_SPEED * setup.size for speed in speeds)
-    if still >= STILL_SHARE * len(speeds):
-        return (0.0, 0.0, 0.0)
-    return (
-        median([v[0] for v in speeds]),
-        median([v[1] for v in speeds]),
-        median([v[2] for v in speeds]),
-    )
 
 
 def index_runs(indices: list[int]) -> list[list[int]]:
@@ -281,37 +249,10 @@ def index_runs(indices: list[int]) -> list[list[int]]:
     return grouped
 
 
-def contact_report(
-    contacts: list[Track], setup: Setup, ground: float
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    planted = {track.path: planted_steps(track, setup) for track in contacts}
-    belt = treadmill(contacts, setup, planted)
-    report: dict[str, Any] = {}
+def sunk_issues(contacts: list[Track], setup: Setup, ground: float) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     for track in contacts:
         heights = [p[setup.up] for p in track.positions]
-        report[track.name] = {"lowest": rnd(min(heights) * setup.unit)}
-
-        slides = []
-        for index in planted[track.path]:
-            drift = sub(horizontal(velocity(track, setup, index), setup.up), belt)
-            slides.append((index, math.hypot(*drift)))
-        sliding = [index for index, speed in slides if speed > SLIDE_SPEED * setup.size]
-        speeds = dict(slides)
-        for run in index_runs(sliding):
-            if len(run) < SLIDE_STEPS:
-                continue
-            total = sum(speeds[index] * per_frame(setup, index) for index in run)
-            issues.append(
-                {
-                    "type": "foot_slide",
-                    "node": track.name,
-                    "frames": [label(setup.frames[run[0]]), label(setup.frames[run[-1] + 1])],
-                    "slide": rnd(total * setup.unit),
-                    "speed": rnd(max(speeds[index] for index in run) * setup.unit),
-                }
-            )
-
         sunk = [i for i, h in enumerate(heights) if h < ground - SINK * setup.size]
         for run in index_runs(sunk):
             issues.append(
@@ -322,8 +263,7 @@ def contact_report(
                     "depth": rnd((ground - min(heights[i] for i in run)) * setup.unit),
                 }
             )
-    report["treadmill_speed"] = rnd(math.hypot(*belt) * setup.fps * setup.unit)
-    return report, issues
+    return issues
 
 
 def loop_report(

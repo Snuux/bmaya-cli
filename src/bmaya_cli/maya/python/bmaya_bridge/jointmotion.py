@@ -17,12 +17,11 @@ from bmaya_bridge.lodcheck import cross
 from bmaya_bridge.motioncheck import (
     Quat,
     Setup,
-    Track,
     Vec,
     conjugate,
     horizontal,
+    level_steps,
     multiply,
-    planted_steps,
     reference_size,
     turn,
 )
@@ -338,7 +337,7 @@ def trunk_line(skeleton: Skeleton, rig: Rig) -> tuple[str, str] | None:
 def planted_flat(node: Node, setup: Setup) -> tuple[Quat, int] | None:
     """How a foot or a toe lies when it stands: the middle tilt of its planted frames, with
     the heading of the first of them, and which frame that is."""
-    steps = planted_steps(Track(node.path, node.name, node.positions, node.rotations), setup)
+    steps = level_steps(node.positions, setup)
     if not steps:
         return None
     first = node.rotations[steps[0]]

@@ -199,6 +199,18 @@ def check_motion_ik_walk() -> str:
     return f"IK walk: stride {cycle['stride']}, knee {min(knee):.1f}..{max(knee):.1f}"
 
 
+def check_motion_contacts_without_a_skeleton() -> str:
+    build_skeleton()
+    walk_on_handles()
+    handles = cmds.ls(type="ikHandle")
+    cmds.group(handles, name="controls")
+    report = call("get_motion", names="controls", loop=True, contacts=",".join(handles))
+    left, right = (report["contacts"][name] for name in handles)
+    assert left["planted"] == [[0, 15]] and right["planted"] == [[0, 3], [12, 24]], (left, right)
+    assert report["cycle"]["stride"] == STRIDE and "leg" not in report["cycle"], report["cycle"]
+    return f"two IK handles walk {report['cycle']['stride']} a cycle"
+
+
 def bent(top: list[float], middle: list[float], end: list[float]) -> float:
     upper, lower, whole = math.dist(top, middle), math.dist(middle, end), math.dist(top, end)
     cosine = (upper**2 + lower**2 - whole**2) / (2.0 * upper * lower)
@@ -382,6 +394,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion angles", check_motion_angles),
     ("motion any orient", check_motion_same_for_any_orient),
     ("motion ik walk", check_motion_ik_walk),
+    ("motion without a skeleton", check_motion_contacts_without_a_skeleton),
     ("motion constraint", check_motion_constraint_drives_a_joint),
     ("motion rest from the skin", check_motion_rest_from_the_skin),
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
