@@ -6,6 +6,7 @@ Pure Python: no maya import. Lengths are scene units, angles degrees, times fram
 
 from __future__ import annotations
 
+import re
 from typing import Any, NamedTuple
 
 FORMAT = "bmaya-motion"
@@ -90,6 +91,33 @@ def to_dict(report: Report) -> dict[str, Any]:
     ]
     data["cycle"] = report.cycle._asdict() if report.cycle else None
     return {"format": FORMAT, "version": VERSION, **data}
+
+
+def column(name: str) -> str:
+    return re.sub(r"\W+", "_", name).strip("_")
+
+
+def table(report: Report) -> list[list[str | float]]:
+    """A header and one row per frame, each column with its unit in its name."""
+    columns: dict[str, list[float]] = {
+        "frame": report.frames,
+        "time_s": [(at - report.frames[0]) / report.fps for at in report.frames],
+    }
+    if report.cycle:
+        columns["phase"] = report.cycle.phase
+    for joint in report.joints:
+        name = column(joint.name) + ("_ground" if joint.kind == "ground" else "")
+        columns[f"{name}_deg"] = joint.angle
+        columns[f"{name}_deg_s"] = joint.speed
+    for contact in report.contacts:
+        name = column(contact.name)
+        columns[f"{name}_height_{report.unit}"] = contact.height
+        columns[f"{name}_slide_{report.unit}"] = contact.slide
+        columns[f"{name}_planted"] = [
+            int(any(first <= at <= last for first, last in contact.planted)) for at in report.frames
+        ]
+    rows = zip(*columns.values(), strict=True)
+    return [list(columns), *([round(value, 4) for value in row] for row in rows)]
 
 
 def from_dict(data: dict[str, Any]) -> Report:

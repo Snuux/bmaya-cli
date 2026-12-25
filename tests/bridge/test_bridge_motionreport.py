@@ -24,6 +24,25 @@ def test_every_list_per_frame_is_as_long_as_the_frames() -> None:
     assert len(report.cycle.phase) == count
 
 
+def test_the_table_has_a_row_per_frame_and_units_in_its_names() -> None:
+    header, *rows = motionreport.table(motion_sample.walk())
+    assert len(rows) == 33 and {len(row) for row in rows} == {len(header)}
+    assert header[:5] == ["frame", "time_s", "phase", "thigh_l_deg", "thigh_l_deg_s"]
+    assert {"foot_l_ground_deg", "foot_l_height_cm", "foot_l_slide_cm"} <= set(header)
+    planted = header.index("foot_l_planted")
+    assert [row[planted] for row in rows] == [1] * 20 + [0] * 13
+    bare, *_ = motionreport.table(motion_sample.punch())
+    assert bare == [
+        "frame",
+        "time_s",
+        "upperarm_r_deg",
+        "upperarm_r_deg_s",
+        "lowerarm_r_deg",
+        "lowerarm_r_deg_s",
+    ]
+    assert motionreport.column("mixamorig:LeftLeg") == "mixamorig_LeftLeg"
+
+
 @pytest.mark.parametrize(
     ("change", "why"),
     [
