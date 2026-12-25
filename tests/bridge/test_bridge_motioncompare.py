@@ -296,6 +296,13 @@ def test_joints_oriented_anew_are_still_one_skeleton() -> None:
     assert knee["off"] == -12 and knee["sample"]["max"] == 72
 
 
+def test_a_built_pose_is_noticed_beside_another_skeleton() -> None:
+    clip = rig_report(rigs.walk(), 25, {})._replace(rest="built, zero")
+    lean = {"thigh_l": [rigs.toward(rigs.DOWN, rigs.FORWARD, 1.0)]}
+    found = against(clip, rig_report(rigs.walk(), 25, lean)._replace(rest="zero"))
+    assert all(entry["off"] == 0 for entry in found["joints"]["items"]), found["joints"]
+
+
 def test_what_is_out_is_told_from_the_numbers_before_they_are_rounded() -> None:
     def slid(slide: float) -> Report:
         walk = motion_sample.walk()

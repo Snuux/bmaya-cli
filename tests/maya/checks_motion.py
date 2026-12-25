@@ -374,6 +374,25 @@ def check_motion_says_when_a_file_cannot_be_written() -> str:
     return "a file held open keeps what it had and leaves nothing beside it"
 
 
+def check_motion_rest_of_every_skeleton() -> str:
+    build_skeleton()
+    mesh = cmds.polyCube(width=30, height=120, depth=10)[0]
+    cmds.move(0, 60, 0, mesh)
+    cmds.skinCluster("hips", "thigh_l", "calf_l", mesh, toSelectedBones=True)
+    key_walk()
+    door = cmds.group(empty=True, name="door", parent=cmds.group(empty=True, name="frame"))
+    cmds.setKeyframe(door, attribute="rotateY", time=0, value=0)
+    cmds.setKeyframe(door, attribute="rotateY", time=10, value=-90)
+    asked = {"names": "hips", "frames": "0:24"}
+    rests = {
+        joints: call("get_motion", joints=joints, **asked)["joints"]["rest"]
+        for joints in ("calf_l", "door", "calf_l,door", "door,calf_l")
+    }
+    assert rests.pop("calf_l") == "bind" and rests.pop("door") == "zero", rests
+    assert set(rests.values()) == {"bind, zero"}, rests
+    return "a knee and a door say both poses they count from"
+
+
 def check_motion_in_metres() -> str:
     build_skeleton()
     key_walk()
@@ -479,6 +498,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
     ("motion picks and saves", check_motion_picks_and_saves),
     ("motion file held open", check_motion_says_when_a_file_cannot_be_written),
+    ("motion rest of every skeleton", check_motion_rest_of_every_skeleton),
     ("motion in metres", check_motion_in_metres),
     ("motion sheet says the same", check_motion_sheet_says_the_same),
     ("motion sheet refuses", check_motion_sheet_refuses),

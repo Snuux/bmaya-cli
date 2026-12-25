@@ -100,7 +100,8 @@ class Cycle(NamedTuple):
 
 
 class Report(NamedTuple):
-    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+    """`rest` says which pose the angles count from: "bind", "zero" or "built", or several of
+    them, as in "bind, zero", when the joints are on more than one skeleton."""
 
     scene: str
     clip: str

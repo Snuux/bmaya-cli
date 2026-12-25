@@ -263,7 +263,7 @@ def skeleton_of(report: Report, other: Report, pairs: list[Joint | None]) -> str
     if not in_axes:
         named_alike = all(bare(ours.name) == bare(theirs.name) for ours, theirs in both)
         return "bones" if named_alike else ""
-    if "built" not in (report.rest, other.rest) and same_bones(at_rest):
+    if "built" not in report.rest + other.rest and same_bones(at_rest):
         return "rest"
     return "bones" if same_bones(in_axes) else ""
 

@@ -242,14 +242,15 @@ def measure(
 
     joints = []
     bodies = []
-    counted_from = ZERO
+    counted_from: list[str] = []
     for (nodes, places, standing), source in zip(parts, sources, strict=True):
         here = [path for path in picked if path in nodes and skeleton[path] is nodes[path]]
         if not here:
             continue
         joints += joint_angles(nodes, places, here, standing, setup, loop)
         bodies.append(Body(nodes, places, here, standing))
-        counted_from = source
+        if source not in counted_from:
+            counted_from.append(source)
     ground = gait.measure(legged, rest, contacts, setup, loop)
 
     scene = cmds.file(query=True, sceneName=True, shortName=True)
@@ -263,7 +264,7 @@ def measure(
         setup.fps,
         setup.frames,
         loop,
-        counted_from,
+        ", ".join(counted_from) or ZERO,
         joints,
         ground.contacts,
         ground.cycle,

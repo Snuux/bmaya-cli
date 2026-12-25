@@ -73,7 +73,7 @@ Which joints: the legs of the `--contacts` (hip, knee, ankle, and the tilt of th
 
 What an angle means:
 
-- 0 is the rest pose. `rest` in the reply says where that pose comes from: `bind`, the pose the skin was bound in; `zero`, all rotate values at 0; `built`, for a skeleton that has neither, a pose made up from its bones: limbs straight down, feet flat on the ground.
+- 0 is the rest pose. `rest` in the reply says where that pose comes from: `bind`, the pose the skin was bound in; `zero`, all rotate values at 0; `built`, for a skeleton that has neither, a pose made up from its bones: limbs straight down, feet flat on the ground. With joints of several skeletons it names each of them: `bind, zero`.
 - Bending is positive: a knee or an elbow that bends, a thigh or an arm that swings forward, toes that come up, a back or a head that leans forward. For the foot against the ground, heel up is positive.
 - The angle comes from the world poses, so it is the same whichever way the local axes point, and whether keys, IK or a constraint turn the joint. Left and right read alike.
 - A joint that turns about several axes gives the part of its turn about its bending axis. The JSON file has the whole turn as well.
