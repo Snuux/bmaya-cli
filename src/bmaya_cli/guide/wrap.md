@@ -57,7 +57,7 @@ bmaya wrap hand scan -o check.png
 bmaya wrap hand scan --onto "scan.f[2000:5200]" -o check.png    # you know where: faces of TARGET, or a set of them
 ```
 
-BASE finds its place, turn and size by its shape; `fit.how` says `part`. When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose.
+BASE finds its place, turn and size by its shape; `fit.how` says `part`. A left hand goes onto the left hand of the figure; for the right one wrap a mirrored copy (`bmaya mirror hand --name hand_r`). When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose.
 
 **Clothes or hair onto another shape of the same thing** (a skirt onto a sculpted skirt, a hair cap onto a hair lump)
 
