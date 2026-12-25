@@ -209,6 +209,8 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
             missing.append("--frames/--clip")
     if command == "get_motion" and params["image"] and "path" not in result:
         missing.append("-o")
+    if command == "get_motion" and params["against"] and "against" not in result:
+        missing.append("--against")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
         missing.remove("--zone")
     if missing:
@@ -1007,6 +1009,12 @@ def cmd_motion(args: argparse.Namespace) -> int:
             "--save writes .json or .csv.",
             "walk.json holds the whole report, walk.csv one row per frame.",
         )
+    against = [name.strip() for name in args.against.split(",") if name.strip()]
+    if any(name.lower().endswith(".csv") for name in against):
+        raise usage(
+            "--against reads the .json that --save writes, not the .csv.",
+            "bmaya motion root --clip walk --save before.json",
+        )
     params = {
         "names": ",".join(args.names),
         "frames": args.frames,
@@ -1018,6 +1026,9 @@ def cmd_motion(args: argparse.Namespace) -> int:
         "attrs": args.attrs,
         "joints": args.joints,
         "save": absolute(args.save) if args.save else "",
+        "against": ",".join(
+            absolute(name) if name.lower().endswith(".json") else name for name in against
+        ),
         "image": bool(args.output),
         "max_size": args.size,
     }

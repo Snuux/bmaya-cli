@@ -5,9 +5,9 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge import framespec, motioncheck, motionlayout
+from bmaya_bridge import framespec, motioncheck, motioncompare, motionlayout
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _motionreport, _motionsheet, _sampling
+from bmaya_bridge.handlers import _motionagainst, _motionreport, _motionsheet, _sampling
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
@@ -25,6 +25,7 @@ from bmaya_bridge.handlers._common import (
 )
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
+from bmaya_bridge.motionreport import Report
 
 MAX_NODES = 200
 MAX_FRAMES = 1000
@@ -296,6 +297,21 @@ def attr_values(nodes: list[str], frames: list[float], attrs: list[str]) -> dict
     return {"frames": framespec.as_spec(picked), "nodes": table}
 
 
+def sampled_tracks(
+    paths: list[str], frames: list[float], deadline: float
+) -> dict[str, motioncheck.Track]:
+    poses = _sampling.sample_poses(paths, frames, deadline)
+    return {
+        path: motioncheck.Track(
+            path,
+            display_name(path),
+            [pose.position for pose in poses[index]],
+            [pose.rotation for pose in poses[index]],
+        )
+        for index, path in enumerate(paths)
+    }
+
+
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     target = text_param(params, "save")
     image = bool_param(params, "image")
@@ -313,7 +329,9 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     hidden = [path for path in [root] + contacts if path and path not in nodes]
     step = framespec.uniform_step(frames)
     even = bool(step) and step <= MOTION_STEP
-    if not even and (asked or target or image):
+    against = split_names(text_param(params, "against"))
+    samples = _motionagainst.named(against, clip, step, MAX_FRAMES)
+    if not even and (asked or target or image or samples):
         raise BridgeError(
             "Joint angles need evenly spaced frames at most 2 apart.",
             hint="Use --frames A:B, --frames A:B:2 or --clip NAME.",
@@ -323,17 +341,8 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     paths = unique(nodes + hidden + parts)
     attrs = split_names(text_param(params, "attrs"))
     with scene_kept():
-        poses = _sampling.sample_poses(paths, frames, _sampling.deadline_after())
+        tracks = sampled_tracks(paths, frames, _sampling.deadline_after())
         table = attr_values(nodes, frames, attrs) if attrs else None
-    tracks = {
-        path: motioncheck.Track(
-            path,
-            display_name(path),
-            [pose.position for pose in poses[index]],
-            [pose.rotation for pose in poses[index]],
-        )
-        for index, path in enumerate(paths)
-    }
     shown = [tracks[path] for path in nodes]
 
     all_clips = [(float(c["range"][0]), float(c["range"][1])) for c in clips()]
@@ -394,6 +403,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     window = (frames[0], frames[-1])
     issues.extend(motioncheck.key_issues(curves, window, all_clips or [anim_range], near))
 
+    compared = None
     known = [tracks[path] for path in nodes + hidden]
     issues = sort_issues(motioncheck.fold_children(issues, known))
     if even:
@@ -404,6 +414,19 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         for name, entry in found.pop("contacts", {}).items():
             result["contacts"][name].update(entry)
         result.update(found)
+        if samples:
+
+            def measure_clip(name: str, at: list[float], deadline: float) -> Report:
+                with scene_kept():
+                    moves = sampled_tracks(parts, at, deadline)
+                whole = setup._replace(frames=at, spans=[(0, len(at) - 1)])
+                return _motionreport.measure(
+                    name, groups, moves, measured.picked, contacts, nodes, whole, loop, []
+                ).report
+
+            reports = _motionagainst.reports(samples, measure_clip)
+            compared = motioncompare.compare(measured.report, reports)
+            result["against"] = motioncompare.summary(measured.report, compared)
         if image and not measured.report.joints:
             names = [tracks[path].name for path in nodes]
             raise BridgeError(
@@ -420,7 +443,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         result["saved"] = _motionreport.save(measured.report, target)
     if image:
         size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        result.update(_motionsheet.write(measured.report, size))
+        result.update(_motionsheet.write(measured.report, size, compared))
     if table:
         result["values"] = table
     elif bool_param(params, "values"):
