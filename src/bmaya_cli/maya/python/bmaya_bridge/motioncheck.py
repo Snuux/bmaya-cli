@@ -105,24 +105,28 @@ def reference_size(points: list[Vec]) -> float:
 
 
 def spans(frames: list[float], clip_ranges: list[tuple[float, float]]) -> list[tuple[int, int]]:
-    """Index spans of frames to check as one piece each: one per clip the frames cover.
-
-    Steps that cross from one clip into the next are never compared, and frames between
-    clips are left out. Without clips the whole range is one span.
+    """Index spans of frames to check as one piece each. Together they cover the whole range;
+    it is only cut where one clip ends and where the next one begins, and the steps over the
+    cuts are never compared.
     """
-    whole = [(0, len(frames) - 1)] if len(frames) > 1 else []
-    found = []
-    for start, end in sorted(clip_ranges):
-        inside = [i for i, at in enumerate(frames) if start - 1e-6 <= at <= end + 1e-6]
-        if len(inside) > 1:
-            found.append((inside[0], inside[-1]))
     merged: list[tuple[int, int]] = []
-    for first, last in found:
-        if merged and first < merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(last, merged[-1][1]))
+    for start, end in sorted(clip_ranges):
+        within = [i for i, at in enumerate(frames) if start - 1e-6 <= at <= end + 1e-6]
+        if not within:
+            continue
+        if merged and within[0] < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(within[-1], merged[-1][1]))
         else:
-            merged.append((first, last))
-    return merged or whole
+            merged.append((within[0], within[-1]))
+
+    pieces = []
+    start = 0
+    for (_, end), (begin, _) in zip(merged, merged[1:], strict=False):
+        pieces += [(start, end), (end + 1, begin - 1)]
+        start = begin
+    pieces.append((start, len(frames) - 1))
+    whole = [(0, len(frames) - 1)] if len(frames) > 1 else []
+    return [(first, last) for first, last in pieces if first < last] or whole
 
 
 def steps_of(setup: Setup) -> list[tuple[int, int]]:

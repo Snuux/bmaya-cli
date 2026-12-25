@@ -378,6 +378,7 @@ def measure(
     walk = read_walk(skeleton, rest, chains, setup)
     origin = skeleton[chains[contacts[0]][0]].positions[0]
     steps = len(setup.frames) - 1
+    compared = sum(motioncheck.per_frame(setup, index) for index, _ in motioncheck.steps_of(setup))
 
     found = []
     slides = []
@@ -408,7 +409,7 @@ def measure(
                     (setup.frames[run[0]], setup.frames[run[-1] + 1])
                     for run in motioncheck.index_runs(sorted(standing))
                 ],
-                time_down / whole,
+                time_down / compared,
                 slide,
                 leg,
             )

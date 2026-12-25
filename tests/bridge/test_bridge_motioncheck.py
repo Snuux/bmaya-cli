@@ -79,6 +79,15 @@ def test_steps_between_clips_are_not_compared() -> None:
     assert mc.spans(frames, [(40, 60)]) == [(0, 20)]
 
 
+def test_the_whole_range_is_checked_whatever_the_clips_cover() -> None:
+    frames = frames_to(40)
+    assert mc.spans(frames, [(10, 20)]) == [(0, 40)]
+    assert mc.spans(frames, [(5, 10), (20, 30)]) == [(0, 10), (11, 19), (20, 40)]
+    assert mc.spans(frames, [(5, 10), (12, 30)]) == [(0, 10), (12, 40)]
+    assert mc.spans(frames[:12], [(0, 10), (11, 30)]) == [(0, 10)], "frame 11 is the next clip"
+    assert mc.spans([10.0, 11.0], [(0, 10), (11, 20)]) == [(0, 1)]
+
+
 def test_a_foot_under_the_ground_is_reported() -> None:
     heights = [0.0] * 21
     heights[5] = -1.0

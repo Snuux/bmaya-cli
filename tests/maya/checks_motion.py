@@ -393,6 +393,19 @@ def check_motion_rest_of_every_skeleton() -> str:
     return "a knee and a door say both poses they count from"
 
 
+def check_motion_measures_the_whole_range() -> str:
+    build_skeleton()
+    key_walk()
+    asked = {"loop": True, "contacts": "foot_l,foot_r"}
+    plain = saved("whole.json", **asked)
+    added = call("edit_clip", name="part", add="6:12")
+    assert added["range"] == [6, 12], added
+    parted = saved("parted.json", **asked)
+    for name in ("joints", "contacts", "cycle"):
+        assert parted[name] == plain[name], name
+    return "a clip over a part of the range changes no number"
+
+
 def check_motion_in_metres() -> str:
     build_skeleton()
     key_walk()
@@ -499,6 +512,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion picks and saves", check_motion_picks_and_saves),
     ("motion file held open", check_motion_says_when_a_file_cannot_be_written),
     ("motion rest of every skeleton", check_motion_rest_of_every_skeleton),
+    ("motion whole range", check_motion_measures_the_whole_range),
     ("motion in metres", check_motion_in_metres),
     ("motion sheet says the same", check_motion_sheet_says_the_same),
     ("motion sheet refuses", check_motion_sheet_refuses),

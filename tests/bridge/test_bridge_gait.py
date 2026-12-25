@@ -354,6 +354,16 @@ def test_a_stance_does_not_go_on_into_the_next_clip() -> None:
     assert max(ground.contacts[0].slide) < 0.1 and ground.slides == []
 
 
+def test_a_clip_over_a_part_of_the_range_changes_nothing() -> None:
+    whole = grounded(walk())
+    assert grounded(walk(), clips=((8.0, 14.0),)) == whole
+    still = [
+        contact.share
+        for contact in grounded(low_step(10), clips=((0.0, 20.0), (21.0, 60.0))).contacts
+    ]
+    assert still[1] == 1.0, "a step no one compared is no time off the ground"
+
+
 def test_frames_two_apart_give_the_same_shares() -> None:
     skeleton, rest, frames = walk()
     contacts, cycle = measured((skeleton, rest, [2.0 * at for at in frames]))

@@ -67,7 +67,7 @@ bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save walk.csv
 | `contacts` | Per contact the frames it stands (`planted`), the `share` of the time it stands, and `slide`: how far it slipped in one stance, in scene units. |
 | `cycle` | With `--loop`: length in frames and seconds, the `stride`, the `leg` length at rest and `stride_to_leg`. A clip that repeats the cycle several times gives one cycle. |
 
-A clip without a cycle or without contacts has no such fields.
+A clip without a cycle or without contacts has no such fields. All the frames you name are measured, also those outside every clip; only the step from one clip into the next is not compared.
 
 Which joints: the legs of the `--contacts` (hip, knee, ankle, and the tilt of the foot against the ground), else up to 8 joints that turn most. `--joints upperarm_r,lowerarm_r` names others; `*` and `?` work.
 
