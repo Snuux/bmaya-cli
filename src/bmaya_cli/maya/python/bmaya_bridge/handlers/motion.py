@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from typing import Any, NamedTuple
 
 from maya import cmds
@@ -318,6 +319,56 @@ def sampled_tracks(
     }
 
 
+def animation_range() -> tuple[float, float]:
+    return (
+        cmds.playbackOptions(query=True, animationStartTime=True),
+        cmds.playbackOptions(query=True, animationEndTime=True),
+    )
+
+
+def head(
+    setup: motioncheck.Setup, clip: str, step: float, near: list[tuple[float, float]]
+) -> dict[str, Any]:
+    """What the numbers of a reply are about and how they were judged."""
+    first, last = setup.frames[0], setup.frames[-1]
+    result: dict[str, Any] = {"range": [frame(first), frame(last)]}
+    if clip:
+        result["clip"] = clip
+    result.update(
+        {
+            "step": frame(step) if step else "uneven",
+            "fps": frame(setup.fps),
+            "unit": cmds.currentUnit(query=True, linear=True),
+            "up": "z" if setup.up == 2 else "y",
+            "size": motioncheck.in_scene(setup.size, setup.unit),
+            "limits": motioncheck.limits(setup.size, setup.unit),
+        }
+    )
+    if len(near) > 1:
+        result["clips_checked"] = [[frame(a), frame(b)] for a, b in near]
+    return result
+
+
+def node_stats(
+    tracks: list[motioncheck.Track], setup: motioncheck.Setup, total: int
+) -> dict[str, Any]:
+    stats = [motioncheck.track_stats(track, setup) for track in tracks]
+    stats.sort(key=lambda entry: -entry["path"])
+    found = listing(stats, NODE_LIMIT)
+    if total > MAX_NODES:
+        found.update({"sampled": MAX_NODES, "total": total})
+    return found
+
+
+def nothing_to_draw(report: Report, names: list[str]) -> BridgeError:
+    first, last = frame(report.frames[0]), frame(report.frames[-1])
+    return BridgeError(
+        f"No joint turns in frames {first}:{last}, so the sheet has nothing to draw.",
+        hint=f"Name joints to draw with --joints (checked here: {few(names, 5)}), or what "
+        "touches the ground with --contacts. The numbers need no -o.",
+    )
+
+
 def sheet(params: dict[str, Any], drawn: Drawn) -> dict[str, Any]:
     _, _, measured, compared, ground = drawn
     report = measured.report
@@ -395,30 +446,10 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         frames, motioncheck.spans(frames, near), size, unit, _sampling.up_index(), fps()
     )
 
-    result: dict[str, Any] = {"range": [frame(frames[0]), frame(frames[-1])]}
-    if clip:
-        result["clip"] = clip
-    result.update(
-        {
-            "step": frame(step) if step else "uneven",
-            "fps": frame(fps()),
-            "unit": cmds.currentUnit(query=True, linear=True),
-            "up": "z" if setup.up == 2 else "y",
-            "size": motioncheck.in_scene(size, unit),
-            "limits": motioncheck.limits(size, unit),
-        }
-    )
-    if len(near) > 1:
-        result["clips_checked"] = [[frame(a), frame(b)] for a, b in near]
+    result = head(setup, clip, step, near)
+    result["nodes"] = {**node_stats(shown, setup, sampled_total), "source": source}
 
     issues: list[dict[str, Any]] = []
-    stats = [motioncheck.track_stats(track, setup) for track in shown]
-    stats.sort(key=lambda entry: -entry["path"])
-    result["nodes"] = {**listing(stats, NODE_LIMIT), "source": source}
-    if sampled_total > MAX_NODES:
-        result["nodes"]["sampled"] = MAX_NODES
-        result["nodes"]["total"] = sampled_total
-
     if even:
         measured = _motionreport.measure(clip, groups, tracks, asked, contacts, nodes, setup, loop)
         found = _motionreport.summary(measured)
@@ -439,16 +470,12 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         )
 
     curves = [data for data in map(curve_data, driver_curves(nodes, source)) if data]
-    anim_range = (
-        cmds.playbackOptions(query=True, animationStartTime=True),
-        cmds.playbackOptions(query=True, animationEndTime=True),
-    )
     window = (frames[0], frames[-1])
-    issues.extend(motioncheck.key_issues(curves, window, all_clips or [anim_range], near))
-
-    compared = None
+    issues.extend(motioncheck.key_issues(curves, window, all_clips or [animation_range()], near))
     known = [tracks[path] for path in nodes + hidden]
     issues = sort_issues(motioncheck.fold_children(issues, known))
+
+    compared = None
     if even:
         report = measured.report._replace(issues=issues)
         result.update(found)
@@ -469,19 +496,11 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
             reports = _motionagainst.reports(samples, measure_clip)
             compared = motioncompare.compare(report, reports)
             result["against"] = motioncompare.summary(report, compared)
-        if image and not report.joints:
-            names = [tracks[path].name for path in nodes]
-            raise BridgeError(
-                f"No joint turns in frames {frame(frames[0])}:{frame(frames[-1])}, so the sheet "
-                "has nothing to draw.",
-                hint=f"Name joints to draw with --joints (checked here: {few(names, 5)}), or what "
-                "touches the ground with --contacts. The numbers need no -o.",
-            )
-    counts: dict[str, int] = {}
-    for issue in issues:
-        counts[issue["type"]] = counts.get(issue["type"], 0) + 1
-    result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
+    counts = Counter(issue["type"] for issue in issues)
+    result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": dict(counts)}
     if image:
+        if not report.joints:
+            raise nothing_to_draw(report, [tracks[path].name for path in nodes])
         whole = measured._replace(report=report)
         drawn = Drawn(folder, dict(result), whole, compared, ground)
         result.update(film_chunk(params, drawn, until) if folder else sheet(params, drawn))

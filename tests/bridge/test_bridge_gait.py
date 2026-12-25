@@ -231,7 +231,7 @@ def test_a_walk_up_or_down_a_slope_stands_as_on_a_flat_floor() -> None:
         ground = grounded(uphill(walk(cycles=3), lambda z, rise=rise: rise * z))
         for level, sloped in zip(flat.contacts, ground.contacts, strict=True):
             assert sloped.planted == level.planted and sloped.share == level.share
-        assert ground.slides == [] and ground.belt == 0.0
+        assert ground.slides == [] and ground.belt == gait.STILL
         assert ground.cycle.frames == 32.0 and ground.cycle.stride == flat.cycle.stride
 
 
@@ -274,7 +274,7 @@ def test_beside_a_leg_held_up_a_foot_that_never_steps_slides() -> None:
         gone = 1.0 if name in ("foot_r", "ball_r") else 0.0
         node.positions[:] = [(x, y + lift, z + gone * at) for at in motion[2]]
     ground = grounded(motion, loop=False)
-    assert ground.belt == 0.0 and [issue["slide"] for issue in ground.slides] == [32]
+    assert ground.belt == gait.STILL and [issue["slide"] for issue in ground.slides] == [32]
 
 
 def test_a_toe_that_skims_the_ground_is_not_standing() -> None:
