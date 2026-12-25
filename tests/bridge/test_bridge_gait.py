@@ -454,6 +454,35 @@ def test_two_unlike_strides_are_one_cycle() -> None:
     assert len(contacts[0].planted) == 2 and cycle.frames == 64
 
 
+def test_a_leg_dragged_along_does_not_hide_the_cycle() -> None:
+    motion = walk(cycles=2)
+    for name in ("foot_l", "ball_l"):
+        x, y, z = REST[name]
+        motion[0][name].positions[:] = [
+            (x, y, z + STRIDE * at / 32 + 8.0 * math.sin(math.tau * at / 32)) for at in motion[2]
+        ]
+    contacts, cycle = measured(motion)
+    assert contacts[0].share == 1.0
+    assert cycle.frames == 32 and cycle.stride == pytest.approx(STRIDE, abs=0.5)
+
+
+@pytest.mark.parametrize("scale, frames", [(1.0, 20.0), (3.0, 40.0)])
+def test_nodes_without_a_skeleton_have_a_cycle_when_they_come_back(
+    scale: float, frames: float
+) -> None:
+    skeleton, rest, _ = loose_walk_in_place()
+    twice = {
+        name: node._replace(
+            positions=node.positions[:-1] + [(x, scale * y, z) for x, y, z in node.positions],
+            rotations=[STILL] * 41,
+        )
+        for name, node in skeleton.items()
+    }
+    ground = grounded((twice, rest, [float(at) for at in range(41)]))
+    assert [len(contact.planted) for contact in ground.contacts] == [2, 2]
+    assert ground.cycle.frames == frames
+
+
 def test_phase_starts_where_the_first_contact_lands() -> None:
     skeleton, rest, frames = walk()
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)

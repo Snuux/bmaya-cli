@@ -313,7 +313,10 @@ def through_seam(standing: Collection[int], steps: int) -> bool:
 
 
 def landings(standing: Collection[int], steps: int, loop: bool) -> list[int]:
-    """The steps a stance begins with; one that only goes on through the seam is no landing."""
+    """The steps a stance begins with; one that only goes on through the seam is no landing, and
+    a foot that never leaves the ground of a loop has none."""
+    if loop and len(standing) == steps:
+        return []
     starts = [run[0] for run in motioncheck.index_runs(sorted(standing))]
     return starts[1:] if loop and through_seam(standing, steps) else starts
 
@@ -421,12 +424,16 @@ def strides(
     skeleton: Skeleton, chains: dict[str, list[str]], counts: list[int], setup: Setup
 ) -> int:
     """How many equal cycles the clip holds: every contact lands that many times, and the
-    contacts are back in the same place under the body after each."""
+    contacts are back in the same place under the body after each. One with no limb above it
+    is held against its own way from the first frame to the last."""
     most = math.gcd(*counts) if counts else 0
     whole = setup.frames[-1] - setup.frames[0]
     reaches = []
     for path, chain in chains.items():
         node, top = skeleton[path].positions, skeleton[chain[0]].positions
+        if chain[0] == path:
+            gone = times(sub(node[-1], node[0]), 1.0 / whole)
+            top = [times(gone, at - setup.frames[0]) for at in setup.frames]
         reaches.append([sub(a, b) for a, b in zip(node, top, strict=True)])
 
     def repeats(count: int) -> bool:
