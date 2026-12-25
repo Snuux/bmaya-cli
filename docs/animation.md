@@ -102,6 +102,33 @@ bmaya motion root --clip walk --loop --contacts foot_l,foot_r -o walk.png
 
 With `--loop` the charts go over the phase of the cycle, from 0 where the first contact lands, with the frames in a row above. Without it they go over the frames. What a clip does not have is left out and the rest takes its place. A clip in which no joint turns has nothing to draw: `-o` then fails and says what to name.
 
+### Against another clip
+
+```bash
+bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save before.json
+# change the clip
+bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.json -o walk.png
+```
+
+`--against A,B` compares the clip with others: clips of the scene by name, or `.json` files that `--save` wrote, from this scene or another one. Nothing is compared until you name something, and bmaya has no norm of its own: a difference says what is different, not what is wrong.
+
+| In `against` | Holds |
+|---|---|
+| `samples` | Per sample its name and frames, whether its `skeleton` is the `same` or an `other` one, what it was `lined_up` by, the joints with `no_pair` in it and those of its own that are `not_here`. `to` is the last frame a shorter sample reaches. |
+| `joints` | Per joint, the most different first: how far the clip is `off` where that is most (above the sample is positive), `at` which frame of the clip, the `mean` difference, and the numbers of the `sample`. |
+| `contacts`, `cycle` | The sample's numbers for each foot and for the cycle. |
+
+`outside` lists the numbers of the clip that are out of the sample's: by more than 1 degree, 5 % of a speed, 3 points of a share, 10 % of a slide or 2 % of a length. With several samples every number is a pair, the lowest and the highest of them, and only what is out of that range counts as off.
+
+How the two are laid over each other:
+
+- Cycles go by phase, whatever their length, from the landing of the first contact both have; one of the same length goes frame by frame when that is closer, as a clip before an edit is. Anything else goes by seconds from its first frame. Measure both with `--loop` or both without.
+- On one skeleton the angles are counted from one rest pose and nothing is moved, so a knee that is bent too far all the time shows. bmaya tells a skeleton by its bones, not by its names.
+- On another skeleton 0 is another pose, so the mean of each angle is lined up first, and `shift` says how many degrees were added to the sample.
+- Joints pair by name, then by name without namespace and group, then by side and place in the limb: `calf_l` goes with `mixamorig:LeftLeg`, and `pair` says so.
+
+On the sheet the sample is blue, under the red of the clip: a line for one, a range with its middle line for several. A black line joins the two where they are furthest apart. In the tables the sample's numbers stand under those of the clip, which turn red when they are out of them.
+
 ## Rigs
 
 `bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets.
