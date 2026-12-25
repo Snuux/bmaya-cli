@@ -107,6 +107,9 @@ def check_motionsheet_words() -> str:
     for issue in ISSUES:
         title, detail = _motionsheet.issue_words(issue, "cm")
         assert title and detail and "{" not in detail, (title, detail)
+    for count, below in ((1, "1 node below it too"), (2, "2 nodes below it too")):
+        _, detail = _motionsheet.issue_words({**ISSUES[0], "children": count}, "cm")
+        assert detail.endswith(below), detail
     drawn(motion_sample.walk()._replace(issues=ISSUES))
     return f"{len(ISSUES)} issues of every type are told and drawn"
 
