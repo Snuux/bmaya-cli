@@ -13,6 +13,7 @@ from bmaya_bridge.wrapping.face import (
     paired,
     read_face,
     rows,
+    with_corners_of,
 )
 from bmaya_bridge.wrapping.frame import Frame, Seen
 from bmaya_bridge.wrapping.landmarks import Reading, hints, kind_of, match
@@ -242,6 +243,30 @@ def test_a_row_of_edges_runs_along_each_lid_from_corner_to_corner(holed: Mesh) -
         assert away.max() < ON_RIM * face.frame.unit, name
     far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
     assert not rows(Face(face.frame, face.places, far, face.read), holed)
+
+
+def test_a_corner_read_too_far_in_moves_out_to_where_the_lids_of_the_net_meet() -> None:
+    columns, levels = 14, np.array([0.012, 0.0, -0.015, -0.027])
+    x, y = np.meshgrid(0.012 * np.arange(columns), levels)
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    quads = [
+        [row * columns + at + step for step in (0, columns, columns + 1, 1)]
+        for row in range(3)
+        for at in range(columns - 1)
+        if row != 1 or not 1 <= at < 11
+    ]
+    mesh = quads_to_mesh(points, np.array(quads))
+    start, meet, misread = columns + 1, columns + 11, 2 * columns + 9
+    face = flat_face(points[columns + 1 : columns + 12], points[columns + 6])
+    ends = {"eye_inner_l": start, "eye_outer_l": misread}
+    places = face.places | {name: Seen(points[at], at, 1.0) for name, at in ends.items()}
+    wrong = Face(face.frame, places, face.rims, face.read)
+
+    fixed = with_corners_of(wrong, mesh)
+
+    assert not rows(wrong, mesh)
+    assert [fixed.places[name].vertex for name in ends] == [start, meet]
+    assert len(rows(fixed, mesh)) == 1
 
 
 def test_lids_are_led_onto_an_eye_in_the_same_state_with_both_corners_sure(holed: Mesh) -> None:
