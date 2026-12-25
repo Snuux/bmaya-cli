@@ -10,6 +10,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.skeleton import CM_PER_UNIT
 
 FPS_BY_UNIT = {
     "game": 15.0,
@@ -19,18 +20,6 @@ FPS_BY_UNIT = {
     "show": 48.0,
     "palf": 50.0,
     "ntscf": 60.0,
-}
-
-
-CM_PER_UNIT = {
-    "mm": 0.1,
-    "cm": 1.0,
-    "m": 100.0,
-    "km": 100000.0,
-    "in": 2.54,
-    "ft": 30.48,
-    "yd": 91.44,
-    "mi": 160934.4,
 }
 
 

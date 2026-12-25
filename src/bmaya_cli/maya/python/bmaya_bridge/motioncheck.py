@@ -7,10 +7,11 @@ Thresholds scale with the size of what is checked, so they hold for a coin and a
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from statistics import median
 from typing import Any, NamedTuple
 
-from bmaya_bridge.skeleton import rounded, sub
+from bmaya_bridge.skeleton import length_digits, rounded, sub
 
 Vec = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -64,6 +65,11 @@ class Setup(NamedTuple):
 
 def rnd(value: float, digits: int = 2) -> float | int:
     return rounded(value, digits)
+
+
+def in_scene(length: float, unit: float, more_digits: int = 0) -> float | int:
+    """A length in cm as it goes out: in scene units."""
+    return rnd(length * unit, length_digits(1.0 / unit) + more_digits)
 
 
 def label(value: float) -> float | int:
@@ -165,9 +171,9 @@ def track_stats(track: Track, setup: Setup) -> dict[str, Any]:
     heights = [p[setup.up] for p in track.positions]
     return {
         "name": track.name,
-        "path": rnd(path * setup.unit),
-        "height": [rnd(min(heights) * setup.unit), rnd(max(heights) * setup.unit)],
-        "peak_speed": rnd(peak * setup.fps * setup.unit),
+        "path": in_scene(path, setup.unit),
+        "height": [in_scene(min(heights), setup.unit), in_scene(max(heights), setup.unit)],
+        "peak_speed": in_scene(peak * setup.fps, setup.unit),
         "peak_at": label(peak_at),
     }
 
@@ -195,7 +201,9 @@ def span_pops(track: Track, setup: Setup, first: int, last: int) -> list[dict[st
                 }
             )
 
-    def add_pops(hits: list[tuple[int, float, float]], key: str, scale: float) -> None:
+    def add_pops(
+        hits: list[tuple[int, float, float]], key: str, out: Callable[[float], float | int]
+    ) -> None:
         for run in runs([hit for hit in hits if hit[0] not in flipped]):
             at = first + run[0][0]
             end = first + run[-1][0] + 1
@@ -204,13 +212,14 @@ def span_pops(track: Track, setup: Setup, first: int, last: int) -> list[dict[st
                     "type": "pop",
                     "node": track.name,
                     "frames": [label(setup.frames[at]), label(setup.frames[end])],
-                    key: rnd(max(hit[1] for hit in run) * scale, 2 if key == "move" else 1),
-                    "usual": rnd(run[0][2] * scale, 2 if key == "move" else 1),
+                    key: out(max(hit[1] for hit in run)),
+                    "usual": out(run[0][2]),
                 }
             )
 
-    add_pops(spikes(moves, POP_RATIO, POP_MOVE * setup.size), "move", setup.unit)
-    add_pops(spikes(turns, POP_RATIO, POP_TURN), "turn", 1.0)
+    jumps = spikes(moves, POP_RATIO, POP_MOVE * setup.size)
+    add_pops(jumps, "move", lambda value: in_scene(value, setup.unit))
+    add_pops(spikes(turns, POP_RATIO, POP_TURN), "turn", lambda value: rnd(value, 1))
     return issues
 
 
@@ -270,7 +279,7 @@ def sunk_issues(contacts: list[Track], setup: Setup, ground: float) -> list[dict
                     "type": "below_ground",
                     "node": track.name,
                     "frames": [label(setup.frames[run[0]]), label(setup.frames[run[-1]])],
-                    "depth": rnd((ground - min(heights[i] for i in run)) * setup.unit),
+                    "depth": in_scene(ground - min(heights[i] for i in run), setup.unit),
                 }
             )
     return issues
@@ -316,7 +325,7 @@ def loop_report(
                     "type": "loop_pose",
                     "node": track.name,
                     "frames": [label(setup.frames[first]), label(setup.frames[last])],
-                    "move": rnd(move * setup.unit),
+                    "move": in_scene(move, setup.unit),
                     "turn": rnd(spun, 1),
                 }
             )
@@ -334,11 +343,11 @@ def loop_report(
                     "type": "loop_speed",
                     "node": track.name,
                     "frames": [label(setup.frames[first]), label(setup.frames[last])],
-                    "speed_out": rnd(math.hypot(*out_speed) * setup.fps * setup.unit),
-                    "speed_in": rnd(math.hypot(*in_speed) * setup.fps * setup.unit),
+                    "speed_out": in_scene(math.hypot(*out_speed) * setup.fps, setup.unit),
+                    "speed_in": in_scene(math.hypot(*in_speed) * setup.fps, setup.unit),
                 }
             )
-    return {"root": root.name, "root_travel": [rnd(v * setup.unit) for v in travel]}, issues
+    return {"root": root.name, "root_travel": [in_scene(v, setup.unit) for v in travel]}, issues
 
 
 def overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -455,7 +464,7 @@ def key_issues(
 
 def limits(size: float, unit: float) -> dict[str, float | int]:
     return {
-        "pop": rnd(POP_MOVE * size * unit),
-        "slide": rnd(SLIDE_SPEED * size * unit, 3),
-        "seam": rnd(LOOP_MOVE * size * unit, 3),
+        "pop": in_scene(POP_MOVE * size, unit),
+        "slide": in_scene(SLIDE_SPEED * size, unit, 1),
+        "seam": in_scene(LOOP_MOVE * size, unit, 1),
     }

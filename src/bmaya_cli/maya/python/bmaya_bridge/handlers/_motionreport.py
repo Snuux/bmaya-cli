@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing, rnd, written
+from bmaya_bridge.handlers._common import cm_per_unit, listing, rnd, written
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -26,6 +26,7 @@ from bmaya_bridge.jointmotion import (
 )
 from bmaya_bridge.motioncheck import Setup, Track, reference_size
 from bmaya_bridge.motionreport import Report
+from bmaya_bridge.skeleton import length_digits
 
 SKELETON_LIMIT = 1000
 JOINT_LIMIT = 20
@@ -275,6 +276,7 @@ def summary(measured: Measured) -> dict[str, Any]:
     """What the reply says of the report: `joints`, `contacts` by name, `cycle`; each only when
     there is something to say."""
     report = measured.report
+    digits = length_digits(cm_per_unit())
     out: dict[str, Any] = {}
     if report.joints:
         entries = [motionreport.joint_entry(joint, report.frames) for joint in report.joints]
@@ -282,14 +284,14 @@ def summary(measured: Measured) -> dict[str, Any]:
     if report.contacts:
         out["contacts"] = {
             contact.name: {
-                "lowest": rnd(min(contact.height), 2),
-                **motionreport.contact_entry(contact),
+                "lowest": rnd(min(contact.height), digits),
+                **motionreport.contact_entry(contact, digits),
             }
             for contact in report.contacts
         }
         out["contacts"]["treadmill_speed"] = rnd(measured.belt * report.fps, 2)
     if report.cycle:
-        out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts))
+        out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts), digits)
     return out
 
 

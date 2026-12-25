@@ -37,6 +37,15 @@ def test_a_one_frame_jump_is_a_pop_and_its_child_only_counts() -> None:
     ]
 
 
+def test_lengths_in_metres_keep_their_millimetres() -> None:
+    frames = frames_to(20)
+    xs = [0.1 * at + (6.04 if at > 10 else 0.0) for at in range(21)]
+    in_metres = setup(frames)._replace(unit=0.01)
+    (issue,) = mc.pop_issues([track("|root", [(x, 0.0, 0.0) for x in xs])], in_metres)
+    assert (issue["move"], issue["usual"]) == (0.0614, 0.001)
+    assert mc.limits(180.0, 0.01) == {"pop": 0.054, "slide": 0.0072, "seam": 0.009}
+
+
 def test_eases_holds_and_sudden_starts_are_not_pops() -> None:
     frames = frames_to(24)
     eased = [50.0 * (3 * (at / 24) ** 2 - 2 * (at / 24) ** 3) for at in range(25)]

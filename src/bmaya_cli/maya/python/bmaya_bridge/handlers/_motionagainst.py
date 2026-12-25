@@ -11,11 +11,12 @@ from maya import cmds
 
 from bmaya_bridge import framespec, motionreport
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers._common import CM_PER_UNIT, cm_per_unit
+from bmaya_bridge.handlers._common import cm_per_unit
 from bmaya_bridge.handlers._sampling import deadline_after
 from bmaya_bridge.handlers._timeline import find_clip, span
 from bmaya_bridge.motioncompare import Sample
 from bmaya_bridge.motionreport import Report
+from bmaya_bridge.skeleton import CM_PER_UNIT
 
 SAVE = "`bmaya motion ... --save before.json`"
 

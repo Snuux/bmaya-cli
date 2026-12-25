@@ -23,6 +23,16 @@ TURN_TOLERANCE = 1.0
 LENGTH_TOLERANCE = 0.02
 PLACE_SHARE = 0.002
 SHOWN = 20
+CM_PER_UNIT = {
+    "mm": 0.1,
+    "cm": 1.0,
+    "m": 100.0,
+    "km": 100000.0,
+    "in": 2.54,
+    "ft": 30.48,
+    "yd": 91.44,
+    "mi": 160934.4,
+}
 
 
 class Bone(NamedTuple):
@@ -287,6 +297,11 @@ def box_size(points: Sequence[Vec]) -> float:
     low = [min(point[index] for point in points) for index in range(3)]
     high = [max(point[index] for point in points) for index in range(3)]
     return length((high[0] - low[0], high[1] - low[1], high[2] - low[2]))
+
+
+def length_digits(cm_per_unit: float) -> int:
+    """How many decimals of a scene unit show a tenth of a millimetre; two at least."""
+    return max(2, math.ceil(2.0 + math.log10(cm_per_unit)))
 
 
 def rounded(value: float, digits: int = 4) -> float | int:

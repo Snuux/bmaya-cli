@@ -5,6 +5,7 @@ import json
 import motion_sample
 import pytest
 from bmaya_bridge import motionreport
+from bmaya_bridge.skeleton import length_digits
 
 
 @pytest.mark.parametrize("report", [motion_sample.walk(), motion_sample.punch()])
@@ -41,6 +42,20 @@ def test_the_table_has_a_row_per_frame_and_units_in_its_names() -> None:
         "lowerarm_r_deg_s",
     ]
     assert motionreport.column("mixamorig:LeftLeg") == "mixamorig_LeftLeg"
+
+
+@pytest.mark.parametrize(("unit", "per_cm"), [("m", 0.01), ("cm", 1.0), ("ft", 1 / 30.48)])
+def test_a_slide_of_a_fraction_of_a_millimetre_shows_in_any_unit(unit: str, per_cm: float) -> None:
+    walk = motion_sample.walk()
+    slides = [
+        contact._replace(slide=[0.036 * per_cm] * len(walk.frames)) for contact in walk.contacts
+    ]
+    report = motionreport.settled(walk._replace(unit=unit, contacts=slides))
+    entry = motionreport.contact_entry(report.contacts[0], length_digits(1.0 / per_cm))
+    assert entry["slide"] / per_cm == pytest.approx(0.036, abs=0.005)
+    header, first, *_ = motionreport.table(report)
+    slide = first[header.index(f"foot_l_slide_{unit}")]
+    assert slide / per_cm == pytest.approx(0.036, abs=0.0005)
 
 
 @pytest.mark.parametrize(

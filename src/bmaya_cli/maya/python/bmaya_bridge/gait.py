@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 from bmaya_bridge import motioncheck
 from bmaya_bridge.jointmotion import Rest, Skeleton, add, limb, rotate, side, times
 from bmaya_bridge.motioncheck import Setup, Vec
-from bmaya_bridge.motionreport import CURVE_DIGITS, Contact, Cycle, Leg
+from bmaya_bridge.motionreport import Contact, Cycle, Leg
 from bmaya_bridge.skeleton import dot, length, sub
 
 HEEL_SHARE = 0.4
@@ -220,8 +220,8 @@ def slide_issues(name: str, standing: dict[int, Vec], setup: Setup) -> list[dict
                     motioncheck.label(setup.frames[first]),
                     motioncheck.label(setup.frames[last]),
                 ],
-                "slide": motioncheck.rnd(furthest * setup.unit),
-                "speed": motioncheck.rnd(speed * setup.unit),
+                "slide": motioncheck.in_scene(furthest, setup.unit),
+                "speed": motioncheck.in_scene(speed, setup.unit),
             }
         )
     return issues
@@ -388,7 +388,7 @@ def measure(
         standing = standing_steps(points, walk, setup, loop)
         standing = without_gaps(standing, points, walk.belt, setup, loop)
         held = held_steps(standing, steps, loop)
-        slide = [round(gone * setup.unit, CURVE_DIGITS) for gone in slide_of(held, setup, loop)]
+        slide = [gone * setup.unit for gone in slide_of(held, setup, loop)]
         slides += slide_issues(skeleton[path].name, held, setup)
         landed[path] = landings(standing, steps, loop)
         time_down = sum(motioncheck.per_frame(setup, index) for index in standing)

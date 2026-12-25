@@ -349,7 +349,7 @@ def check_motion_picks_and_saves() -> str:
     cmds.currentUnit(linear="m")
     metres = call("get_motion", names="hips", loop=True, contacts="foot_l,foot_r")
     cmds.currentUnit(linear="cm")
-    assert metres["cycle"]["leg"] == 0.8 and metres["unit"] == "m", metres["cycle"]
+    assert metres["cycle"]["leg"] == 0.8002 and metres["unit"] == "m", metres["cycle"]
     expect_error("get_motion", "--frames A:B", names="hips", frames="0:24:6", joints="calf_l")
     expect_error("get_motion", "bmaya scene", names="hips", joints="nobody")
     return f"csv with {len(rows[0])} columns, json, metres"
@@ -372,6 +372,24 @@ def check_motion_says_when_a_file_cannot_be_written() -> str:
     left = sorted(path.name for path in folder.iterdir())
     assert left == ["walk.csv", "walk.json"], left
     return "a file held open keeps what it had and leaves nothing beside it"
+
+
+def check_motion_in_metres() -> str:
+    build_skeleton()
+    key_walk()
+    asked = {"names": "hips", "loop": True, "contacts": "foot_l,foot_r"}
+    cm = call("get_motion", **asked)
+    cmds.currentUnit(linear="m")
+    metres = call("get_motion", **asked)
+    cmds.currentUnit(linear="cm")
+    for foot in ("foot_l", "foot_r"):
+        for name in ("slide", "lowest"):
+            here, there = metres["contacts"][foot][name], cm["contacts"][foot][name]
+            assert abs(100.0 * here - there) < 0.011, (foot, name, here, there)
+    assert abs(100.0 * metres["cycle"]["leg"] - cm["cycle"]["leg"]) < 0.011, metres["cycle"]
+    walked = [report["nodes"]["items"][0]["path"] for report in (metres, cm)]
+    assert abs(100.0 * walked[0] - walked[1]) < 0.011, walked
+    return f"a slide of {metres['contacts']['foot_l']['slide']} m is not rounded away"
 
 
 def row_after(words: list[str], name: str, head: str) -> list[str]:
@@ -461,6 +479,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
     ("motion picks and saves", check_motion_picks_and_saves),
     ("motion file held open", check_motion_says_when_a_file_cannot_be_written),
+    ("motion in metres", check_motion_in_metres),
     ("motion sheet says the same", check_motion_sheet_says_the_same),
     ("motion sheet refuses", check_motion_sheet_refuses),
 ]
