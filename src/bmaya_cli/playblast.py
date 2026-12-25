@@ -21,7 +21,7 @@ from bmaya_cli.commands import (
     timed_out,
     with_state,
 )
-from bmaya_cli.sessions import bmaya_home
+from bmaya_cli.sessions import bmaya_home, quoted
 
 FIRST_CHUNK = 12
 CHUNK_MIN = 4
@@ -158,6 +158,18 @@ def render_all(args: argparse.Namespace, folder: Path) -> tuple[dict[str, Any], 
         note_autostart(manager)
 
 
+def motion_call(args: argparse.Namespace, target: Path, frames: list[float]) -> str:
+    """The `bmaya motion` call that draws the frames just rendered on one sheet."""
+    names = (args.fit or args.only or "ROOT").split(",")
+    words = ["bmaya motion", *(quoted(name.strip()) for name in names if name.strip())]
+    if args.clip:
+        words.append(f"--clip {quoted(args.clip)}")
+    elif args.frames:
+        words.append(f"--frames={frames[0]:g}:{frames[1]:g}")
+    sheet = target.with_name(f"{target.stem}_motion.png")
+    return " ".join([*words, "-o", quoted(sheet.as_posix())])
+
+
 def cmd_playblast(args: argparse.Namespace) -> int:
     target = Path(absolute(args.output))
     kind = output_kind(target)
@@ -197,5 +209,10 @@ def cmd_playblast(args: argparse.Namespace) -> int:
             "ffmpeg is not on PATH, so the frames were kept as PNGs. Install ffmpeg and run "
             f"the same command again to get {target.as_posix()}."
         )
+    drawing = motion_call(args, target, reply["range"])
+    result["next"] = (
+        f"to judge the motion read it on one sheet: `{drawing}`; add --contacts FOOT_L,FOOT_R "
+        "for the steps and --loop for a cycle"
+    )
     emit(result)
     return EXIT_OK
