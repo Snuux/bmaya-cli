@@ -998,6 +998,8 @@ def cmd_transfer(args: argparse.Namespace) -> int:
 
 
 def cmd_motion(args: argparse.Namespace) -> int:
+    if args.size and not args.output:
+        raise usage("--size goes with -o.", "bmaya motion root --clip walk -o walk.png --size 2880")
     if args.save and Path(args.save).suffix.lower() not in (".json", ".csv"):
         raise usage(
             "--save writes .json or .csv.",
@@ -1014,8 +1016,10 @@ def cmd_motion(args: argparse.Namespace) -> int:
         "attrs": args.attrs,
         "joints": args.joints,
         "save": absolute(args.save) if args.save else "",
+        "image": bool(args.output),
+        "max_size": args.size,
     }
-    return forward(args, "get_motion", params)
+    return forward_image(args, "get_motion", params)
 
 
 def cmd_file(args: argparse.Namespace) -> int:

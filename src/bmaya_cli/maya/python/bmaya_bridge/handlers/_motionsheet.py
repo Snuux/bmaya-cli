@@ -9,7 +9,8 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
-from bmaya_bridge import motionlayout
+from bmaya_bridge import motionlayout, motionreport
+from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._board import (
     AXIS_LINE,
     CLIP,
@@ -26,7 +27,7 @@ from bmaya_bridge.handlers._board import (
     issue_spots,
     joined_strips,
 )
-from bmaya_bridge.handlers._images import INK, PAPER
+from bmaya_bridge.handlers._images import INK, PAPER, new_image_path
 from bmaya_bridge.handlers._motiontrail import draw_trail
 from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers.plot import tick_step
@@ -61,12 +62,25 @@ POP_MOVE = "moves {move} {unit} in one frame, usually {usual}"
 POP_TURN = "turns {turn}° in one frame, usually {usual}°"
 
 
-def draw(report: Report, plan: Plan) -> QImage:
+def write(report: Report, width: int) -> dict[str, Any]:
+    """Draws the sheet into a file and says where it is, as a reply does."""
+    image = draw(report, motionlayout.plan(report), width)
+    path = new_image_path("motion")
+    if not image.save(path, "PNG"):
+        raise BridgeError(f"Could not write the sheet to {path}.")
+    return {"path": path, "width": image.width(), "height": image.height()}
+
+
+def draw(report: Report, plan: Plan, width: int = motionlayout.WIDTH) -> QImage:
+    """The sheet `width` pixels wide. The places in the plan are those of a sheet as wide as
+    `motionlayout.WIDTH`: to draw more over a wider one, scale the painter the same way."""
     gui = qt_gui()
+    scale = width / motionlayout.WIDTH
     # On a 32-bit picture Qt for Windows tints the edges of letters.
-    image = gui.QImage(motionlayout.WIDTH, motionlayout.HEIGHT, gui.QImage.Format_RGB888)
+    image = gui.QImage(width, round(motionlayout.HEIGHT * scale), gui.QImage.Format_RGB888)
     image.fill(gui.QColor(*PAPER))
     painter = gui.QPainter(image)
+    painter.scale(scale, scale)
     try:
         board = Board(painter, motionlayout.namespace(report))
         issues = list(enumerate(report.issues, start=1))
@@ -116,15 +130,21 @@ def draw_footer(board: Board, report: Report) -> None:
     marks = ", orange marks its issues" if report.issues else ""
     board.text(left, baseline, f"Red is this clip{marks}.")
 
-    cycle = report.cycle
     seconds = (report.frames[-1] - report.frames[0]) / report.fps
-    facts = [f"length {seconds:.2f} s"]
-    if cycle:
-        facts = [f"cycle {text_number(cycle.frames)} frames, {cycle.seconds:.2f} s"]
-        if cycle.leg:
-            ratio = cycle.stride / cycle.leg
-            facts.append(f"stride {cycle.stride:.1f} {report.unit}, {ratio:.2f} of the leg")
-            facts.append(f"leg {cycle.leg:.1f} {report.unit}")
+    facts = [f"length {text_number(seconds)} s"]
+    if report.cycle:
+        cycle = {
+            name: text_number(value)
+            for name, value in motionreport.cycle_entry(report.cycle, bool(report.contacts)).items()
+        }
+        facts = [f"cycle {cycle['frames']} frames, {cycle['seconds']} s"]
+        if "leg" in cycle:
+            facts.append(
+                f"stride {cycle['stride']} {report.unit}, {cycle['stride_to_leg']} of the leg"
+            )
+            facts.append(f"leg {cycle['leg']} {report.unit}")
+        elif "stride" in cycle:
+            facts.append(f"stride {cycle['stride']} {report.unit}")
     facts.append(f"{text_number(report.fps)} fps")
     board.text(right, baseline, "      ".join(facts), color=INK, align="right")
 
@@ -291,7 +311,7 @@ def draw_speed(board: Board, plan: Plan, issues: Issues) -> None:
         room = rect.right - x - board.width(words) - 140
         board.line((x, baseline - 4), (x + 18, baseline - 4), CLIP, 2.2)
         x += 24
-        x += board.text(x, baseline, board.short(fast.name), room=room)
+        x += board.text(x, baseline, joint_label(board, fast), room=room)
         x += board.text(x, baseline, words) + 16
         board.line((x, baseline - 4), (x + 18, baseline - 4), OTHERS, 1.6)
         board.text(x + 24, baseline, "the others")
@@ -395,20 +415,24 @@ def draw_table(
     board.line((rect.left, rect.bottom), (rect.right, rect.bottom), RULE, 1.6)
 
 
+def joint_label(board: Board, joint: Joint) -> str:
+    """The name of an angle: a foot has two, against the shin and against the ground."""
+    return board.short(joint.name) + (" tilt" if joint.kind == "ground" else "")
+
+
 def draw_joint_table(board: Board, rect: Rect, joints: list[Joint], frames: list[float]) -> None:
     heads = ["Joint", "min", "max", "range", "peak °/s", "at frame"]
     rows = []
     for joint in joints:
-        peak = max(range(len(joint.speed)), key=lambda index: abs(joint.speed[index]))
-        low, high = min(joint.angle), max(joint.angle)
+        entry = motionreport.joint_entry(joint, frames)
         rows.append(
             [
-                board.short(joint.name),
-                f"{fixed(low, 1)}°",
-                f"{fixed(high, 1)}°",
-                f"{fixed(high - low, 1)}°",
-                f"{abs(joint.speed[peak]):.0f}",
-                text_number(frames[peak]),
+                joint_label(board, joint),
+                f"{fixed(entry['min'], 1)}°",
+                f"{fixed(entry['max'], 1)}°",
+                f"{fixed(entry['max'] - entry['min'], 1)}°",
+                text_number(entry["peak_speed"]),
+                text_number(entry["peak_at"]),
             ]
         )
     draw_table(board, rect, heads, [60.0, 56.0, 56.0, 70.0, 62.0], rows)
@@ -418,8 +442,9 @@ def draw_contact_table(board: Board, rect: Rect, report: Report) -> None:
     heads = ["Contact", "on the ground", "frames", f"slide, {report.unit}"]
     rows = []
     for contact in report.contacts:
-        stands = [frame_range(first, last) for first, last in contact.planted]
+        entry = motionreport.contact_entry(contact)
+        stands = [frame_range(first, last) for first, last in entry["planted"]]
         frames = ", ".join(stands) if len(stands) <= 2 else f"{len(stands)} times"
-        slide = fixed(max(contact.slide), 2)
-        rows.append([board.short(contact.name), f"{contact.share:.0%}", frames, slide])
+        slide = fixed(entry["slide"], 2)
+        rows.append([board.short(contact.name), f"{entry['share']:.0%}", frames, slide])
     draw_table(board, rect, heads, [96.0, 118.0, 76.0], rows)

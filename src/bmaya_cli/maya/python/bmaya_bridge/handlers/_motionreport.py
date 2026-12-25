@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import frame, listing, rnd
+from bmaya_bridge.handlers._common import listing
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -25,7 +25,7 @@ from bmaya_bridge.jointmotion import (
     stands,
 )
 from bmaya_bridge.motioncheck import Setup, Track, reference_size
-from bmaya_bridge.motionreport import Contact, Joint, Report
+from bmaya_bridge.motionreport import Report
 
 SKELETON_LIMIT = 1000
 JOINT_LIMIT = 20
@@ -226,27 +226,7 @@ def measure(
     report = Report(
         scene, clip, unit, up, setup.fps, setup.frames, loop, joints, stances, cycle, issues
     )
-    return Measured(report, counted_from)
-
-
-def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
-    fastest = max(range(len(frames)), key=lambda index: abs(joint.speed[index]))
-    return {
-        "name": joint.name,
-        "against": "ground" if joint.kind == "ground" else joint.parent or "world",
-        "min": rnd(min(joint.angle), 1),
-        "max": rnd(max(joint.angle), 1),
-        "peak_speed": rnd(abs(joint.speed[fastest]), 0),
-        "peak_at": frame(frames[fastest]),
-    }
-
-
-def contact_entry(contact: Contact) -> dict[str, Any]:
-    return {
-        "planted": [[frame(first), frame(last)] for first, last in contact.planted],
-        "share": rnd(contact.share, 2),
-        "slide": rnd(max(contact.slide), 2),
-    }
+    return Measured(motionreport.settled(report), counted_from)
 
 
 def summary(measured: Measured) -> dict[str, Any]:
@@ -255,18 +235,14 @@ def summary(measured: Measured) -> dict[str, Any]:
     report = measured.report
     out: dict[str, Any] = {}
     if report.joints:
-        entries = [joint_entry(joint, report.frames) for joint in report.joints]
+        entries = [motionreport.joint_entry(joint, report.frames) for joint in report.joints]
         out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": measured.rest}
     if report.contacts:
-        out["contacts"] = {contact.name: contact_entry(contact) for contact in report.contacts}
+        out["contacts"] = {
+            contact.name: motionreport.contact_entry(contact) for contact in report.contacts
+        }
     if report.cycle:
-        cycle = report.cycle
-        out["cycle"] = {"frames": frame(cycle.frames), "seconds": rnd(cycle.seconds, 3)}
-        if cycle.stride or report.contacts:
-            out["cycle"]["stride"] = rnd(cycle.stride, 2)
-        if cycle.leg:
-            out["cycle"]["leg"] = rnd(cycle.leg, 2)
-            out["cycle"]["stride_to_leg"] = rnd(cycle.stride / cycle.leg, 2)
+        out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts))
     return out
 
 

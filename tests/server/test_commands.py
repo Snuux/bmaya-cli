@@ -153,6 +153,8 @@ def test_motion_maps_names_frames_and_checks(
         "attrs": "",
         "joints": "",
         "save": "",
+        "image": False,
+        "max_size": 0,
     }
     clip = run(capsys, "motion", "--clip", "walk", "--ground", "0")[1]["got"]
     assert (clip["names"], clip["clip"], clip["ground"]) == ("", "walk", "0")
@@ -174,6 +176,28 @@ def test_motion_saves_where_the_caller_stands(
     assert got["save"] == str(tmp_path.resolve() / "out" / "walk.csv").replace("\\", "/")
     code, _, err = run(capsys, "motion", "--save", "walk.xlsx")
     assert code == 2 and ".json or .csv" in err
+
+
+def test_motion_draws_its_sheet_and_keeps_every_number(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    temp = tmp_path / "motion-from-maya.png"
+
+    def draw(params: dict[str, Any]) -> dict[str, Any]:
+        temp.write_bytes(PNG)
+        numbers = {"cycle": {"frames": 32}, "issues": {"items": [], "total": 0}}
+        return {**numbers, "path": str(temp), "width": 2880, "height": 1620, "got": params}
+
+    one_maya(home, make_bridge, {"get_motion": draw})
+    target = tmp_path / "sheets" / "walk.png"
+    code, out, err = run(capsys, "motion", "root", "--loop", "-o", str(target), "--size", "2880")
+    assert code == 0, err
+    assert is_picture(target) and not temp.exists()
+    assert (out["got"]["image"], out["got"]["max_size"]) == (True, 2880)
+    assert (out["path"], out["width"]) == (target.resolve().as_posix(), 2880)
+    assert out["cycle"] == {"frames": 32} and out["issues"]["total"] == 0
+    code, _, err = run(capsys, "motion", "root", "--size", "2880")
+    assert code == 2 and "--size goes with -o" in err
 
 
 def test_anim_plot_moves_the_png_and_needs_a_name(

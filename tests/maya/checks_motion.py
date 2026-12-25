@@ -7,8 +7,10 @@ import json
 import math
 from collections.abc import Callable
 from typing import Any
+from unittest import mock
 
-from harness import WORK_DIR, assert_read_only, call, expect_error
+from bmaya_bridge.handlers import _board
+from harness import WORK_DIR, assert_read_only, call, expect_error, pixels_of
 from maya import cmds
 
 FRAMES = 24
@@ -301,6 +303,81 @@ def check_motion_picks_and_saves() -> str:
     return f"csv with {len(rows[0])} columns, json, metres"
 
 
+def row_after(words: list[str], name: str, head: str) -> list[str]:
+    """The cells of a table's row: they are written one after another, the name first."""
+    at = words.index(name, words.index(head))
+    return words[at + 1 : at + 6]
+
+
+def check_motion_sheet_says_the_same() -> str:
+    """The sheet, the reply and both saved files hold the same numbers."""
+    build_skeleton("xyz")
+    walk_on_handles()
+    cmds.setKeyframe("flat_l", attribute="rotateX", time=0, value=0)
+    cmds.setKeyframe("flat_l", attribute="rotateX", time=9, value=7.77)
+    cmds.setKeyframe("flat_l", attribute="rotateX", time=24, value=0)
+    cmds.file(modified=False)
+    asked = {"names": "hips", "loop": True, "contacts": "foot_l,foot_r"}
+    plain = call("get_motion", **asked)
+    data = saved("same.json", loop=True, contacts="foot_l,foot_r")
+    table = WORK_DIR / "same.csv"
+    write = _board.Board.text
+    with mock.patch.object(_board.Board, "text", autospec=True, side_effect=write) as written:
+        target = str(table).replace("\\", "/")
+        report = assert_read_only("get_motion", image=True, save=target, **asked)
+    words = [line.args[3] for line in written.call_args_list]
+    assert not cmds.file(query=True, modified=True), "-o marked the scene modified"
+    size = report.pop("width"), report.pop("height")
+    assert size == (1920, 1080) and pixels_of(report.pop("path")).shape == (1080, 1920, 3)
+    report.pop("saved")
+    assert report == plain, "-o changed the numbers of the reply"
+    with open(table, encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+
+    for joint, whole in zip(report["joints"]["items"], data["joints"], strict=True):
+        ground = joint["against"] == "ground"
+        column = f"{joint['name']}_ground_deg" if ground else f"{joint['name']}_deg"
+        angles_in_table = [float(row[column]) for row in rows]
+        speeds = [abs(float(row[column + "_s"])) for row in rows if row.get(column + "_s")]
+        label = joint["name"] + (" tilt" if ground else "")
+        cells = row_after(words, label, "peak °/s")
+        for values in (whole["angle"], angles_in_table):
+            assert round(min(values), 1) == joint["min"], (joint, min(values))
+            assert round(max(values), 1) == joint["max"], (joint, max(values))
+        assert round(max(abs(value) for value in whole["speed"])) == joint["peak_speed"], joint
+        assert not speeds or round(max(speeds)) == joint["peak_speed"], joint
+        assert cells[0].replace("−", "-") == f"{joint['min']:.1f}°", (joint, cells)
+        assert cells[1].replace("−", "-") == f"{joint['max']:.1f}°", (joint, cells)
+        assert cells[3:] == [str(joint["peak_speed"]), str(joint["peak_at"])], (joint, cells)
+
+    for contact in data["contacts"]:
+        entry = report["contacts"][contact["name"]]
+        cells = row_after(words, contact["name"], "Contact")
+        assert cells[0] == f"{entry['share']:.0%}" and round(contact["share"], 2) == entry["share"]
+        assert float(cells[2]) == entry["slide"] == round(max(contact["slide"]), 2), cells
+        assert contact["planted"] == entry["planted"], (contact["planted"], entry)
+    footer = next(line for line in words if line.startswith("cycle "))
+    cycle = report["cycle"]
+    for name in ("frames", "seconds", "stride", "leg", "stride_to_leg"):
+        assert str(cycle[name]) in footer, (name, cycle, footer)
+    assert round(data["cycle"]["stride"], 2) == cycle["stride"]
+    return f"{len(data['joints'])} joints, 2 contacts and the cycle agree in 4 places"
+
+
+def check_motion_sheet_refuses() -> str:
+    build_skeleton()
+    cmds.setKeyframe("hips", attribute="translateY", time=0, value=95)
+    cmds.setKeyframe("hips", attribute="translateY", time=24, value=100)
+    plain = call("get_motion", names="hips")
+    assert "joints" not in plain, plain
+    expect_error("get_motion", "--joints", names="hips", image=True)
+    named = call("get_motion", names="hips", image=True, joints="calf_l", max_size=2880)
+    assert (named["width"], named["height"]) == (2880, 1620), named
+    key_walk()
+    expect_error("get_motion", "--frames A:B", names="hips", image=True, frames="0:24:6")
+    return "no angles and uneven frames say what to pass"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion angles", check_motion_angles),
     ("motion any orient", check_motion_same_for_any_orient),
@@ -309,4 +386,6 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion rest from the skin", check_motion_rest_from_the_skin),
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
     ("motion picks and saves", check_motion_picks_and_saves),
+    ("motion sheet says the same", check_motion_sheet_says_the_same),
+    ("motion sheet refuses", check_motion_sheet_refuses),
 ]

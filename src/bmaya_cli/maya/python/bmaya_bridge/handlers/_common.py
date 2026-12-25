@@ -149,6 +149,10 @@ def listing(items: list[Any], limit: int) -> dict[str, Any]:
     return {"items": items[:limit], "shown": min(len(items), limit), "total": len(items)}
 
 
+def split_names(raw: str) -> list[str]:
+    return [name.strip() for name in raw.split(",") if name.strip()]
+
+
 def few(names: list[str], limit: int) -> str:
     if len(names) <= limit:
         return ", ".join(names)
