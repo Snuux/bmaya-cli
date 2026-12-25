@@ -373,6 +373,38 @@ def hair() -> Case:
     return _case("hair", "hair", points, quads, split(bend(fine), fine_quads), bend(points))
 
 
+def _lined(grid: Points, bent: bool, thick: float) -> Points:
+    """A cone of cloth `thick` through: the outer side (y over 0.5) and the inner one, joined at
+    the hem and open at the waist."""
+    turn = np.arctan2(grid[:, 0], grid[:, 2])
+    t = 1.0 - np.abs(2.0 * grid[:, 1] - 1.0)
+    gap = np.where(grid[:, 1] > 0.5, 0.0, thick * np.minimum(1.0, 8.0 * (1.0 - t)))
+    if not bent:
+        return _cloth(t, turn, 0.13 - gap, 0.2 - gap, 0.35)
+    return _pleats(_cloth(t, turn, 0.15 - gap, 0.25 - gap, 0.45), t, turn, 7, 0.06)
+
+
+def lining() -> Case:
+    """Cloth with thickness onto cloth three times as thick: each side has its own to lie on."""
+    grid, quads = tube(48, 32)
+    fine, fine_quads = tube(150, 100, shift=0.3)
+    target = split(_lined(fine, True, 0.012), fine_quads)
+    base, answer = _lined(grid, False, 0.004), _lined(grid, True, 0.012)
+    return _case("lining", "clothes", base, quads, target, answer, symmetric=True)
+
+
+def lining_alone() -> Case:
+    """The same cloth onto a target that has the outer side only. The inner side has nothing to
+    lie on, so the stand leaves it out; `test_lay.py` checks that it follows."""
+    grid, quads = tube(48, 32)
+    fine, fine_quads = tube(150, 50, shift=0.3)
+    outside = fine * [1.0, 0.5, 1.0] + [0.0, 0.5, 0.0]
+    target = split(_lined(outside, True, 0.004), fine_quads)
+    base, answer = _lined(grid, False, 0.004), _lined(grid, True, 0.004)
+    inner = grid[:, 1] < 0.5
+    return _case("lining_alone", "clothes", base, quads, target, answer, loose=inner)
+
+
 CASES: dict[str, Callable[[], Case]] = {
     case.__name__: case
     for case in (
@@ -389,5 +421,7 @@ CASES: dict[str, Callable[[], Case]] = {
         hair,
         skirt,
         cape,
+        lining,
+        lining_alone,
     )
 }

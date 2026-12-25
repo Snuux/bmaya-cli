@@ -19,7 +19,7 @@ from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks, Progress
 from bmaya_bridge.wrapping.belongs import own_part
-from bmaya_bridge.wrapping.borders import Borders, rims
+from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
 from bmaya_bridge.wrapping.levels import fields
@@ -260,7 +260,7 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         twins,
-        [place[rim] for rim in rims(Surface(rest.mesh)) if asked.pulled[rim].all()],
+        [place[rim] for rim in _ends(rest.mesh) if asked.pulled[rim].all()],
         asked.aside[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
         asked.same_part,
@@ -277,6 +277,12 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
 
     out[ids] = _solve(job, target, still, shown)
     return out
+
+
+def _ends(mesh: Mesh) -> list[Index]:
+    """Where the surface of the base ends: its open borders and the hems of cloth with two sides."""
+    surface = Surface(mesh)
+    return [*rims(surface), *hems(surface)]
 
 
 def _part_of(net: Net, vertices: Index, points: Points) -> Net:

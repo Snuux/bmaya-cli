@@ -5,11 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping.asked import Marks, Masks
-from bmaya_bridge.wrapping.borders import Borders, rims
+from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.lay import lay
+from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
 from bmaya_bridge.wrapping.net import Net
@@ -18,7 +19,7 @@ from bmaya_bridge.wrapping.still import settled
 from bmaya_bridge.wrapping.surface import Surface
 from scipy.spatial import cKDTree
 
-from wrapping.stand_shapes import split, tube
+from wrapping.stand_shapes import lining_alone, split, tube
 
 
 def sheet(count: int = 12) -> Net:
@@ -364,3 +365,37 @@ def test_a_vertex_at_a_sharp_rim_lies_on_its_own_surface() -> None:
     fan = np.stack([np.zeros(6, dtype=np.int64), 1 + after, 1 + (after + 1) % 6], axis=1)
     rim = Mesh.of(np.concatenate([np.zeros((1, 3)), ring]), fan)
     assert settled(rim, Surface(rim)).all()
+
+
+def test_the_two_sides_of_thin_cloth_are_tied_and_those_of_a_ball_are_not() -> None:
+    case = lining_alone()
+    cloth = Net.of(case.points, case.counts, case.indices)
+    ties = through(cloth)
+    inner = case.loose
+    assert len(ties) > 0.8 * inner.sum()
+    assert (inner[ties].sum(axis=1) == 1).all()
+    assert len(through(ball())) == 0
+
+
+def test_a_hem_is_the_fold_between_the_two_sides() -> None:
+    case = lining_alone()
+    (hem,) = hems(Surface(case.base))
+    assert len(hem) == 48
+    assert case.points[hem[:, :2], 1] == pytest.approx(case.points[:, 1].min())
+    assert hems(Surface(ball().mesh)) == []
+
+
+def test_the_inner_side_follows_an_outer_side_that_has_the_target_alone() -> None:
+    case = lining_alone()
+    cloth = Net.of(case.points, case.counts, case.indices)
+    result = lay(cloth, Surface(case.target)).points
+    inner = case.loose
+    outer = case.base.triangles[~inner[case.base.triangles].any(axis=1)]
+
+    def thick(points: Points) -> float:
+        away = Surface(Mesh.of(points, outer)).closest(points[inner]).distances
+        return float(np.median(away))
+
+    assert thick(result) < 1.5 * thick(case.points)
+    off = np.linalg.norm(result - case.answer, axis=1)[inner]
+    assert off.max() < 0.02 * case.base.diagonal

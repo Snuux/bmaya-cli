@@ -26,6 +26,10 @@ has 0.1."""
 SAME_WAY = 0.5
 """And both surfaces end the same way there, as the mean cosine: the right pairs have 0.6 and more.
 A plain sleeve near the rolled end of another has -0.5, and turned itself inside out."""
+FOLDED = -0.8
+"""Cloth ends in a fold where its two sides look this much apart, as the cosine: 143 degrees."""
+HEM_EDGES = 8
+"""A fold shorter than this many edges is a crease, not a hem."""
 FAR = 1e6
 
 
@@ -41,6 +45,29 @@ def rims(surface: Surface) -> list[Index]:
     _, label = connected_components(graph, directed=False)
     owner = label[edges[:, 0]]
     return [edges[owner == rim] for rim in np.unique(owner)]
+
+
+def hems(surface: Surface) -> list[Index]:
+    """The folds where cloth with two sides ends, each as its edges like `rims`: on a target that
+    has the outer side only, the cloth ends in an open border there."""
+    triangles = surface.mesh.triangles
+    corner = np.stack([np.roll(triangles, -turn, axis=1) for turn in range(3)], axis=2)
+    sides = corner.reshape(-1, 3)
+    owner = np.repeat(np.arange(len(triangles)), 3)
+    n = len(surface.mesh.points)
+    key = np.sort(sides[:, :2], axis=1) @ [n, 1]
+    order = np.argsort(key, kind="stable")
+    same = key[order][1:] == key[order][:-1]
+    first, second = order[:-1][same], order[1:][same]
+    turned = np.einsum("ij,ij->i", surface.normals[owner[first]], surface.normals[owner[second]])
+    edges = sides[first[turned < FOLDED]]
+    if not len(edges):
+        return []
+    graph = sp.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), (n, n))
+    _, label = connected_components(graph, directed=False)
+    chain = label[edges[:, 0]]
+    long = [edges[chain == name] for name in np.unique(chain)]
+    return [fold for fold in long if len(fold) >= HEM_EDGES]
 
 
 @dataclass(frozen=True)

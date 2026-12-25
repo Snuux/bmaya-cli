@@ -13,6 +13,7 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 from numpy.typing import NDArray
 
+from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.mesh import Points
 from bmaya_bridge.wrapping.net import Net
 
@@ -35,8 +36,7 @@ class Cells:
 
     def __init__(self, net: Net, shear_cost: float = SHEAR_COST) -> None:
         rest, n = net.points, len(net.points)
-        ties = net.ties()
-        pairs = np.concatenate([net.sides, net.across, ties])
+        pairs = np.concatenate([net.sides, net.across, net.ties(), through(net)])
         weight = np.ones(len(pairs))
         weight[len(net.sides) : len(net.sides) + len(net.across)] = ACROSS_WEIGHT
 
