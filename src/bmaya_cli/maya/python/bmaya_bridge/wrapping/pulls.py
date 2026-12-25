@@ -81,7 +81,8 @@ class Wishes:
 
 
 class Pulls:
-    """The target around `net`. `still` is the part of the base that is not solved."""
+    """The target around `net`. `still` is the part of the base that is not solved, `free` the
+    vertices the target says nothing about."""
 
     def __init__(
         self,
@@ -91,12 +92,14 @@ class Pulls:
         movable: Mask,
         still: Surface | None = None,
         borders: Borders | None = None,
+        free: Mask | None = None,
     ) -> None:
         self._net = net
         self._target = target
-        self._pulled = pulled
+        self.pulled = pulled
         self._movable = movable
         self._over = Surface(net.mesh)
+        self._beside_free = _touching(net, free)
         self._borders = borders or Borders([], target)
         self._facing: Facing | None = None
         self._reach = 0.0
@@ -134,7 +137,7 @@ class Pulls:
     def _from_base(self, x: Points, reach: float, led: Led) -> tuple[Values, Wishes, float]:
         n = len(x)
         hits = self._facing.closest(x, vertex_normals(self._net.mesh.moved(x)))
-        believed = np.isfinite(hits.distances) & self._pulled
+        believed = np.isfinite(hits.distances) & self.pulled
         cut = reach
         if believed.any():
             cut = max(reach, OUTLIER * float(np.median(hits.distances[believed])))
@@ -163,7 +166,7 @@ class Pulls:
         over = self._over.moved(x)
         hits = Facing(over, reach).closest(self._samples, self._normals, REACH_BACK * cut)
         corners = over.mesh.triangles[hits.triangles]
-        use = self._movable[corners].any(axis=1) & self._pulled[corners].all(axis=1)
+        use = self._movable[corners].any(axis=1) & self.pulled[corners].all(axis=1)
         use &= hits.distances <= np.minimum(REACH_BACK * cut, self._others)
         # a sample the base already covers does not pull, whatever layer it is of
         covered = COVERED * self._net.shortest[corners].mean(axis=1)
@@ -175,6 +178,8 @@ class Pulls:
         ends = np.zeros(len(x), dtype=bool)
         ends[led.vertices] = True
         use &= ~over.on_open_border(hits) | ends[corners].any(axis=1)
+        # nor into what is left free: a finger beside a gap of the target would lean into it
+        use &= ~self._beside_free[corners].any(axis=1)
 
         corners, distances = corners[use], hits.distances[use]
         weights = barycentric(hits.points[use], x[corners])
@@ -209,6 +214,14 @@ class Pulls:
         own = np.ones(len(samples), dtype=bool)
         own[asked[other]] = False
         return own
+
+
+def _touching(net: Net, free: Mask | None) -> Mask:
+    """The vertices with a side that ends in a `free` one."""
+    out = np.zeros(len(net.points), dtype=bool)
+    if free is not None:
+        out[net.sides[free[net.sides].any(axis=1)]] = True
+    return out
 
 
 def barycentric(points: Points, corners: Points) -> Points:

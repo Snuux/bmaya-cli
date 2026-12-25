@@ -99,8 +99,13 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs, self._near)
+        self._pairs = pairs([x[rim] for rim in self._mine], self._theirs, self._near)
         return self._pairs != before
+
+    def led(self) -> Index:
+        """The vertices of the borders that have a counterpart."""
+        ids = [self._mine[a][:, :2] for a, _ in self._pairs]
+        return np.unique(np.concatenate([np.empty((0, 2), dtype=np.int64), *ids]))
 
     def unpaired(self) -> Index:
         """The vertices of the borders where the target goes on."""
@@ -122,6 +127,11 @@ class Borders:
             seen.append(_middle(theirs) + grown * (x[ids] - _middle(mine)))
         return self._lead(x, ids_of, seen)
 
+    def off(self, x: Points) -> tuple[Index, NDArray[np.float64]]:
+        """The vertices of the paired borders and how far each is from the border it belongs to."""
+        led = self.find(x)
+        return led.vertices, np.linalg.norm(led.places - x[led.vertices], axis=1)
+
     def past(self, x: Points, beside: Index, corners: Index) -> Led:
         """The vertices out of `beside` past a border where the base ends too: nothing of it
         belongs there. `corners` are of the target's triangle next to each."""
@@ -141,7 +151,8 @@ class Borders:
         return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
 
 
-def _pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
+def pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
+    """Which border of `mine` is which of `theirs`, each given as the places of its edges."""
     if not mine or not theirs:
         return []
     long, their_long = _lengths(mine), _lengths(theirs)

@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import time
@@ -363,6 +364,7 @@ def deliver_png(args: argparse.Namespace, session: Session, reply: dict[str, Any
     emit(reply)
 
 
+CAMERA_NAME = re.compile(r"[\w:|]*")
 PLACE_HINT = (
     'Write --camera "at=X,Y,Z to=X,Y,Z fov=DEGREES" (fov is the horizontal angle, default '
     'about 54) or "at=X,Y,Z to=X,Y,Z width=SIZE" for an orthographic view; at, to, fov and '
@@ -398,6 +400,12 @@ def camera_param(raw: str) -> str | dict[str, Any]:
     if raw.lower().endswith(".png"):
         return picture_camera(raw)
     if "=" not in raw:
+        if not CAMERA_NAME.fullmatch(raw):
+            raise usage(
+                f"'{raw}' is neither the name of a camera nor a place.",
+                PLACE_HINT,
+                logged="--camera is neither a name nor a place",
+            )
         return raw
     place: dict[str, Any] = {}
     for word in raw.split():
@@ -920,11 +928,13 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "base": args.base,
         "target": args.target,
         "keep": args.keep,
+        "on_target": args.on_target,
         "name": args.name,
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
         "morph": args.morph,
+        "onto": args.onto,
         "region": args.region,
         "hold": args.hold,
         "free": args.free,
@@ -936,6 +946,11 @@ def cmd_wrap(args: argparse.Namespace) -> int:
     }
     if args.feather is not None and not (args.region or args.hold):
         raise usage("--feather goes with --region or --hold.", "bmaya wrap --help")
+    if args.on_target and args.keep != "mesh":
+        raise usage(
+            "--on-target goes with --keep mesh: a blend shape target stays on BASE.",
+            f"bmaya wrap {args.base} {args.target} --on-target",
+        )
     if args.output and args.keep == "none":
         raise usage(
             "--keep none gives numbers only; -o goes with --keep mesh or --keep shape.",
@@ -948,6 +963,7 @@ def wrap_points(args: argparse.Namespace) -> int:
     pair = f"bmaya wrap {args.base} {args.target}"
     wrap_only = (
         args.name,
+        args.on_target,
         args.views,
         args.region,
         args.hold,
@@ -958,8 +974,8 @@ def wrap_points(args: argparse.Namespace) -> int:
     )
     if args.keep != "mesh" or any(wrap_only):
         raise usage(
-            "--keep, --name, --views, --region, --hold, --free, --morph, --symmetry and "
-            "--feather go with a wrap, not with the point options.",
+            "--keep, --on-target, --name, --views, --region, --hold, --free, --morph, --symmetry "
+            "and --feather go with a wrap, not with the point options.",
             f"{pair} --points -o pairs.png",
         )
     if (args.show or args.only) and not args.output:
@@ -979,6 +995,7 @@ def wrap_points(args: argparse.Namespace) -> int:
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
+        "onto": args.onto,
         "image": bool(args.output),
         "max_size": args.size,
     }

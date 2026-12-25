@@ -6,8 +6,10 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
 
-from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, edges, vertex_normals
+from bmaya_bridge.wrapping.borders import pairs, rims
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, adjacency, edges, vertex_normals
 from bmaya_bridge.wrapping.surface import Surface
 
 Mask = NDArray[np.bool_]
@@ -18,6 +20,24 @@ SETTLED = 0.1
 SETTLED_COSINE = 0.5
 """One triangle around the place has to face so much the way the vertex does: at the rim of a lid
 the others look anywhere."""
+CUT_EDGES = 4.0
+"""So many median edges around the cut of a target made as a piece tell its two sides apart."""
+MOSTLY = 0.5
+"""And a border of the target is such a cut when more than this share of it lies on the skin."""
+MOVED = 0.2
+"""So far a border of the base goes in a morph, against its length: a mouth opened wide has 0.18."""
+
+HOLE_MOST = 0.5
+"""A hole is no longer around than this many diagonals: big cartoon eyes of a head have 0.38, the
+rim of a hair cap 1.1."""
+HOLE_SPREAD = 1.5
+"""One radius off the border the skin is so many times wider than the hole: eyes have 1.7 to 2.4,
+ends of sleeves, wrists and necks 1.0 to 1.3,"""
+HOLE_DEEP = 0.8
+"""and less than so many radii deep: eyes have 0.5, the ends of tubes about 1."""
+HOLE_RIM = 0.35
+"""The rim reaches this many radii from the border: both rows of a lid. At 0.5 lids stood off the
+lids of another head by 1.2 % of its size, at 0.2 the second row was still pulled flat."""
 
 
 def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
@@ -61,6 +81,102 @@ def settled(mesh: Mesh, target: Surface) -> Mask:
     off = hits.distances > SETTLED * length
     around: Mask = adjacency(mesh) @ off.astype(np.float64) > 0
     return ~off & ~around
+
+
+def beyond(mesh: Mesh, target: Surface) -> Mask:
+    """The vertices that a target made as a piece, a chest without its body, says nothing about.
+
+    The cut of the piece lies on the base. Next to it a vertex is past the piece when the nearest
+    place of the target is the cut itself, and inside when it lies on the piece. Every other vertex
+    goes with the nearest of these along the skin: seen through the air the thighs are next to a
+    breast that hangs far out.
+    """
+    out = np.zeros(len(mesh.points), dtype=bool)
+    if not target.open_edges.any():
+        return out
+    ends = edges(mesh)
+    length = float(
+        np.median(np.linalg.norm(mesh.points[ends[:, 0]] - mesh.points[ends[:, 1]], axis=1))
+    )
+    cuts = _cuts(mesh, target, length)
+    if not len(cuts):
+        return out
+    beside = cKDTree(cuts).query(mesh.points)[0] < CUT_EDGES * length
+    hits = target.closest(mesh.points)
+    on_cut = target.on_open_border(hits)
+    past = beside & on_cut & (hits.distances > length)
+    inside = beside & ~on_cut & (hits.distances < length)
+    if not past.any():
+        return out
+
+    known = np.flatnonzero(past | inside)
+    away, _, source = dijkstra(
+        adjacency(mesh, weighted=True),
+        directed=False,
+        indices=known,
+        min_only=True,
+        return_predecessors=True,
+    )
+    joined = np.isfinite(away)
+    out[joined] = past[source[joined]]
+    # a part apart from the skin, an eyeball, goes with the skin beside it
+    beside_it = cKDTree(mesh.points[joined]).query(mesh.points[~joined])[1]
+    out[~joined] = out[np.flatnonzero(joined)[beside_it]]
+    return out
+
+
+def _cuts(mesh: Mesh, target: Surface, length: float) -> Points:
+    """Points along the borders of the target that cross the skin of the base and are none of its
+    own borders: the lips of an opened mouth lie over the chin."""
+    base = Surface(mesh)
+    borders = rims(target)
+    theirs = [target.mesh.points[rim] for rim in borders]
+    own = {b for _, b in pairs([mesh.points[rim] for rim in rims(base)], theirs, MOVED)}
+    found = [np.empty((0, 3))]
+    for rim in (rim for b, rim in enumerate(borders) if b not in own):
+        points = _along(target.mesh.points, rim, length / 2)
+        hits = base.closest(points)
+        crossing = ~base.on_open_border(hits) & (hits.distances < length)
+        if crossing.mean() > MOSTLY:
+            found.append(points)
+    return np.concatenate(found)
+
+
+def _along(points: Points, border: Index, step: float) -> Points:
+    """Points along the edges of a border, no farther apart than `step`."""
+    start, way = points[border[:, 0]], points[border[:, 1]] - points[border[:, 0]]
+    count = np.ceil(np.linalg.norm(way, axis=1) / step).astype(np.int64) + 1
+    share = np.concatenate([np.arange(n) / n for n in count])
+    return np.asarray(np.repeat(start, count, 0) + share[:, None] * np.repeat(way, count, 0))
+
+
+def round_holes(mesh: Mesh, borders: list[Index]) -> list[Index]:
+    """For each open border that is a hole in the skin, an eye without its eyeball, the vertices of
+    its rim: the edge of the lid and its thickness. Empty for a border where a tube ends, a wrist
+    or a sleeve: beyond a hole the skin spreads out, along a tube it goes on."""
+    lengths = adjacency(mesh, weighted=True)
+    out = []
+    for border in borders:
+        corners = np.unique(border[:, :2])
+        ends = mesh.points[border[:, :2]]
+        long = np.linalg.norm(ends[:, 1] - ends[:, 0], axis=1)
+        radius = long.sum() / (2.0 * np.pi)
+        out.append(np.empty(0, dtype=np.int64))
+        if long.sum() > HOLE_MOST * mesh.diagonal:
+            continue
+        middle = long @ ends.mean(axis=1) / long.sum()
+        away = dijkstra(lengths, directed=False, indices=corners, min_only=True, limit=2 * radius)
+        ring = np.flatnonzero((away > 0.75 * radius) & (away < 1.5 * radius))
+        if not len(ring):
+            continue
+        axis = np.linalg.svd(mesh.points[corners] - middle, full_matrices=False)[2][2]
+        off = mesh.points[np.concatenate([corners, ring])] - middle
+        high = off @ axis
+        wide = np.linalg.norm(off - high[:, None] * axis, axis=1)
+        spread = np.median(wide[len(corners) :]) / max(np.median(wide[: len(corners)]), 1e-30)
+        if spread > HOLE_SPREAD and np.median(np.abs(high[len(corners) :])) < HOLE_DEEP * radius:
+            out[-1] = np.flatnonzero(away <= HOLE_RIM * radius)
+    return out
 
 
 def aside(rest: Mesh, keep: Mask, feather: float, target: Surface) -> tuple[Points, Values]:

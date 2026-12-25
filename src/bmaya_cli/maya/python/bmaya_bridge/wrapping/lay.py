@@ -22,6 +22,7 @@ from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
+from bmaya_bridge.wrapping.inside import unfold
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.mesh import (
     MIRROR_SHARE,
@@ -34,8 +35,8 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import apart, carry
-from bmaya_bridge.wrapping.still import Mask, Values, aside, cavities, settled
+from bmaya_bridge.wrapping.riding import apart, carry, riders
+from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, round_holes, settled
 from bmaya_bridge.wrapping.surface import Surface
 
 NODES_FIRST = 24
@@ -66,6 +67,10 @@ MARK_PULL = 3.0
 MARK_HOLD = 100.0
 """A mark against the surface that its node answers for, and that its free vertex does. A node is
 asked softly: a hand that can only move as a whole must not follow its curled fingertips."""
+HINT_PULL = 1.5
+"""A hint against the same surface. At 3, as a mark, the found fingertips took the palm
+of a fist along by 0.31 % of its diagonal, 0.28 % now; at 1 a finger bent by 200 degrees falls
+short."""
 MARK_SPREAD = 4.0
 """In a morph a mark takes along the skin within so many times its own move."""
 MARK_FIRM = 1000.0
@@ -88,7 +93,8 @@ Tick = Callable[[str, float, Points], None]
 class Laid:
     points: Points
     pockets: Mask
-    """Vertices inside pockets of the base (mouth, eye sockets), left unpulled."""
+    """Vertices inside pockets of the base (mouth, eye sockets) and round its eye holes that the
+    target does not have, left unpulled."""
     held: Values
     """How much every vertex stayed at the base because of a kept part, 1 fully."""
     riding: list[Index]
@@ -128,10 +134,14 @@ class _Job:
     net: Net
     keep: Mask
     pulled: Mask
+    free: Mask
+    """Left free by the caller, not because it is the inside of a mouth."""
     marks: tuple[sp.csr_matrix, Points] | None
     hints: tuple[sp.csr_matrix, Points] | None
     twins: Masks | None
     borders: list[Index]
+    hidden: list[Index]
+    """Borders with a vertex in a pocket: the edge of a lid turned into its socket."""
     aside: Points
     lying: _Lying
     same_part: bool
@@ -164,8 +174,6 @@ def lay(
     rest = Net((base.points - center) / unit, base.counts, base.indices)
     target = Surface(surface.mesh.moved((surface.mesh.points - center) / unit))
 
-    pockets = np.zeros(n, dtype=bool) if counterpart else cavities(rest.mesh)
-    pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
     keep = np.zeros(n, dtype=bool) if masks.keep is None else masks.keep.copy()
     if masks.mirror is None:
         masks = _symmetric(base, surface, marks, masks)
@@ -173,7 +181,13 @@ def lay(
     parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
-    lies = settled(rest.mesh, target) if morph else np.zeros(n, dtype=bool)
+    pockets = np.zeros(n, dtype=bool) if counterpart else cavities(_without_locks(rest.mesh, parts))
+    pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
+    lies = off_it = np.zeros(n, dtype=bool)
+    if morph:
+        if not counterpart:
+            off_it = beyond(rest.mesh, target)
+        lies = settled(rest.mesh, target) | off_it
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
     placed, hinted = (
@@ -190,15 +204,17 @@ def lay(
     keep |= stays if masks.mirror is None else stays & stays[masks.mirror]
 
     off, held = np.zeros_like(rest.points), np.zeros(n)
-    if masks.keep is not None:
-        off, held = aside(rest.mesh, masks.keep, masks.feather, target)
+    named = off_it if masks.keep is None else off_it | masks.keep
+    if named.any():
+        off, held = aside(rest.mesh, named, masks.feather, target)
 
     def tick(stage: str, share: float, x: Points) -> None:
         if progress is not None and not progress(stage, share, x * unit + center):
             raise Cancelled
 
     asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying, counterpart)
-    out = _skin(rest, asked, rides, target, tick)
+    out, rim = _skin(rest, asked, rides, target, tick)
+    pockets |= rim
 
     skin = np.flatnonzero(~rides)
     alone = []
@@ -218,6 +234,17 @@ def lay(
     return Laid(out, pockets, held, alone)
 
 
+def _without_locks(mesh: Mesh, parts: list[Index]) -> Mesh:
+    """The mesh without those of the parts that leave the skin which are the model itself: locks
+    round the rim of a cap would make a pocket of it. An eyeball stays, the inner side of a lid is
+    a pocket because of it."""
+    beside = {part[0] for part in riders(mesh)}
+    locks = [part for part in parts if part[0] not in beside]
+    if not locks:
+        return mesh
+    return Mesh(mesh.points, mesh.triangles[~np.isin(mesh.triangles[:, 0], np.concatenate(locks))])
+
+
 def _led_away(points: Points, marks: Marks) -> tuple[Values, Values]:
     """How far each vertex is from the marks of a morph, 1 at the end of their reach, and the move
     of the mark it is within the reach of."""
@@ -232,14 +259,17 @@ def _led_away(points: Points, marks: Marks) -> tuple[Values, Values]:
     return away[np.arange(len(points)), nearest], move[led][nearest]
 
 
-def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) -> Points:
-    """Solve the polygons that may move; the others only cover the target where they stay."""
+def _skin(
+    rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick
+) -> tuple[Points, Mask]:
+    """Solve the polygons that may move; the others only cover the target where they stay. Also
+    returns the rims of holes that were left alone."""
     starts = np.cumsum(rest.counts) - rest.counts
     riding = rides[rest.indices[starts]]
     live = np.logical_or.reduceat(~asked.keep[rest.indices], starts) & ~riding
-    out = rest.points.copy()
+    out, alone = rest.points.copy(), np.zeros(len(rest.points), dtype=bool)
     if not live.any():
-        return out
+        return out, alone
     corners = np.repeat(live, rest.counts)
     ids = np.unique(rest.indices[corners])
     place = np.full(len(out), -1, dtype=np.int64)
@@ -253,14 +283,17 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         assert asked.keep[ids[outside]].all(), "mirror needs keep to name both twins"
         twin[outside] = np.flatnonzero(outside)
         twins = Masks(mirror=twin, mirror_axis=masks.mirror_axis)
+    ends = [rim for rim in _ends(rest.mesh) if not (asked.keep | rides)[rim].any()]
     job = _Job(
         Net(rest.points[ids], rest.counts[live], place[rest.indices[corners]]),
         asked.keep[ids],
         asked.pulled[ids],
+        np.zeros(len(ids), dtype=bool) if masks.free is None else masks.free[ids],
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         twins,
-        [place[rim] for rim in _ends(rest.mesh) if asked.pulled[rim].all()],
+        [place[rim] for rim in ends if asked.pulled[rim].all()],
+        [place[rim] for rim in ends if not asked.pulled[rim].all()],
         asked.aside[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
         asked.same_part,
@@ -275,8 +308,8 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         out[ids] = x
         tick(stage, share, out)
 
-    out[ids] = _solve(job, target, still, shown)
-    return out
+    out[ids], alone[ids] = _solve(job, target, still, shown)
+    return out, alone
 
 
 def _named(keep: Mask, marks: Marks | None, mirror: Index | None) -> Mask:
@@ -309,18 +342,28 @@ def _solve(
     target: Surface,
     still: Surface | None,
     tick: Tick,
-) -> Points:
+) -> tuple[Points, Mask]:
+    """Where the net comes to lie, and the rims of holes that were left alone."""
     net, rest, movable = job.net, job.net.points, ~job.keep
     cells = Cells(net)
     stiff = Cells(net, SHEAR_COST_NODES)
     borders = Borders(job.borders, target, job.same_part)
     borders.pair(rest)
 
+    holes = round_holes(net.mesh, [*job.borders, *job.hidden])
+    if job.marks is not None:
+        marked = np.unique(job.marks[0].indices)
+        holes = [hole for hole in holes if not np.isin(hole, marked).any()]
+
     def part_at(x: Points) -> Pulls:
         own = own_part(net.mesh.moved(x), borders.unpaired(), target, REACH_FIRST)
         whole = target.mesh
         part = target if own.all() else Surface(Mesh(whole.points, whole.triangles[own]))
-        return Pulls(net, part, job.pulled, movable, still, borders)
+        paired = np.isin(np.arange(len(x)), borders.led())
+        rim = np.zeros(len(x), dtype=bool)
+        for hole in holes:
+            rim[hole] |= not paired[hole].any()
+        return Pulls(net, part, job.pulled & ~rim, movable, still, borders, job.free | rim)
 
     pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)
@@ -362,11 +405,16 @@ def _solve(
         job = replace(job, lying=_Lying(firm, lying.move))
     x = descend(range(len(nodes), len(levels)), x)
 
-    x = _snap(net.mesh.moved(x - job.aside), target, job.pulled) + job.aside
+    x = _snap(net.mesh.moved(x - job.aside), target, pulls.pulled) + job.aside
+    held = job.keep.copy()
+    held[borders.led()] = True
+    if job.marks is not None:
+        held[job.marks[0].indices] = True
+    x = unfold(net, cells, x, target, job.aside, pulls.pulled, held)
     if job.twins is not None:
         x = _alike(net, x, job.twins)
     x[job.keep] = rest[job.keep]
-    return x
+    return x, job.pulled & ~pulls.pulled
 
 
 def _between(job: _Job, cells: Cells, borders: Borders, weight: Values) -> Points:
@@ -410,13 +458,16 @@ def _round(
     firm = sp.diags(weight * job.lying.firm)
     matrix = cells.matrix + front_weight + firm + back_weight * (back.rows.T @ back.rows)
     free = np.flatnonzero(~job.keep)
-    led = [some for some in (job.marks, job.hints if basis is not None else None) if some]
+    led = []
+    if job.marks is not None:
+        led.append((*job.marks, MARK_PULL))
+    if job.hints is not None and basis is not None:
+        led.append((*job.hints, HINT_PULL))
     if led:
-        rows, places = (
-            sp.vstack([some[0] for some in led]),
-            np.concatenate([some[1] for some in led]),
-        )
-        mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free)))
+        rows = sp.vstack([some for some, _, _ in led])
+        places = np.concatenate([to for _, to, _ in led])
+        pull = np.concatenate([np.full(len(to), hard) for _, to, hard in led])
+        mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free), pull))
         matrix = matrix + rows.T @ mark_weight @ rows
     matrix = matrix.tocsr()
 
@@ -446,13 +497,16 @@ def _round(
     return x
 
 
-def _mark_share(rows: sp.csr_matrix, basis: sp.csr_matrix | None, free: int) -> Values:
-    """The weight of each mark against the whole surface. The marks of one node share its part."""
+def _mark_share(
+    rows: sp.csr_matrix, basis: sp.csr_matrix | None, free: int, pull: Values
+) -> Values:
+    """The weight of each mark against the whole surface, `pull` while the nodes lead. The marks
+    of one node share its part."""
     if basis is None:
         return np.full(rows.shape[0], MARK_HOLD / free)
     felt = rows @ basis
     crowd = np.asarray(felt.sum(axis=0)).ravel()
-    return MARK_PULL / basis.shape[1] * np.asarray(felt @ (1.0 / np.maximum(crowd, 1.0)))
+    return pull / basis.shape[1] * np.asarray(felt @ (1.0 / np.maximum(crowd, 1.0)))
 
 
 def _alike(net: Net, x: Points, twins: Masks) -> Points:

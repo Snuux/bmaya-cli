@@ -103,6 +103,8 @@ def test_fingers_grown_together_are_named_and_pull_nothing() -> None:
     assert 0 < len(found.between) < 0.3 * len(points)
     inside = mitten_sdf((0, 1, 2, 3))(points[found.between]) < -0.0005
     assert inside.mean() > 0.9
+    webs = [Reading(base).find("hands").places[f"{name}_web"].vertex for name in NAMES[1:4]]
+    assert np.isin(webs, found.between).all()
 
 
 def test_a_curled_finger_keeps_its_name() -> None:

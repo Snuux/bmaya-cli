@@ -193,6 +193,12 @@ def dump(base_mesh: Mesh, pairs: Pairs) -> tuple[dict[str, Any], dict[str, Any]]
     return {"points": points, "lines": pairs.lines}, {"points": landings}
 
 
+def forget(node: str) -> None:
+    """A copy of a base is a result, not a base with points of its own."""
+    if cmds.attributeQuery(ATTR, node=node, exists=True):
+        cmds.deleteAttr(f"{node}.{ATTR}")
+
+
 def write(base_shape: str, base_mesh: Mesh, target_shape: str, pairs: Pairs) -> None:
     base, target = dump(base_mesh, pairs)
     for shape, kept in ((base_shape, base), (target_shape, target)):

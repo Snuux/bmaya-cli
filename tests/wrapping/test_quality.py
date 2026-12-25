@@ -7,6 +7,7 @@ from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.surface import Surface
 
 from wrapping.bulge import ball, bulged
+from wrapping.stand_shapes import lining_alone, tube
 
 SIZE = 1.2
 
@@ -62,6 +63,32 @@ def test_a_crumpled_net_on_the_target_is_a_problem_at_its_place() -> None:
     assert found.spoiled[near].mean() > 0.5 and found.spoiled[base.points[:, 2] < 0.5].max() == 0
 
 
+def test_the_inner_side_of_cloth_over_a_target_with_one_side_is_not_inside_out() -> None:
+    line = np.linspace(-0.5, 0.5, 9)
+    x, y = np.meshgrid(line, line, indexing="ij")
+    outer = np.stack([x.ravel(), y.ravel(), np.full(x.size, 0.02)], axis=1)
+    corner = (np.arange(8)[:, None] * 9 + np.arange(8)).ravel()
+    quads = np.stack([corner, corner + 9, corner + 10, corner + 1], axis=1)
+    cloth = np.concatenate([outer, outer - [0.0, 0.0, 0.02]])
+    sides = np.concatenate([quads, quads[:, ::-1] + len(outer)])
+    base = Net.of(cloth, np.full(len(sides), 4), sides.ravel())
+    halves = np.concatenate([quads[:, :3], quads[:, [0, 2, 3]]])
+
+    found = measure(base, cloth, Surface(Mesh.of(outer, halves)))
+
+    assert found.metrics["flipped"] == 0
+
+
+def test_the_fold_of_a_hem_over_a_target_with_one_side_is_not_inside_out() -> None:
+    case = lining_alone()
+
+    found = measure(
+        Net.of(case.points, case.counts, case.indices), case.answer, Surface(case.target)
+    )
+
+    assert found.metrics["flipped"] == 0
+
+
 def test_relief_between_the_vertices_is_coarse_and_a_part_left_out_is_uncovered() -> None:
     line = np.linspace(-0.5, 0.5, 9)
     x, y = np.meshgrid(line, line, indexing="ij")
@@ -85,3 +112,15 @@ def test_relief_between_the_vertices_is_coarse_and_a_part_left_out_is_uncovered(
 
     assert "coarse" in kinds(folded) and "uncovered" not in kinds(folded)
     assert "uncovered" in kinds(grown) and "coarse" not in kinds(grown)
+
+
+def test_a_hem_that_stops_short_of_the_hem_of_the_target_is_a_problem() -> None:
+    grid, quads = tube(16, 10)
+    sleeve = Net.of(grid, np.full(len(quads), 4), np.ravel(quads))
+    longer = sleeve.mesh.moved(grid * [1.0, 1.08, 1.0])
+
+    short = measure(sleeve, sleeve.points, Surface(longer)).problems
+    right = measure(sleeve, longer.points, Surface(longer)).problems
+
+    assert [(problem["kind"], problem["vertices"]) for problem in short] == [("edge", 16)]
+    assert right == []

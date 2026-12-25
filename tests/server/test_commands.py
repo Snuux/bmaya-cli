@@ -432,6 +432,7 @@ def test_camera_by_place_is_parsed_before_maya() -> None:
         "at=1,2,3 to=1,2,3",
         "at=1,2,3 to=0,0,0 fov=180",
         "at=nan,0,0 to=0,0,0",
+        '{"at":[30,-55,160],"to":[0,-70,55]}',
     ):
         with pytest.raises(commands.CommandFailed) as caught:
             commands.camera_param(bad)
