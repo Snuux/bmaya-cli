@@ -11,8 +11,7 @@ from maya import cmds
 
 from bmaya_bridge import framespec
 from bmaya_bridge.handlers import _sampling
-from bmaya_bridge.handlers._common import resolve
-from bmaya_bridge.handlers.motion import split_names
+from bmaya_bridge.handlers._common import resolve, split_names
 
 FIT_SAMPLES = 60
 FIT_POINTS = 500

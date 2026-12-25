@@ -15,6 +15,8 @@ from bmaya_bridge.handlers._common import scene_kept, source_of, text_param
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
 INDEX = re.compile(r"\[(\d+)\]")
+ALONE = "visibility"
+"""Setting it moves nothing else on its node, and a scene may have hundreds of nodes to hide."""
 
 
 def parse_frame(text: str) -> float:
@@ -230,9 +232,11 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
                             detached.append(link)
                     at = len(restore)
                     restore.append((plug, was))
-                    before = settable_values(plug.split(".", 1)[0])
+                    node, _, attr = plug.partition(".")
+                    before = {} if attr == ALONE else settable_values(node)
                     write(plug, value)
-                    restore[at:at] = side_effects(plug, before)
+                    if before:
+                        restore[at:at] = side_effects(plug, before)
                 if plugs == [item]:
                     changed[item] = [shown(was), shown(read(item))]
                 else:

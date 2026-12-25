@@ -7,8 +7,9 @@ from conftest import BridgeFactory
 from fake_bridge import FakeError
 from test_commands import Output, one_maya, run
 
-from bmaya_cli import commands, playblast
+from bmaya_cli import commands, sequence
 from bmaya_cli.cli import main
+from bmaya_cli.sessions import quoted
 
 PNG = b"\x89PNG\r\n\x1a\n fake"
 
@@ -66,8 +67,8 @@ def test_chunks_grow_from_the_first_call_and_ffmpeg_joins_them(
         Path(command[-1]).write_bytes(b"GIF89a")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: "ffmpeg")
-    monkeypatch.setattr(playblast.subprocess, "run", fake_run)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(sequence.subprocess, "run", fake_run)
     target = tmp_path / "out" / "walk.gif"
     code, out, err = run(capsys, "playblast", str(target), "--clip", "walk", "--fit", "zombie")
     assert code == 0, err
@@ -76,6 +77,8 @@ def test_chunks_grow_from_the_first_call_and_ffmpeg_joins_them(
     assert render.calls[0]["fit"] == "zombie" and render.calls[0]["clip"] == "walk"
     assert out["path"] == target.resolve().as_posix() and out["format"] == "gif"
     assert (out["frames"], out["fps"], out["calls"], out["clip"]) == (40, 30, 3, "walk")
+    sheet = (tmp_path / "out" / "walk_motion.png").resolve().as_posix()
+    assert f"`bmaya motion zombie --clip walk -o {quoted(sheet)}`" in out["next"]
     command = ran[0]
     assert command[command.index("-framerate") + 1] == "30"
     assert "palettegen" in command[command.index("-vf") + 1]
@@ -97,8 +100,8 @@ def test_mp4_pads_to_even_size(
         ran.append(command)
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: "ffmpeg")
-    monkeypatch.setattr(playblast.subprocess, "run", fake_run)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(sequence.subprocess, "run", fake_run)
     assert run(capsys, "playblast", str(tmp_path / "walk.mp4"))[0] == 0
     assert "libx264" in ran[0] and "yuv420p" in ran[0]
     assert ran[0][ran[0].index("-vf") + 1].startswith("pad=")
@@ -112,7 +115,7 @@ def test_without_ffmpeg_the_frames_stay_beside_the_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     one_maya(home, make_bridge, {"render_frames": Renderer(total=5)})
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: None)
     code, out, _ = run(capsys, "playblast", str(tmp_path / "walk.gif"))
     assert code == 0
     frames = tmp_path / "walk_frames"
@@ -129,8 +132,10 @@ def test_a_folder_gets_png_frames_and_old_ones_are_cleared(
     folder = tmp_path / "frames"
     folder.mkdir()
     (folder / "frame_00007.png").write_bytes(PNG)
-    code, out, _ = run(capsys, "playblast", str(folder), "--size", "960x540")
+    argv = ["--size", "960x540", "--frames", "0:2", "--fit", "hero one, |hat"]
+    code, out, _ = run(capsys, "playblast", str(folder), *argv)
     assert code == 0 and out["format"] == "png"
+    assert '`bmaya motion "hero one" "|hat" --frames=0:2 -o ' in out["next"]
     assert (render.calls[0]["max_size"], render.calls[0]["aspect"]) == (960, "960:540")
     assert sorted(path.name for path in folder.glob("frame_*.png")) == [
         "frame_00000.png",

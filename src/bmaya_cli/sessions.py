@@ -43,6 +43,11 @@ KILL_RECORD_POLL = 0.05
 PLAIN_PATH = re.compile(r"[\w./:~+-]+")
 
 
+def quoted(text: str) -> str:
+    """The text as one word of a command that is printed for the caller to run."""
+    return text if PLAIN_PATH.fullmatch(text) else f'"{text}"'
+
+
 class SessionError(Exception):
     def __init__(self, message: str, logged: str = "no usable session") -> None:
         """`logged` is what logs/refused.log may hold: a literal, without scene names."""
@@ -581,8 +586,7 @@ class SessionManager:
             return ""
         if not scene:
             return "Its scene was never saved to a file. "
-        path = scene if PLAIN_PATH.fullmatch(scene) else f'"{scene}"'
-        return f"Its scene was {scene}; `bmaya file open {path}` opens it as last saved. "
+        return f"Its scene was {scene}; `bmaya file open {quoted(scene)}` opens it as last saved. "
 
     def _next_step(self) -> str:
         if self.launcher is None:

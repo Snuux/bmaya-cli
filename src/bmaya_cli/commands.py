@@ -196,6 +196,9 @@ ECHOES = (
     ("zone", "zone", "--zone"),
     ("only", "only", "--only"),
     ("namespace", "namespace", "--namespace"),
+    ("joints", "joints", "--joints"),
+    ("save", "saved", "--save"),
+    ("at", "at", "--at"),
 )
 
 
@@ -206,6 +209,12 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
             missing.append("--fit")
         if (params.get("frames") or params.get("clip")) and "rows" not in result:
             missing.append("--frames/--clip")
+    if command == "get_motion" and params["image"] and "path" not in result:
+        missing.append("-o")
+    if command == "get_motion" and params.get("folder") and "rendered" not in result:
+        missing.append("-o FILE.mp4")
+    if command == "get_motion" and params["against"] and "against" not in result:
+        missing.append("--against")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
         missing.remove("--zone")
     if missing:
@@ -1010,20 +1019,6 @@ def cmd_transfer(args: argparse.Namespace) -> int:
         "follow": args.follow,
     }
     return forward(args, "transfer_shapes", params)
-
-
-def cmd_motion(args: argparse.Namespace) -> int:
-    params = {
-        "names": ",".join(args.names),
-        "frames": args.frames,
-        "clip": args.clip,
-        "loop": args.loop,
-        "contacts": args.contacts,
-        "ground": args.ground,
-        "values": args.values,
-        "attrs": args.attrs,
-    }
-    return forward(args, "get_motion", params)
 
 
 def cmd_file(args: argparse.Namespace) -> int:

@@ -723,8 +723,10 @@ def build_parser() -> argparse.ArgumentParser:
         "time, so a long range never times out. A frame takes about 0.2-0.4 s, so run long\n"
         "ranges in the background. --camera, --size, --aspect, --light, --trail, --fit and\n"
         "--only work as in `bmaya shot`.\n\n"
-        "A preview is for people. To judge motion yourself use `bmaya motion` and\n"
-        "`bmaya shot --frames`, which you can read.",
+        "A preview is for people. To judge motion yourself read it: `bmaya motion NAME -o\n"
+        "motion.png` draws the angles of the joints, the steps and every pop, slide and bad\n"
+        "seam at its frame on one sheet, and `bmaya shot --frames` shows the poses. The\n"
+        "reply's `next` holds the call for the same frames.",
         examples(
             "bmaya playblast walk.gif --clip zombie_walk --camera side --fit zombie",
             "bmaya playblast out/attack.mp4 --frames 3380:3416 --light soft --size 960",
@@ -1505,33 +1507,90 @@ def build_parser() -> argparse.ArgumentParser:
     motion = add(
         "motion",
         "cmd_motion",
-        "check motion: pops, flips, foot slide, loop seam, key problems",
+        "check motion, measure it and draw it on one sheet: joints, feet, issues",
         "Samples the world position and rotation of nodes on every frame, the way playback\n"
         "shows them (IK, constraints, expressions), and reports per node the path length,\n"
         "height range and peak speed, plus problems with their measurements:\n"
         "  pop, flip       a jump in one frame, far above the motion around it\n"
         "  loop_pose/speed with --loop: the last frame does not repeat the first\n"
-        "  foot_slide      with --contacts: a planted node moves along the ground\n"
+        "  foot_slide      with --contacts: a foot slips while its sole is on the ground; `slide`\n"
+        "                  is how far\n"
         "  below_ground    with --contacts: a node under --ground (default 0)\n"
         "  euler_jump      a rotate curve jumps more than 180 between keys\n"
         "  clip_edge       a channel has no key on a clip's first or last frame\n"
         "  subframe_keys, stray_keys  keys between frames, or outside every clip\n"
+        "It measures the motion too:\n"
+        "  joints    how far each joint bends against its parent: smallest and largest angle,\n"
+        "            peak speed in degrees per second and its frame. 0 is the rest pose, bending\n"
+        "            is positive: knee, elbow, thigh and arm forward, toes up, back forward.\n"
+        "            Against `ground`: the tilt of a contact, heel up positive. By default the\n"
+        "            legs of the --contacts, else the 8 that turn most; --joints picks others.\n"
+        "            `rest` says where 0 comes from: bind (the skin), zero (rotate values at 0)\n"
+        "            or built (the rig has no rest pose: limbs straight down, feet flat)\n"
+        "  contacts  the frames a foot stands from heel to toe, their share of the time, and\n"
+        "            how far it slipped in one stance\n"
+        "  cycle     with --loop: frames, seconds, stride, leg length and stride_to_leg\n"
         "Thresholds scale with the size of what is checked; `size` and `limits` say what\n"
         "was used. Distances are scene units, speeds scene units per second, turns degrees.\n"
         "Name what you check: a group stands for everything under it, a skeleton's top\n"
-        "joint for the whole skeleton. Without names it checks the selection, else every\n"
-        "joint and animated object, which mixes in other characters.\n\n"
+        "joint, or a locator or control above it, for the whole skeleton. Without names it\n"
+        "checks the selection, else every joint and animated object, which mixes in other\n"
+        "characters.\n\n"
         "--values adds the world position of each node per frame; --attrs lists those\n"
-        "attributes instead. Both keep to 3000 numbers by taking every Nth frame.",
+        "attributes instead. Both keep to 3000 numbers by taking every Nth frame.\n"
+        "--save FILE.json writes the whole report, FILE.csv one row per frame, for work\n"
+        "outside Maya; the reply stays short.\n"
+        "-o FILE.png draws the same numbers on one sheet: the angle of each joint over the\n"
+        "frames (the phase of the cycle with --loop), when each foot stands, angular speed,\n"
+        "the path of the legs, a table, and the issues numbered on the charts at their\n"
+        "frames. It draws 8 joints; --joints picks which. In the middle stands the character\n"
+        "with its bones, a line from each chart to its joint with the angle there, at one\n"
+        "frame that is marked on the charts too: --at FRAME, else where the first issue\n"
+        "begins, else the first frame. `at` in the reply names it.\n"
+        "-o FILE.mp4 (or .gif) plays the clip on that sheet, for people: the character moves,\n"
+        "the frame runs over the charts, the angles count. Every frame, at the scene's rate,\n"
+        "joined by ffmpeg; without it the PNG frames stay and `path` says where. You cannot\n"
+        "watch it: read the PNG.\n"
+        "--against NAME compares with another clip of the scene, or with a FILE.json that\n"
+        "--save wrote, such as this clip before a change. `against` says per joint how far\n"
+        "the clip is `off` where that is most, at which frame, and the numbers of the\n"
+        "sample; -o draws the sample in blue. Several samples (A,B,C) give a range. Cycles\n"
+        "go by phase, other clips by seconds from the start. On another skeleton the mean\n"
+        "of each angle is lined up first and `shift` says by how much. Nothing is compared\n"
+        "until you name a sample.",
         examples(
-            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r",
+            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
+            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r -o hit.png --at 12",
+            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.mp4",
+            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
+            "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save before.json",
+            "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.json",
             "bmaya motion hand_r spine_02 --frames 0:48",
             'bmaya motion "*_ctrl" --frames 20000:20960:2',
             "bmaya motion hand_r --clip zombie_walk --values",
             "bmaya motion hand_r_ik_ctrl --frames 0:30 --attrs translate,ik",
         ),
+        module="motion",
     )
     motion.add_argument("names", nargs="*", help="nodes to check; * and ? work")
+    motion.add_argument(
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="draw the motion on one sheet, a PNG, or play it there in an .mp4 or a .gif",
+    )
+    motion.add_argument(
+        "--size", type=int, default=0, help="with -o: width of the sheet or film (default 1920)"
+    )
+    motion.add_argument(
+        "--at",
+        dest="shown_at",
+        default="",
+        metavar="FRAME",
+        help="with -o FILE.png: the frame to show the character at (default: where the first issue "
+        "begins, else the first one)",
+    )
     add_frames(motion, "frames to sample (default: the playback range)")
     motion.add_argument(
         "--loop", action="store_true", help="the frames are a cycle: compare the first and last"
@@ -1550,6 +1609,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     motion.add_argument(
         "--attrs", default="", metavar="A,B", help="list these attributes per frame instead"
+    )
+    motion.add_argument(
+        "--joints",
+        default="",
+        metavar="A,B",
+        help="measure the angles of these joints (default: the legs of the --contacts, else "
+        "those that turn most)",
+    )
+    motion.add_argument(
+        "--save",
+        default="",
+        metavar="FILE",
+        help="write the measurements to FILE.json (all of it) or FILE.csv (a row per frame)",
+    )
+    motion.add_argument(
+        "--against",
+        default="",
+        metavar="A,B",
+        help="compare with these clips of the scene or files written by --save FILE.json",
     )
 
     export = add(

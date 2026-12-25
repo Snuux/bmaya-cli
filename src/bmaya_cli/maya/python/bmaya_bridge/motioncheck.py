@@ -7,10 +7,11 @@ Thresholds scale with the size of what is checked, so they hold for a coin and a
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from statistics import median
 from typing import Any, NamedTuple
 
-from bmaya_bridge.skeleton import rounded, sub
+from bmaya_bridge.skeleton import length_digits, rounded, sub
 
 Vec = tuple[float, float, float]
 Quat = tuple[float, float, float, float]
@@ -21,10 +22,13 @@ POP_MOVE = 0.03
 POP_TURN = 25.0
 FLIP_TURN = 90.0
 FLIP_RATIO = 3.0
+MOVED = 1e-3
+TURNED = 0.01
 PLANT_HEIGHT = 0.02
 PLANT_RISE = 0.005
 SLIDE_SPEED = 0.004
 SLIDE_STEPS = 2
+SLIDE_LEAST = 0.02
 SINK = 0.005
 LOOP_MOVE = 0.005
 LOOP_TURN = 2.0
@@ -63,6 +67,11 @@ def rnd(value: float, digits: int = 2) -> float | int:
     return rounded(value, digits)
 
 
+def in_scene(length: float, unit: float, more_digits: int = 0) -> float | int:
+    """A length in cm as it goes out: in scene units."""
+    return rnd(length * unit, length_digits(1.0 / unit) + more_digits)
+
+
 def label(value: float) -> float | int:
     return rnd(value, 3)
 
@@ -96,24 +105,28 @@ def reference_size(points: list[Vec]) -> float:
 
 
 def spans(frames: list[float], clip_ranges: list[tuple[float, float]]) -> list[tuple[int, int]]:
-    """Index spans of frames to check as one piece each: one per clip the frames cover.
-
-    Steps that cross from one clip into the next are never compared, and frames between
-    clips are left out. Without clips the whole range is one span.
+    """Index spans of frames to check as one piece each. Together they cover the whole range;
+    it is only cut where one clip ends and where the next one begins, and the steps over the
+    cuts are never compared.
     """
-    whole = [(0, len(frames) - 1)] if len(frames) > 1 else []
-    found = []
-    for start, end in sorted(clip_ranges):
-        inside = [i for i, at in enumerate(frames) if start - 1e-6 <= at <= end + 1e-6]
-        if len(inside) > 1:
-            found.append((inside[0], inside[-1]))
     merged: list[tuple[int, int]] = []
-    for first, last in found:
-        if merged and first < merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(last, merged[-1][1]))
+    for start, end in sorted(clip_ranges):
+        within = [i for i, at in enumerate(frames) if start - 1e-6 <= at <= end + 1e-6]
+        if not within:
+            continue
+        if merged and within[0] < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(within[-1], merged[-1][1]))
         else:
-            merged.append((first, last))
-    return merged or whole
+            merged.append((within[0], within[-1]))
+
+    pieces = []
+    start = 0
+    for (_, end), (begin, _) in zip(merged, merged[1:], strict=False):
+        pieces += [(start, end), (end + 1, begin - 1)]
+        start = begin
+    pieces.append((start, len(frames) - 1))
+    whole = [(0, len(frames) - 1)] if len(frames) > 1 else []
+    return [(first, last) for first, last in pieces if first < last] or whole
 
 
 def steps_of(setup: Setup) -> list[tuple[int, int]]:
@@ -162,9 +175,9 @@ def track_stats(track: Track, setup: Setup) -> dict[str, Any]:
     heights = [p[setup.up] for p in track.positions]
     return {
         "name": track.name,
-        "path": rnd(path * setup.unit),
-        "height": [rnd(min(heights) * setup.unit), rnd(max(heights) * setup.unit)],
-        "peak_speed": rnd(peak * setup.fps * setup.unit),
+        "path": in_scene(path, setup.unit),
+        "height": [in_scene(min(heights), setup.unit), in_scene(max(heights), setup.unit)],
+        "peak_speed": in_scene(peak * setup.fps, setup.unit),
         "peak_at": label(peak_at),
     }
 
@@ -192,7 +205,9 @@ def span_pops(track: Track, setup: Setup, first: int, last: int) -> list[dict[st
                 }
             )
 
-    def add_pops(hits: list[tuple[int, float, float]], key: str, scale: float) -> None:
+    def add_pops(
+        hits: list[tuple[int, float, float]], key: str, out: Callable[[float], float | int]
+    ) -> None:
         for run in runs([hit for hit in hits if hit[0] not in flipped]):
             at = first + run[0][0]
             end = first + run[-1][0] + 1
@@ -201,13 +216,14 @@ def span_pops(track: Track, setup: Setup, first: int, last: int) -> list[dict[st
                     "type": "pop",
                     "node": track.name,
                     "frames": [label(setup.frames[at]), label(setup.frames[end])],
-                    key: rnd(max(hit[1] for hit in run) * scale, 2 if key == "move" else 1),
-                    "usual": rnd(run[0][2] * scale, 2 if key == "move" else 1),
+                    key: out(max(hit[1] for hit in run)),
+                    "usual": out(run[0][2]),
                 }
             )
 
-    add_pops(spikes(moves, POP_RATIO, POP_MOVE * setup.size), "move", setup.unit)
-    add_pops(spikes(turns, POP_RATIO, POP_TURN), "turn", 1.0)
+    jumps = spikes(moves, POP_RATIO, POP_MOVE * setup.size)
+    add_pops(jumps, "move", lambda value: in_scene(value, setup.unit))
+    add_pops(spikes(turns, POP_RATIO, POP_TURN), "turn", lambda value: rnd(value, 1))
     return issues
 
 
@@ -219,51 +235,31 @@ def pop_issues(tracks: list[Track], setup: Setup) -> list[dict[str, Any]]:
     return issues
 
 
+def moves(track: Track) -> bool:
+    return any(
+        math.dist(place, track.positions[0]) > MOVED or turn(spin, track.rotations[0]) > TURNED
+        for place, spin in zip(track.positions, track.rotations, strict=True)
+    )
+
+
 def horizontal(vector: Vec, up: int) -> Vec:
     flat = list(vector)
     flat[up] = 0.0
     return (flat[0], flat[1], flat[2])
 
 
-def planted_steps(track: Track, setup: Setup) -> list[int]:
-    heights = [p[setup.up] for p in track.positions]
-    lowest = min(heights)
-    near = PLANT_HEIGHT * setup.size
+def level_steps(positions: list[Vec], setup: Setup) -> list[int]:
+    """The steps a node spends low and level: where a foot may be standing, guessed before its
+    sole and the speed of the ground are known. `gait` says when it stands."""
+    heights = [place[setup.up] for place in positions]
+    near = min(heights) + PLANT_HEIGHT * setup.size
     rise = PLANT_RISE * setup.size
-    planted = []
-    for index, following in steps_of(setup):
-        low = heights[index] - lowest < near and heights[following] - lowest < near
-        still = abs(heights[following] - heights[index]) / per_frame(setup, index) < rise
-        if low and still:
-            planted.append(index)
-    return planted
-
-
-def velocity(track: Track, setup: Setup, index: int) -> Vec:
-    moved = sub(track.positions[index + 1], track.positions[index])
-    frames = per_frame(setup, index)
-    return (moved[0] / frames, moved[1] / frames, moved[2] / frames)
-
-
-def treadmill(contacts: list[Track], setup: Setup, planted: dict[str, list[int]]) -> Vec:
-    """The ground's own speed for a cycle in place: the median planted-foot velocity.
-
-    One contact alone cannot tell a treadmill from a slide, so it gets none.
-    """
-    if len(contacts) < 2:
-        return (0.0, 0.0, 0.0)
-    speeds = [
-        horizontal(velocity(track, setup, index), setup.up)
-        for track in contacts
-        for index in planted[track.path]
+    return [
+        index
+        for index, following in steps_of(setup)
+        if max(heights[index], heights[following]) < near
+        and abs(heights[following] - heights[index]) / per_frame(setup, index) < rise
     ]
-    if not speeds:
-        return (0.0, 0.0, 0.0)
-    return (
-        median([v[0] for v in speeds]),
-        median([v[1] for v in speeds]),
-        median([v[2] for v in speeds]),
-    )
 
 
 def index_runs(indices: list[int]) -> list[list[int]]:
@@ -276,43 +272,10 @@ def index_runs(indices: list[int]) -> list[list[int]]:
     return grouped
 
 
-def contact_report(
-    contacts: list[Track], setup: Setup, ground: float
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    planted = {track.path: planted_steps(track, setup) for track in contacts}
-    belt = treadmill(contacts, setup, planted)
-    report: dict[str, Any] = {}
+def sunk_issues(contacts: list[Track], setup: Setup, ground: float) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     for track in contacts:
         heights = [p[setup.up] for p in track.positions]
-        entry: dict[str, Any] = {"lowest": rnd(min(heights) * setup.unit)}
-        steps = planted[track.path]
-        entry["planted"] = [
-            [label(setup.frames[run[0]]), label(setup.frames[run[-1] + 1])]
-            for run in index_runs(steps)
-        ]
-        report[track.name] = entry
-
-        slides = []
-        for index in steps:
-            drift = sub(horizontal(velocity(track, setup, index), setup.up), belt)
-            slides.append((index, math.hypot(*drift)))
-        sliding = [index for index, speed in slides if speed > SLIDE_SPEED * setup.size]
-        speeds = dict(slides)
-        for run in index_runs(sliding):
-            if len(run) < SLIDE_STEPS:
-                continue
-            total = sum(speeds[index] * per_frame(setup, index) for index in run)
-            issues.append(
-                {
-                    "type": "foot_slide",
-                    "node": track.name,
-                    "frames": [label(setup.frames[run[0]]), label(setup.frames[run[-1] + 1])],
-                    "slide": rnd(total * setup.unit),
-                    "speed": rnd(max(speeds[index] for index in run) * setup.unit),
-                }
-            )
-
         sunk = [i for i, h in enumerate(heights) if h < ground - SINK * setup.size]
         for run in index_runs(sunk):
             issues.append(
@@ -320,11 +283,10 @@ def contact_report(
                     "type": "below_ground",
                     "node": track.name,
                     "frames": [label(setup.frames[run[0]]), label(setup.frames[run[-1]])],
-                    "depth": rnd((ground - min(heights[i] for i in run)) * setup.unit),
+                    "depth": in_scene(ground - min(heights[i] for i in run), setup.unit),
                 }
             )
-    report["treadmill_speed"] = rnd(math.hypot(*belt) * setup.fps * setup.unit)
-    return report, issues
+    return issues
 
 
 def loop_report(
@@ -367,7 +329,7 @@ def loop_report(
                     "type": "loop_pose",
                     "node": track.name,
                     "frames": [label(setup.frames[first]), label(setup.frames[last])],
-                    "move": rnd(move * setup.unit),
+                    "move": in_scene(move, setup.unit),
                     "turn": rnd(spun, 1),
                 }
             )
@@ -385,11 +347,11 @@ def loop_report(
                     "type": "loop_speed",
                     "node": track.name,
                     "frames": [label(setup.frames[first]), label(setup.frames[last])],
-                    "speed_out": rnd(math.hypot(*out_speed) * setup.fps * setup.unit),
-                    "speed_in": rnd(math.hypot(*in_speed) * setup.fps * setup.unit),
+                    "speed_out": in_scene(math.hypot(*out_speed) * setup.fps, setup.unit),
+                    "speed_in": in_scene(math.hypot(*in_speed) * setup.fps, setup.unit),
                 }
             )
-    return {"root": root.name, "root_travel": [rnd(v * setup.unit) for v in travel]}, issues
+    return {"root": root.name, "root_travel": [in_scene(v, setup.unit) for v in travel]}, issues
 
 
 def overlaps(a: dict[str, Any], b: dict[str, Any]) -> bool:
@@ -506,7 +468,7 @@ def key_issues(
 
 def limits(size: float, unit: float) -> dict[str, float | int]:
     return {
-        "pop": rnd(POP_MOVE * size * unit),
-        "slide": rnd(SLIDE_SPEED * size * unit, 3),
-        "seam": rnd(LOOP_MOVE * size * unit, 3),
+        "pop": in_scene(POP_MOVE * size, unit),
+        "slide": in_scene(SLIDE_SPEED * size, unit, 1),
+        "seam": in_scene(LOOP_MOVE * size, unit, 1),
     }

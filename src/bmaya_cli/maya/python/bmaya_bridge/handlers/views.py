@@ -397,10 +397,15 @@ def shaded_tile(camera: str, light: str, tile: int, offscreen: bool) -> QImage:
 
 
 def others_hidden(meshes: list[str]) -> list[tuple[str, object]]:
-    """Visibility off for the other geometry, where it can be held for a moment: a locked
-    or driven visibility stays as it is rather than failing the sheet."""
+    """Visibility off for the other geometry."""
+    return hideable(viewport.hidden_for(cmds.ls(meshes, long=True)))
+
+
+def hideable(paths: list[str]) -> list[tuple[str, object]]:
+    """Visibility off for the shapes, where it can be held for a moment: a locked or driven
+    visibility stays as it is rather than failing the sheet."""
     sets: list[tuple[str, object]] = []
-    for path in viewport.hidden_for(cmds.ls(meshes, long=True)):
+    for path in paths:
         try:
             _state.check(path + ".visibility")
         except BridgeError:

@@ -47,6 +47,9 @@ def echoed(params: dict[str, Any]) -> dict[str, Any]:
         ("zone", "zone"),
         ("fit", "fitted"),
         ("namespace", "namespace"),
+        ("joints", "joints"),
+        ("save", "saved"),
+        ("against", "against"),
     ):
         if params.get(key):
             result[answer] = params[key]
@@ -149,11 +152,104 @@ def test_motion_maps_names_frames_and_checks(
         "ground": "",
         "values": False,
         "attrs": "",
+        "joints": "",
+        "save": "",
+        "against": "",
+        "image": False,
+        "at": "",
+        "max_size": 0,
     }
     clip = run(capsys, "motion", "--clip", "walk", "--ground", "0")[1]["got"]
     assert (clip["names"], clip["clip"], clip["ground"]) == ("", "walk", "0")
     listed = run(capsys, "motion", "hand", "--values", "--attrs", "rx,ik")[1]["got"]
     assert (listed["values"], listed["attrs"]) == (True, "rx,ik")
+
+
+def test_motion_saves_where_the_caller_stands(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    monkeypatch.chdir(tmp_path)
+    got = run(capsys, "motion", "--joints", "knee_l", "--save", "out/walk.csv")[1]["got"]
+    assert got["joints"] == "knee_l"
+    assert got["save"] == str(tmp_path.resolve() / "out" / "walk.csv").replace("\\", "/")
+    code, _, err = run(capsys, "motion", "--save", "walk.xlsx")
+    assert code == 2 and ".json or .csv" in err
+
+
+def test_motion_is_compared_only_with_what_was_named(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    monkeypatch.chdir(tmp_path)
+    here = tmp_path.resolve().as_posix()
+    got = run(capsys, "motion", "--clip", "walk", "--against", "run, old/before.json")[1]["got"]
+    assert got["against"] == f"run,{here}/old/before.json"
+    code, _, err = run(capsys, "motion", "--against", "walk.csv")
+    assert code == 2 and ".json" in err
+
+    one_maya(home, make_bridge, {"get_motion": lambda params: {"issues": {}}})
+    code, _, err = run(capsys, "motion", "--against", "run")
+    assert code == 1 and "--against" in err and "bmaya install" in err
+
+
+def test_motion_draws_its_sheet_and_keeps_every_number(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    temp = tmp_path / "motion-from-maya.png"
+
+    def draw(params: dict[str, Any]) -> dict[str, Any]:
+        temp.write_bytes(PNG)
+        numbers = {"cycle": {"frames": 32}, "issues": {"items": [], "total": 0}}
+        return {**numbers, "path": str(temp), "width": 2880, "height": 1620, "got": params}
+
+    one_maya(home, make_bridge, {"get_motion": draw})
+    target = tmp_path / "sheets" / "walk.png"
+    code, out, err = run(capsys, "motion", "root", "--loop", "-o", str(target), "--size", "2880")
+    assert code == 0, err
+    assert is_picture(target) and not temp.exists()
+    assert (out["got"]["image"], out["got"]["max_size"]) == (True, 2880)
+    assert (out["path"], out["width"]) == (target.resolve().as_posix(), 2880)
+    assert out["cycle"] == {"frames": 32} and out["issues"]["total"] == 0
+    code, _, err = run(capsys, "motion", "root", "--size", "2880")
+    assert code == 2 and "--size goes with -o" in err
+
+
+def test_motion_shows_the_frame_it_is_asked_for(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    temp = tmp_path / "motion-from-maya.png"
+
+    def draw(params: dict[str, Any]) -> dict[str, Any]:
+        temp.write_bytes(PNG)
+        picture = {"path": str(temp), "width": 1920, "height": 1080, "got": params}
+        return {**picture, "at": float(params["at"])} if params["at"] != "7" else picture
+
+    one_maya(home, make_bridge, {"get_motion": draw})
+    argv = ["motion", "root", "-o", str(tmp_path / "walk.png"), "--at"]
+    code, out, err = run(capsys, *argv, "12")
+    assert code == 0, err
+    assert out["at"] == 12 and "state" not in out["got"], out["got"]
+    code, _, err = run(capsys, *argv, "7")
+    assert code == 1 and "older bmaya bridge, which ignored --at" in err
+    code, _, err = run(capsys, "motion", "root", "--at", "12")
+    assert code == 2 and "--at goes with -o" in err
+
+
+def test_motion_says_when_an_older_bridge_draws_no_sheet(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    code, _, err = run(capsys, "motion", "root", "-o", str(tmp_path / "walk.png"))
+    assert code == 1 and "older bmaya bridge, which ignored -o" in err
 
 
 def test_anim_plot_moves_the_png_and_needs_a_name(

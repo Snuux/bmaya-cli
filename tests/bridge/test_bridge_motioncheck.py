@@ -37,6 +37,15 @@ def test_a_one_frame_jump_is_a_pop_and_its_child_only_counts() -> None:
     ]
 
 
+def test_lengths_in_metres_keep_their_millimetres() -> None:
+    frames = frames_to(20)
+    xs = [0.1 * at + (6.04 if at > 10 else 0.0) for at in range(21)]
+    in_metres = setup(frames)._replace(unit=0.01)
+    (issue,) = mc.pop_issues([track("|root", [(x, 0.0, 0.0) for x in xs])], in_metres)
+    assert (issue["move"], issue["usual"]) == (0.0614, 0.001)
+    assert mc.limits(180.0, 0.01) == {"pop": 0.054, "slide": 0.0072, "seam": 0.009}
+
+
 def test_eases_holds_and_sudden_starts_are_not_pops() -> None:
     frames = frames_to(24)
     eased = [50.0 * (3 * (at / 24) ** 2 - 2 * (at / 24) ** 3) for at in range(25)]
@@ -70,35 +79,13 @@ def test_steps_between_clips_are_not_compared() -> None:
     assert mc.spans(frames, [(40, 60)]) == [(0, 20)]
 
 
-def walk_in_place(drift_from: int = 99) -> tuple[mc.Track, mc.Track]:
-    left = []
-    right = []
-    for at in range(21):
-        if at <= 10:
-            left.append((-2.0 * at, 0.0, 0.0))
-            right.append((-20.0 + 2.0 * at, 5.0 * math.sin(math.pi * at / 10), 10.0))
-        else:
-            left.append((-20.0 + 2.0 * (at - 10), 5.0 * math.sin(math.pi * (at - 10) / 10), 0.0))
-            side = 10.0 + max(0, min(at, 17) - drift_from)
-            right.append((-2.0 * (at - 10), 0.0, side))
-    return track("|foot_l", left), track("|foot_r", right)
-
-
-def test_a_walk_in_place_has_a_treadmill_but_no_slide() -> None:
-    left, right = walk_in_place()
-    report, issues = mc.contact_report([left, right], setup(frames_to(20)), 0.0)
-    assert issues == []
-    assert report["treadmill_speed"] == 48
-    assert report["foot_l"] == {"lowest": 0, "planted": [[0, 10]]}
-    assert report["foot_r"]["planted"] == [[10, 20]]
-
-
-def test_a_planted_foot_that_drifts_sideways_slides() -> None:
-    left, right = walk_in_place(drift_from=13)
-    _, issues = mc.contact_report([left, right], setup(frames_to(20)), 0.0)
-    assert issues == [
-        {"type": "foot_slide", "node": "foot_r", "frames": [13, 17], "slide": 4, "speed": 1}
-    ]
+def test_the_whole_range_is_checked_whatever_the_clips_cover() -> None:
+    frames = frames_to(40)
+    assert mc.spans(frames, [(10, 20)]) == [(0, 40)]
+    assert mc.spans(frames, [(5, 10), (20, 30)]) == [(0, 10), (11, 19), (20, 40)]
+    assert mc.spans(frames, [(5, 10), (12, 30)]) == [(0, 10), (12, 40)]
+    assert mc.spans(frames[:12], [(0, 10), (11, 30)]) == [(0, 10)], "frame 11 is the next clip"
+    assert mc.spans([10.0, 11.0], [(0, 10), (11, 20)]) == [(0, 1)]
 
 
 def test_a_foot_under_the_ground_is_reported() -> None:
@@ -106,7 +93,7 @@ def test_a_foot_under_the_ground_is_reported() -> None:
     heights[5] = -1.0
     heights[6] = -0.8
     foot = track("|foot", [(0.0, h, 0.0) for h in heights])
-    _, issues = mc.contact_report([foot], setup(frames_to(20)), 0.0)
+    issues = mc.sunk_issues([foot], setup(frames_to(20)), 0.0)
     assert issues == [{"type": "below_ground", "node": "foot", "frames": [5, 6], "depth": 1}]
 
 

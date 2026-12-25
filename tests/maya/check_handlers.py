@@ -238,7 +238,7 @@ def check_get_viewport_screenshot() -> str:
 
 
 def check_render_frames() -> str:
-    from bmaya_bridge.handlers import viewport
+    from bmaya_bridge.handlers import _sequence
 
     folder = WORK_DIR / "frames"
     cmds.currentTime(3)
@@ -256,12 +256,12 @@ def check_render_frames() -> str:
     assert cmds.currentTime(query=True) == 3, "render_frames moved the current time"
     assert not cmds.file(query=True, modified=True), "render_frames marked the scene modified"
 
-    saved = viewport.SEQUENCE_SECONDS
-    viewport.SEQUENCE_SECONDS = 0.0
+    saved = _sequence.CHUNK_SECONDS
+    _sequence.CHUNK_SECONDS = 0.0
     try:
         hurried = call("render_frames", frames="1:5", count=5, folder=str(WORK_DIR / "rush"))
     finally:
-        viewport.SEQUENCE_SECONDS = saved
+        _sequence.CHUNK_SECONDS = saved
     assert hurried["rendered"] == 1, hurried
 
     nod = call("render_frames", clip="nod", folder=str(WORK_DIR / "nod"), max_size=200)
@@ -2738,6 +2738,9 @@ def check_save_skin_weights() -> str:
         assert data["mesh"] == "arm_r" and len(data["weights"]) == 156, sorted(data)
         assert worst_gap(data["weights"], skin_rows("arm_r")) < 1e-6
         expect_error("save_skin_weights", "no skin", name="skin_plain", path=str(target))
+        with open(target, encoding="utf-8"):
+            expect_error("save_skin_weights", "another program", name="arm_r", path=str(target))
+        assert not Path(str(target) + ".partial").exists()
     finally:
         cmds.delete(made)
     return f"{saved['size']} bytes, rows match the cluster to 1e-6"

@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import math
 import os
-import time
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -15,6 +14,7 @@ from maya import cmds
 
 from bmaya_bridge import framespec
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _sequence
 from bmaya_bridge.handlers._common import (
     display_name,
     fps,
@@ -55,10 +55,6 @@ from bmaya_bridge.handlers.framing import (
 from bmaya_bridge.handlers.trail import Trail, TrailPainter, build_trail, trail_nodes, trail_span
 
 MAX_FRAMES = 12
-SEQUENCE_SECONDS = 30.0
-MAX_SEQUENCE = 1500
-CHUNK_DEFAULT = 12
-CHUNK_MAX = 120
 
 LIGHTS = ("unlit", "soft", "day", "scene")
 DISPLAY_LIGHTS = {"unlit": "flat", "soft": "all", "day": "all", "scene": "all"}
@@ -250,44 +246,6 @@ def finish_trail(result: dict[str, Any], painter: TrailPainter | None) -> dict[s
     return result
 
 
-def write_sequence(
-    render: RenderFrame,
-    view: tuple[int, int],
-    frames: list[float],
-    longest: int,
-    decorate: Decorate | None,
-    folder: str,
-    offset: int,
-    deadline: float,
-) -> dict[str, Any]:
-    """Writes frame_NNNNN.png per frame, numbered by place in the whole range.
-
-    Stops early once the deadline has passed, after at least one frame.
-    """
-    size = fit(view[0], view[1], longest)
-    started = time.perf_counter()
-    width = height = written = 0
-    for index, at in enumerate(frames):
-        if written and time.perf_counter() > deadline:
-            break
-        path = os.path.join(folder, f"frame_{offset + index:05d}.png").replace("\\", "/")
-        render(at, path, size)
-        image = load_opaque(path)
-        if decorate:
-            decorate(at, image, True)
-        if not image.save(path, "PNG"):
-            raise BridgeError(f"Could not write frame {frame(at)} to {path}.")
-        width, height = image.width(), image.height()
-        written += 1
-    spent = (time.perf_counter() - started) * 1000.0
-    return {
-        "rendered": written,
-        "width": width,
-        "height": height,
-        "ms_per_frame": int(spent / written),
-    }
-
-
 def capture_panel(
     camera_path: str,
     aspect: tuple[int, int] | None,
@@ -353,18 +311,10 @@ def default_camera() -> str:
     return cmds.listRelatives(cameras[0], parent=True, fullPath=True)[0]
 
 
-def capture_offscreen(
-    camera_path: str,
-    aspect: tuple[int, int] | None,
-    light: str,
-    trail: Trail | None,
-    shoot: Shoot,
-) -> dict[str, Any]:
+@contextlib.contextmanager
+def offscreen_drawing(camera_path: str, light: str) -> Iterator[None]:
+    """The scene lit and the renderer set up for pictures taken without a panel."""
     prefix = new_image_path("offscreen")[: -len(".png")]
-
-    def render(at: float, path: str, size: tuple[int, int]) -> None:
-        ogs_frame(camera_path, at, path, size)
-
     with contextlib.ExitStack() as stack:
         stack.enter_context(render_settings(prefix))
         stack.enter_context(openpbr_as_lambert())
@@ -372,6 +322,20 @@ def capture_offscreen(
         stack.enter_context(renderer_output(light))
         stack.enter_context(lighting_mode(light))
         stack.enter_context(preset_lights(light, camera_path))
+        yield
+
+
+def capture_offscreen(
+    camera_path: str,
+    aspect: tuple[int, int] | None,
+    light: str,
+    trail: Trail | None,
+    shoot: Shoot,
+) -> dict[str, Any]:
+    def render(at: float, path: str, size: tuple[int, int]) -> None:
+        ogs_frame(camera_path, at, path, size)
+
+    with offscreen_drawing(camera_path, light):
         painter = TrailPainter(trail, camera_path, overscan=False) if trail else None
         result = shoot(render, aspect or render_resolution(), painter)
         return finish_trail(result, painter)
@@ -501,16 +465,6 @@ def get_viewport_screenshot(params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def sequence_folder(raw: str) -> str:
-    if not raw or not os.path.isabs(raw):
-        raise BridgeError(
-            f"render_frames needs an absolute folder, got {raw!r}.",
-            hint="Use `bmaya playblast OUT`, which picks the folder.",
-        )
-    os.makedirs(raw, exist_ok=True)
-    return raw.replace("\\", "/")
-
-
 def playback_frames() -> list[float]:
     start = framespec.label(cmds.playbackOptions(query=True, minTime=True))
     end = framespec.label(cmds.playbackOptions(query=True, maxTime=True))
@@ -519,36 +473,30 @@ def playback_frames() -> list[float]:
 
 def render_frames(params: dict[str, Any]) -> dict[str, Any]:
     """Renders one chunk of a frame sequence; `bmaya playblast` calls it until done."""
-    deadline = time.perf_counter() + SEQUENCE_SECONDS
+    until = _sequence.deadline()
     longest = int_param(params, "max_size", 640, 200, 2000)
     chosen = resolve_frames(params)
     values = chosen.values if chosen else playback_frames()
-    if len(values) > MAX_SEQUENCE:
-        raise BridgeError(
-            f"{len(values)} frames to render; the most is {MAX_SEQUENCE}.",
-            hint="Use a step (--frames 0:3000:2) or a shorter range.",
-        )
-    offset = int_param(params, "offset", 0, 0, len(values))
-    count = int_param(params, "count", CHUNK_DEFAULT, 1, CHUNK_MAX)
-    folder = sequence_folder(text_param(params, "folder"))
-    batch = values[offset : offset + count]
-    if not batch:
-        raise BridgeError(
-            f"Offset {offset} is past the last of {len(values)} frames.",
-            hint="Start again from offset 0.",
-        )
+    chunk = _sequence.chunk_of(params, values, until)
 
     def shoot(render: RenderFrame, view: tuple[int, int], decorate: Decorate | None) -> dict:
-        return write_sequence(render, view, batch, longest, decorate, folder, offset, deadline)
+        size = fit(view[0], view[1], longest)
 
+        def paint(place: int, path: str) -> QImage:
+            render(values[place], path, size)
+            image = load_opaque(path)
+            if decorate:
+                decorate(values[place], image, True)
+            return image
+
+        return _sequence.write_chunk(chunk, paint)
+
+    batch = values[chunk.first : chunk.end]
     result = shoot_frames(params, batch, values, framespec.thin(values, FIT_SAMPLES), shoot)
     step = framespec.uniform_step(values)
     result.update(
         {
-            "total": len(values),
-            "offset": offset,
             "range": [frame(values[0]), frame(values[-1])],
-            "last_frame": frame(batch[result["rendered"] - 1]),
             "fps": frame(fps()),
             "step": frame(step) if step else 0,
         }
