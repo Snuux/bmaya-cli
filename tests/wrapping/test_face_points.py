@@ -42,9 +42,9 @@ NEAR = 0.04
 """Two cells of the built mesh, in head lengths: the rim of its slit is no sharper than that."""
 
 
-def built(mouth: bool = True) -> Mesh:
+def built(mouth: bool = True, shut: bool = False) -> Mesh:
     def shape(p: Points) -> Points:
-        return head_sdf(p, mouth=mouth)
+        return head_sdf(p, mouth=mouth, shut=shut)
 
     points, quads = surface_nets(shape, 0.005, LOW, HIGH)
     return quads_to_mesh(points, quads)
@@ -148,6 +148,20 @@ def test_sockets_without_an_opening_and_a_shut_mouth_are_not_named(face: Face) -
     assert not [name for name in shut.places if "mouth" in name or "lip" in name]
     assert not shut.rims
     assert "nose_tip" in shut.places
+
+
+def test_eyes_shut_and_smoothed_over_are_not_named_and_the_base_knows_it(holed: Mesh) -> None:
+    smooth = turned(built(shut=True))
+
+    led = hints(holed, smooth)
+
+    assert not [name for name in read_face(smooth).places if "eye" in name or "lid" in name]
+    assert not [name for name in led.names if "eye" in name or "lid" in name]
+    unseen = holed.points[led.unseen] @ TURN
+    eyes = np.abs(unseen) * [1.0, 0.0, 0.0] + unseen * [0.0, 1.0, 1.0]
+    assert len(led.unseen) == 8
+    assert (np.linalg.norm(eyes - EYE, axis=1) < 2.0 * HOLE).all()
+    assert not len(hints(holed, holed).unseen)
 
 
 def test_eyes_that_are_holes_have_corners_lids_and_lines(holed: Mesh) -> None:

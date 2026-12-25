@@ -5,9 +5,9 @@ from __future__ import annotations
 import numpy as np
 from bmaya_bridge.wrapping.borders import rims
 from bmaya_bridge.wrapping.lay import lay
-from bmaya_bridge.wrapping.mesh import Mesh
+from bmaya_bridge.wrapping.mesh import Mesh, Points
 from bmaya_bridge.wrapping.net import Net
-from bmaya_bridge.wrapping.still import beyond, round_holes
+from bmaya_bridge.wrapping.still import HOLE_SKIN, beyond, round_holes
 from bmaya_bridge.wrapping.surface import Surface
 
 from wrapping.bulge import ball, bulged
@@ -90,3 +90,31 @@ def test_a_lid_is_left_alone_only_where_the_target_has_no_eye() -> None:
     assert closed.pockets[edge].all() and not opened.pockets.any()
     deep = 1.0 - np.linalg.norm(closed.points[edge] / wide, axis=1)
     assert np.abs(deep - LID).max() < 0.1 * LID
+
+
+def test_round_an_eye_the_target_does_not_show_the_skin_keeps_its_place_across_the_eye() -> None:
+    front = np.array([0.0, -1.0, 0.0])
+    eye = ball_with_an_eye()
+    sunk = 1.0 - 0.1 * np.exp(-((np.linalg.norm(eye.points - front, axis=1) / 0.3) ** 2))
+    socket = Net.of(eye.points * sunk[:, None], eye.counts, eye.indices)
+    whole = ball(24).mesh
+    beside = np.linalg.norm(whole.points - [np.sin(0.6), -np.cos(0.6), 0.0], axis=1)
+    hollow = Surface(
+        whole.moved(whole.points * (1.0 - 0.15 * np.exp(-((beside / 0.25) ** 2)))[:, None])
+    )
+    ends = rims(Surface(socket.mesh))
+    (around,) = round_holes(socket.mesh, ends, HOLE_SKIN)
+    (rim,) = round_holes(socket.mesh, ends)
+    skin = np.setdiff1d(around, rim)
+    led: list[Points] = []
+
+    def note(stage: str, share: float, x: Points) -> bool:
+        if stage != "every vertex":
+            led[:] = [x.copy()]
+        return True
+
+    laid = lay(socket, hollow, progress=note, unseen=rim).points
+
+    move = laid[skin] - led[0][skin]
+    across = move - np.outer(move @ front, front)
+    assert np.linalg.norm(across, axis=1).max() < 0.001
