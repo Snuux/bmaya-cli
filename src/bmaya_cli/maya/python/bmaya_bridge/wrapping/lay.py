@@ -18,6 +18,7 @@ import scipy.sparse.linalg as spla
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks, Progress
+from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
@@ -107,6 +108,7 @@ class _Asked:
     keep: Mask
     pulled: Mask
     marks: Marks | None
+    hints: Marks | None
     masks: Masks
     aside: Points
     """Where each vertex should lie, seen from the target: off it next to a kept border."""
@@ -121,6 +123,7 @@ class _Job:
     keep: Mask
     pulled: Mask
     marks: tuple[sp.csr_matrix, Points] | None
+    hints: tuple[sp.csr_matrix, Points] | None
     twins: Masks | None
     borders: list[Index]
     aside: Points
@@ -135,11 +138,14 @@ def lay(
     morph: bool = False,
     progress: Progress | None = None,
     counterpart: bool = False,
+    hints: Marks | None = None,
 ) -> Laid:
     """New positions for the base vertices, lying on the target, which shares their frame.
 
     `morph` says the target is the base with some parts changed: what already lies on it stays.
     `counterpart` says it is this very part, with its pockets: they are pulled too.
+    `hints` are marks nobody has confirmed: they lead the control nodes, and once every vertex is
+    free the target alone decides.
     A symmetric base on a symmetric target is laid symmetrically without being asked.
     """
     masks = masks or Masks()
@@ -164,7 +170,10 @@ def lay(
     owned = counterparts(rest.mesh, parts, whole)
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
-    placed = None if marks is None else replace(marks, targets=(marks.targets - center) / unit)
+    placed, hinted = (
+        None if some is None else replace(some, targets=(some.targets - center) / unit)
+        for some in (marks, hints)
+    )
     stays = lies & ~rides
     lying = _Lying(np.zeros(n), np.zeros(n))
     if placed is not None:
@@ -182,7 +191,7 @@ def lay(
         if progress is not None and not progress(stage, share, x * unit + center):
             raise Cancelled
 
-    asked = _Asked(keep, pulled & ~keep & ~rides, placed, masks, off, lying)
+    asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying)
     out = _skin(rest, asked, rides, target, tick)
 
     skin = np.flatnonzero(~rides)
@@ -243,6 +252,7 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         asked.keep[ids],
         asked.pulled[ids],
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
+        None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         twins,
         [place[rim] for rim in rims(Surface(rest.mesh)) if asked.pulled[rim].all()],
         asked.aside[ids],
@@ -291,7 +301,14 @@ def _solve(
     cells = Cells(net)
     borders = Borders(job.borders, target)
     borders.pair(rest)
-    pulls = Pulls(net, target, job.pulled, movable, still, borders)
+
+    def part_at(x: Points) -> Pulls:
+        own = own_part(net.mesh.moved(x), borders.unpaired(), target, REACH_FIRST)
+        whole = target.mesh
+        part = target if own.all() else Surface(Mesh(whole.points, whole.triangles[own]))
+        return Pulls(net, part, job.pulled, movable, still, borders)
+
+    pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)
     weight /= max(weight.sum(), 1e-30)
     free = np.flatnonzero(movable)
@@ -321,6 +338,7 @@ def _solve(
     x = descend(rough, rest.copy())
     if borders.pair(x):
         # a border led to its place vertex by vertex leaves the rows next to it hanging past it
+        pulls = part_at(x)
         x = descend(rough, x)
     if nodes:
         lying = job.lying
@@ -354,8 +372,12 @@ def _round(
     firm = sp.diags(weight * job.lying.firm)
     matrix = cells.matrix + front_weight + firm + back_weight * (back.rows.T @ back.rows)
     free = np.flatnonzero(~job.keep)
-    if job.marks is not None:
-        rows, places = job.marks
+    led = [some for some in (job.marks, job.hints if basis is not None else None) if some]
+    if led:
+        rows, places = (
+            sp.vstack([some[0] for some in led]),
+            np.concatenate([some[1] for some in led]),
+        )
         mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free)))
         matrix = matrix + rows.T @ mark_weight @ rows
     matrix = matrix.tocsr()
@@ -373,7 +395,7 @@ def _round(
         right = cells.pull(cells.maps(x)) + front_weight @ (front.goal(on_target) + job.aside)
         right += back_weight * (back.rows.T @ (back.goal(on_target) + back_aside))
         right += firm @ job.net.points
-        if job.marks is not None:
+        if led:
             right += rows.T @ (mark_weight @ places)
         gap = right - matrix @ x
         if basis is None:
