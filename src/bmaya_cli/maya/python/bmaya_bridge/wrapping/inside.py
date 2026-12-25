@@ -60,9 +60,9 @@ def inside_out(
 UNFOLD_RINGS = 3
 """A fold is let go with so many rings of vertices around it at most, one more at each try."""
 UNFOLD_STEPS = 12
-UNFOLD_OFF = 0.5
-"""A fold laid flat may leave the target by this much, in percent of the base's diagonal: half of
-what shows as a dent."""
+UNFOLD_OFF = 0.005
+"""A fold laid flat may leave the target by this much, in base diagonals: half of what shows as a
+dent."""
 
 
 def unfold(
@@ -74,13 +74,14 @@ def unfold(
     pulled: NDArray[np.bool_],
     held: NDArray[np.bool_],
 ) -> Points:
-    """Lay small folds flat: their vertices let go of the target and take the shape the skin had
-    there on the base. A fold that does not open this way stays as it was."""
+    """`x` with its small folds laid flat: their vertices let go of the target and take the shape
+    the skin had there on the base. A fold that does not open this way stays as it was. All in
+    units of the base's diagonal, `net` may be a piece of it."""
     triangles, joined = net.mesh.triangles, adjacency(net.mesh)
     matrix = cells.matrix.tocsr()
 
     def folded(places: Points) -> NDArray[np.bool_]:
-        return inside_out(net.mesh, net.mesh.moved(places - aside), target, pulled)
+        return inside_out(net.mesh, net.mesh.moved(places), target, pulled)
 
     wrong = folded(x)
     for rings in range(UNFOLD_RINGS + 1):
@@ -105,7 +106,7 @@ def unfold(
         off = np.zeros(count)
         np.maximum.at(off, spot, target.closest((flat - aside)[free]).distances)
         fewer = _per_spot(folded(flat), triangles, spot_of) < _per_spot(wrong, triangles, spot_of)
-        take = free[(fewer & (off < UNFOLD_OFF / 100.0 * net.mesh.diagonal))[spot]]
+        take = free[(fewer & (off < UNFOLD_OFF))[spot]]
         x = x.copy()
         x[take] = flat[take]
         wrong = folded(x)

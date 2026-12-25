@@ -1,4 +1,4 @@
-"""How well the wrap finds the named places of a body and a hand by itself, on the stand's cases.
+"""How well the wrap finds the named places of a body, a hand and a face, on the stand's cases.
 
     uv run python tests/wrapping/stand_points.py [NAMES...] [--draw FOLDER]
 
@@ -49,6 +49,18 @@ LIMITS = {
         "web": 0.035,  # 0.65 cm: the skin between two fingers is a saddle about 1.3 cm wide
         "wrist": 0.08,  # 1.5 cm: a quarter of the wrist's width
     },
+    "face": {
+        # shares of the head's length from the tip of the nose to the back of the skull, 21 cm
+        "tip": 0.03,  # 6 mm: the tip of a nose is a dome 2 cm wide, a third of its radius
+        "root": 0.05,  # 1 cm: the saddle between the eyes is 2 cm long with nothing sharp on it
+        "chin": 0.05,  # 1 cm: a chin is a dome 4 cm wide
+        "inner": 0.02,  # 4 mm: the lids are 1 cm apart, half of that off reads as a squint
+        "outer": 0.02,
+        "lid": 0.03,  # 6 mm along a rim 3 cm long; across the rim it has to lie on it
+        "mouth": 0.03,  # 6 mm: a corner of the mouth, a tenth of its width
+        "lip": 0.03,  # 6 mm along the rim of a lip 5 cm long
+        "ear": 0.05,  # 1 cm: the top of an ear and its lobe are round, an ear is 6 cm high
+    },
 }
 
 
@@ -74,9 +86,11 @@ def limit_of(kind: str, name: str) -> float:
     return next(LIMITS[kind][word] for word in words if word in LIMITS[kind])
 
 
-def unit_of(kind: str, case: Case, found: Matched) -> float:
-    """The body's height, or the hand's length, on the base."""
+def unit_of(kind: str, case: Case, found: Matched, base: Reading) -> float:
+    """The body's height, the hand's length or the head's length, on the base."""
     points = case.points
+    if kind == "face":
+        return base.seen_face.frame.unit
     if kind == "body":
         feet = 0.5 * (points[found.pairs["toe_l"].base] + points[found.pairs["toe_r"].base])
         return float(np.linalg.norm(points[found.pairs["crown"].base] - feet))
@@ -105,6 +119,16 @@ def built_truth(name: str, kind: str) -> dict[str, Points]:
             axis = np.asarray(tip) - np.asarray(knuckle)
             out[f"{finger}_tip"] = np.asarray(tip) + radius * axis / np.linalg.norm(axis)
         return out
+    if kind == "face" and name.startswith("head"):
+        tip, _, inner, outer, top, bottom, lobe, ear, chin = heads_and_hands.FEATURES
+        corner, lower, upper = heads_and_hands.MOUTH
+        out = {"nose_tip": tip, "chin": chin, "lip_top": upper}
+        out["lip_bottom"] = lower
+        sided = {"eye_inner": inner, "eye_outer": outer, "lid_top": top, "lid_bottom": bottom}
+        sided |= {"ear_lobe": lobe, "ear_top": ear, "mouth": corner}
+        for side, sign in (("l", 1.0), ("r", -1.0)):
+            out |= {f"{place}_{side}": (sign * at[0], *at[1:]) for place, at in sided.items()}
+        return {place: np.asarray(at) for place, at in out.items()}
     if kind == "body" and name.startswith("body"):
         out = {"crown": np.array([0.0, 1.82, 0.0])}
         for side, sign in (("l", 1.0), ("r", -1.0)):
@@ -129,7 +153,7 @@ def measure(name: str, case: Case, truth: dict[str, int]) -> tuple[list[Row], di
         if not matched.pairs:
             continue
         found[kind] = matched
-        unit = unit_of(kind, case, matched)
+        unit = unit_of(kind, case, matched, base)
         known = built_truth(name, kind)
         scale = grown(case) if case.answer is not None else 1.0
         for point, pair in matched.pairs.items():
@@ -208,7 +232,7 @@ def main() -> int:
         case = CASES[name]() if entry is None else load(folder, entry)
         found_rows, found = measure(name, case, checked.get(name, {}))
         if not found_rows:
-            print(f"{name:18}neither a body nor a hand found on both")
+            print(f"{name:18}no body, hand or face found on both")
             continue
         for kind, matched in found.items():
             if matched.fused:

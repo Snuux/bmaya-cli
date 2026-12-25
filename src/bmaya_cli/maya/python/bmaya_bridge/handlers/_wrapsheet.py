@@ -399,11 +399,14 @@ def plan_sheet(
 
 
 def _by_side(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    """The rows by the side their name ends with, `_l` and `_r`; the rest under ``."""
+    """The rows by the side their name ends with, `_l` and `_r`, the rest under ``; the places
+    of a face all under ` face`, so one close tile shows the whole of it."""
+    from bmaya_bridge.wrapping.landmarks import kind_of
+
     groups: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         suffix = row["name"][-2:] if row["name"][-2:] in ("_l", "_r") else ""
-        groups.setdefault(suffix, []).append(row)
+        groups.setdefault(" face" if kind_of(row["name"]) == "face" else suffix, []).append(row)
     return groups
 
 

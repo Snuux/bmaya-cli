@@ -1,4 +1,5 @@
-"""Named places of a body and of a hand, found on a mesh by its shape, and paired between two.
+"""Named places of a body, of a hand and of a face, found on a mesh by its shape, and paired
+between two.
 
 A `Reading` holds what one mesh says; `match` pairs what was found on a base with what was found on
 a target and says how far each pair can be trusted: a pair is only as sure as its weaker end.
@@ -7,6 +8,7 @@ a target and says how far each pair can be trusted: a pair is only as sure as it
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import combinations
@@ -15,6 +17,8 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.face import NAMES as FACE
+from bmaya_bridge.wrapping.face import Face, paired, read_face
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
@@ -24,7 +28,7 @@ from bmaya_bridge.wrapping.points import CHECK_BELOW
 from bmaya_bridge.wrapping.settle import Patch, lay_patch
 from bmaya_bridge.wrapping.surface import Surface
 
-KINDS = ("body", "hands")
+KINDS = ("body", "hands", "face")
 SIDES = ("l", "r")
 JOINTS = ("wrist", "elbow", "shoulder", "toe", "heel", "ankle", "knee", "hip")
 UNEVEN = 0.7
@@ -49,6 +53,8 @@ FLAT = 0.87
 
 def kind_of(name: str) -> str | None:
     """The kind whose places carry this name, if any."""
+    if name in FACE:
+        return "face"
     stem, _, side = name.rpartition("_")
     if side not in SIDES:
         stem = name
@@ -96,7 +102,8 @@ class Matched:
     """The vertices of the base on the sides of those fingers that face each other and in the
     valley between them: the target has no skin for them."""
     alone: list[str] = field(default_factory=list)
-    """The places of those fingers: the target has no place of its own for them."""
+    """The places of those fingers, and the places of a face the target does not show: it has no
+    place of its own for them."""
 
 
 class Reading:
@@ -157,9 +164,21 @@ class Reading:
             raise ValueError("the hands of this body have no fingers that stand clear")
         return Found(places, hands)
 
+    @cached_property
+    def seen_face(self) -> Face:
+        """The face as it was read. A ValueError says what the mesh does not read as."""
+        return read_face(self.mesh)
+
+    @cached_property
+    def face(self) -> Found:
+        seen = self.seen_face.places
+        return Found({name: Place(at.vertex, at.sure) for name, at in seen.items()})
+
     def find(self, kind: str) -> Found:
         assert kind in KINDS, kind
-        return self.body if kind == "body" else self.hands
+        return {"body": lambda: self.body, "hands": lambda: self.hands, "face": lambda: self.face}[
+            kind
+        ]()
 
     def apart(self, vertices: list[int], side: str | None) -> Points:
         """How far along the skin these vertices lie from each other, for their mean 1: of the
@@ -204,6 +223,8 @@ def _hand_places(hand: Hand, suffix: str, sure: float) -> dict[str, Place]:
 def match(read: Reading, other_read: Reading, kind: str) -> Matched:
     """The places of `kind` found on a base and on a target that stands where the base does."""
     base, target = read.mesh, other_read.mesh
+    if kind == "face":
+        return _faces(read, target)
     here, there = read.find(kind), other_read.find(kind)
     if kind == "body":
         names = [name for name in here.places if name in there.places]
@@ -266,6 +287,21 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
             name: Pair(pair.base, pair.target, even * pair.sure) for name, pair in found.items()
         }
     return Matched(pairs, fused, np.unique(np.concatenate(between)), alone)
+
+
+def _faces(read: Reading, target: Mesh) -> Matched:
+    """The places both faces show. The face of the target is looked for where the base's is, then
+    anywhere. The places the target does not show come back as `alone`."""
+    here = read.seen_face
+    there = None
+    with contextlib.suppress(ValueError):
+        there = read_face(target, like=here.frame)
+    if there is None or "nose_tip" not in there.places:
+        there = read_face(target)
+    found = paired(here, there, read.mesh.points)
+    pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
+    alone = [name for name in here.places if name not in pairs]
+    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone)
 
 
 def _checked(

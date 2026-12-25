@@ -1,0 +1,218 @@
+"""The places of a face read from its shape, on built heads turned any way."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from bmaya_bridge.wrapping.face import DOUBTED, LINES, Face, lines_on_rims, paired, read_face
+from bmaya_bridge.wrapping.frame import Frame, Seen
+from bmaya_bridge.wrapping.landmarks import Reading, kind_of, match
+from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.points import CHECK_BELOW
+from scipy.spatial.transform import Rotation
+
+from wrapping.body import quads_to_mesh, surface_nets
+from wrapping.heads_and_hands import FEATURES, MOUTH, head_sdf, other_head
+from wrapping.stand_shapes import HEAD
+
+LOW, HIGH = (np.array(corner) for corner in HEAD)
+TURN = Rotation.from_euler("xyz", (50.0, -70.0, 130.0), degrees=True).as_matrix()
+EYE = np.array([0.032, 0.022, 0.079])
+EYE_RADIUS = 0.017
+HEAD_LONG = 0.22
+TIP, *_, LOBE, EAR, CHIN = (np.array(place) for place in FEATURES)
+CORNER, LOWER, UPPER = (np.array(place) for place in MOUTH)
+RIGHT = np.array([-1.0, 1.0, 1.0])
+HOLE = EYE_RADIUS + 0.0015
+NEAR = 0.04
+"""Two cells of the built mesh, in head lengths: the rim of its slit is no sharper than that."""
+
+
+def built(mouth: bool = True) -> Mesh:
+    def shape(p: Points) -> Points:
+        return head_sdf(p, mouth=mouth)
+
+    points, quads = surface_nets(shape, 0.005, LOW, HIGH)
+    return quads_to_mesh(points, quads)
+
+
+def turned(mesh: Mesh) -> Mesh:
+    return Mesh.of(mesh.points @ TURN.T, mesh.triangles)
+
+
+def with_eye_holes(mesh: Mesh) -> Mesh:
+    """The sockets of the built head cut out, the way a game head has its eyes."""
+    mirrored = np.abs(mesh.points[:, :1]) * [1.0, 0.0, 0.0] + mesh.points * [0.0, 1.0, 1.0]
+    socket = np.linalg.norm(mirrored - EYE, axis=1) < HOLE
+    return Mesh.of(mesh.points, mesh.triangles[~socket[mesh.triangles].all(axis=1)])
+
+
+def rim_of_hole(mesh: Mesh, flip: Points) -> dict[str, Points]:
+    """The four places of the rim of a cut out socket: its open edges where they reach farthest."""
+    sides = np.sort(np.concatenate([mesh.triangles[:, [k, (k + 1) % 3]] for k in range(3)]), axis=1)
+    edges, counts = np.unique(sides, axis=0, return_counts=True)
+    rim = mesh.points[np.unique(edges[counts == 1])]
+    rim = rim[np.linalg.norm(rim - EYE * flip, axis=1) < 2.0 * HOLE]
+    aside = rim[:, 0] * flip[0]
+    return {
+        "eye_inner": rim[np.argmin(aside)],
+        "eye_outer": rim[np.argmax(aside)],
+        "lid_top": rim[np.argmax(rim[:, 1] - np.abs(aside - EYE[0]))],
+        "lid_bottom": rim[np.argmin(rim[:, 1] + np.abs(aside - EYE[0]))],
+    }
+
+
+def ball(middle: Points, radius: float, first: int) -> tuple[Points, Points]:
+    """An octahedron blown up to a sphere, split twice."""
+    points = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], float)
+    faces = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]
+    triangles = np.array(faces)
+    for _ in range(3):
+        a, b, c = (points[triangles[:, k]] for k in range(3))
+        count = len(points)
+        middles = np.concatenate([a + b, b + c, c + a])
+        points = np.concatenate([points, middles / np.linalg.norm(middles, axis=1)[:, None]])
+        ab, bc, ca = (count + k * len(triangles) + np.arange(len(triangles)) for k in range(3))
+        corners = triangles.T
+        triangles = np.concatenate(
+            [
+                np.stack([corners[0], ab, ca], axis=1),
+                np.stack([ab, corners[1], bc], axis=1),
+                np.stack([ca, bc, corners[2]], axis=1),
+                np.stack([ab, bc, ca], axis=1),
+            ]
+        )
+    return middle + radius * points, triangles + first
+
+
+@pytest.fixture(scope="module")
+def head() -> Mesh:
+    return turned(built())
+
+
+@pytest.fixture(scope="module")
+def face(head: Mesh) -> Face:
+    return read_face(head)
+
+
+@pytest.fixture(scope="module")
+def holed() -> Mesh:
+    return turned(with_eye_holes(built()))
+
+
+def off(mesh: Mesh, face: Face, name: str, truth: Points) -> float:
+    """How far a place is from where the built head has it, in head lengths."""
+    return float(np.linalg.norm(mesh.points[face.places[name].vertex] - truth @ TURN.T)) / HEAD_LONG
+
+
+def test_a_turned_head_shows_its_nose_chin_and_ears_on_their_sides(head: Mesh, face: Face) -> None:
+    assert off(head, face, "nose_tip", TIP) < 0.03
+    assert off(head, face, "chin", CHIN) < 0.05
+    for side, flip in (("l", np.ones(3)), ("r", RIGHT)):
+        assert off(head, face, f"ear_top_{side}", EAR * flip) < 0.05, side
+        assert off(head, face, f"ear_lobe_{side}", LOBE * flip) < 0.05, side
+    assert face.places["nose_tip"].sure >= CHECK_BELOW
+    assert face.frame.unit == pytest.approx(HEAD_LONG, rel=0.1)
+    assert face.frame.up @ (TURN @ [0.0, 1.0, 0.0]) > 0.95
+
+
+def test_a_mouth_with_a_pocket_has_corners_lips_and_both_lines(head: Mesh, face: Face) -> None:
+    assert off(head, face, "lip_top", UPPER) < NEAR
+    assert off(head, face, "lip_bottom", LOWER) < NEAR
+    assert off(head, face, "mouth_l", CORNER) < NEAR
+    assert off(head, face, "mouth_r", CORNER * RIGHT) < NEAR
+
+    assert {"lip_upper", "lip_lower"} <= set(face.rims)
+    rim = (face.rims["lip_upper"] @ TURN - UPPER)[:, 1]
+    assert np.abs(rim).max() < 0.03 * HEAD_LONG
+
+
+def test_sockets_without_an_opening_and_a_shut_mouth_are_not_named(face: Face) -> None:
+    shut = read_face(turned(built(mouth=False)))
+
+    assert not [name for name in face.places if "eye" in name or "lid" in name]
+    assert not [name for name in shut.places if "mouth" in name or "lip" in name]
+    assert not shut.rims
+    assert "nose_tip" in shut.places
+
+
+def test_eyes_that_are_holes_have_corners_lids_and_lines(holed: Mesh) -> None:
+    face = read_face(holed)
+
+    for side, flip in (("l", np.ones(3)), ("r", RIGHT)):
+        for name, place in rim_of_hole(with_eye_holes(built()), flip).items():
+            assert off(holed, face, f"{name}_{side}", place) < 0.03, (name, side)
+        upper = face.rims[f"lid_upper_{side}"] @ TURN
+        assert (upper[:, 1] > EYE[1] - 0.003).all(), side
+    assert face.places["eye_inner_l"].sure >= CHECK_BELOW
+
+
+def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: Mesh) -> None:
+    points, triangles = [holed.points], [holed.triangles]
+    for flip in (np.ones(3), RIGHT):
+        behind = (EYE - [0.0, 0.0, 0.026]) * flip
+        for middle, radius in ((behind, 0.02), ((EYE + [0.0, 0.022, 0.012]) * flip, 0.008)):
+            more, faces = ball(middle @ TURN.T, radius, sum(len(each) for each in points))
+            points.append(more)
+            triangles.append(faces)
+    whole = Mesh.of(np.concatenate(points), np.concatenate(triangles))
+
+    face = read_face(whole)
+
+    rim = rim_of_hole(with_eye_holes(built()), RIGHT)
+    assert off(whole, face, "lid_top_r", rim["lid_top"]) < 0.03
+    assert off(whole, face, "lid_bottom_r", rim["lid_bottom"]) < 0.03
+    assert off(whole, face, "eye_outer_r", rim["eye_outer"]) < NEAR
+    assert face.places["lid_top_r"].vertex < len(holed.points)
+
+
+def test_a_target_is_read_where_the_base_stands_and_paired_by_name(head: Mesh) -> None:
+    fine, quads = surface_nets(head_sdf, 0.004, LOW, HIGH)
+    target = Mesh.of(other_head(fine) @ TURN.T, quads_to_mesh(fine, quads).triangles)
+
+    found = match(Reading(head), Reading(target), "face")
+
+    for name, truth in (("nose_tip", TIP), ("chin", CHIN), ("mouth_l", CORNER)):
+        pair = found.pairs[name]
+        assert np.linalg.norm(pair.target - other_head(truth[None])[0] @ TURN.T) < 0.012, name
+    assert set(LINES["lip_upper"]) <= set(found.pairs)
+    assert "lid_top_l" not in found.pairs
+    assert kind_of("lid_top_l") == "face"
+
+
+def flat_face(rim: Points, place: Points) -> Face:
+    frame = Frame(np.zeros(3), np.eye(3)[0], np.eye(3)[1], np.eye(3)[2], 1.0)
+    places = {name: Seen(place, 0, 1.0) for name in LINES["lid_upper_l"]}
+    return Face(frame, places, {"lid_upper_l": rim}, {"eye_l": "open"})
+
+
+def test_a_place_on_a_rim_goes_as_far_along_the_other_rim_as_its_vertex_lies() -> None:
+    here = flat_face(np.array([[0.1, 0.2, 0.0], [0.2, 0.2, 0.0]]), np.array([0.15, 0.2, 0.0]))
+    there = flat_face(np.array([[0.1, 0.2, 0.0], [0.16, 0.26, 0.0], [0.22, 0.2, 0.0]]), np.zeros(3))
+    vertex = np.array([[0.125, 0.2, 0.0]])
+
+    _, at, sure = paired(here, there, vertex)["lid_top_l"]
+
+    assert at == pytest.approx([0.13, 0.23, 0.0])
+    assert sure == 1.0
+
+
+def test_a_pair_whose_ends_lie_at_different_spots_of_their_faces_is_left_to_check() -> None:
+    here = flat_face(np.array([[0.1, 0.2, 0.0], [0.2, 0.2, 0.0]]), np.array([0.15, 0.2, 0.0]))
+    there = flat_face(np.array([[0.1, 0.4, 0.0], [0.2, 0.4, 0.0]]), np.zeros(3))
+
+    _, _, sure = paired(here, there, np.array([[0.15, 0.2, 0.0]]))["lid_top_l"]
+
+    assert sure == DOUBTED < CHECK_BELOW
+
+
+def test_a_line_is_offered_where_a_row_of_edges_runs_along_the_rim(holed: Mesh) -> None:
+    face = read_face(holed)
+    net = Net.of(holed.points, np.full(len(holed.triangles), 3), holed.triangles.ravel())
+
+    offered = lines_on_rims(face, net)
+
+    assert {"lid_upper_l", "lid_lower_l", "lid_upper_r", "lid_lower_r"} <= set(offered)
+    far = {name: rim + 0.02 * face.frame.up for name, rim in face.rims.items()}
+    assert not lines_on_rims(Face(face.frame, face.places, far, face.read), net)

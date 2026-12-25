@@ -57,8 +57,8 @@ ADVICE = {
         "{pin}."
     ),
     "few flipped": (
-        "{faces} faces: common at fingertips, toes and lids. Zoom in at `centre`; when one "
-        "shows: {pin}, or relax these vertices by hand."
+        "{faces} faces, most often in a crease too deep for the polygons of BASE: an armpit, under "
+        "a big chest. Zoom in at `centre`; when one shows: {pin}, or relax these vertices by hand."
     ),
     "skewed": (
         "The faces had to stretch one way. A feature landed beside its place: {pin}. All "
