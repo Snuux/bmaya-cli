@@ -14,7 +14,7 @@ from statistics import median
 from typing import Any, NamedTuple
 
 from bmaya_bridge import motioncheck
-from bmaya_bridge.jointmotion import Rest, Skeleton, add, limb, read_rig, rotate, times
+from bmaya_bridge.jointmotion import Rest, Rig, Skeleton, add, limb, read_rig, rotate, times
 from bmaya_bridge.motioncheck import Setup, Vec
 from bmaya_bridge.motionreport import Contact, Cycle, Leg
 from bmaya_bridge.skeleton import dot, length, sub
@@ -26,6 +26,7 @@ GAP_SECONDS = 0.05
 STILL_SPEED = 0.001
 STILL_SHARE = 1.0 / 3.0
 REPEAT_SHARE = 0.05
+LIFTED = 0.05
 STILL = (0.0, 0.0, 0.0)
 
 
@@ -36,6 +37,22 @@ class Walk(NamedTuple):
     belt: Vec
     travel: Vec
     along: Vec
+
+
+class Sole(NamedTuple):
+    """The points a contact stands on, frame by frame, how high the lowest of them is, and how
+    high the lowest foot beside it: another leg that hangs from the same hips."""
+
+    points: list[list[Vec]]
+    height: list[float]
+    beside: list[float]
+
+    def hangs(self, size: float) -> bool:
+        """Whether the foot is over the others from the first frame to the last."""
+        over = min(self.height) - min(self.beside) > LIFTED * size
+        return over and all(
+            own > other for own, other in zip(self.height, self.beside, strict=True)
+        )
 
 
 class Ground(NamedTuple):
@@ -60,7 +77,7 @@ def lies(bone: Vec, up: int) -> bool:
     return abs(bone[up]) < length(motioncheck.horizontal(bone, up))
 
 
-def sole(skeleton: Skeleton, rest: Rest, chain: list[str], up: int) -> list[list[Vec]]:
+def sole_points(skeleton: Skeleton, rest: Rest, chain: list[str], up: int) -> list[list[Vec]]:
     """The paths of the points a contact stands on: the ground under each node of the chain at
     rest, and the heel behind the first one."""
     floor = min(rest[path].position[up] for path in chain)
@@ -86,6 +103,33 @@ def sole(skeleton: Skeleton, rest: Rest, chain: list[str], up: int) -> list[list
     return paths
 
 
+def soles(
+    skeleton: Skeleton, rest: Rest, rig: Rig, chains: dict[str, list[str]], up: int
+) -> dict[str, Sole]:
+    points = {}
+    hips = {}
+    for path, chain in chains.items():
+        points[path] = sole_points(skeleton, rest, chain[chain.index(path) :], up)
+        number, index = rig.where[path]
+        if number in rig.legs and index:
+            hips[path] = skeleton[rig.chains[number][0]].parent
+    height = {
+        path: [min(place[up] for place in at) for at in zip(*paths, strict=True)]
+        for path, paths in points.items()
+    }
+
+    found = {}
+    for path, paths in points.items():
+        others = [
+            height[other]
+            for other in hips
+            if hips[other] == hips.get(path) and rig.where[other][0] != rig.where[path][0]
+        ]
+        beside = [min(at) for at in zip(*others, strict=True)] if others else height[path]
+        found[path] = Sole(paths, height[path], beside)
+    return found
+
+
 def step_over(path: list[Vec], belt: Vec, setup: Setup, index: int) -> tuple[Vec, float]:
     """How a point slips over the ground in a step and how it rises, per frame."""
     moved = sub(path[index + 1], path[index])
@@ -93,19 +137,55 @@ def step_over(path: list[Vec], belt: Vec, setup: Setup, index: int) -> tuple[Vec
     return sub(motioncheck.horizontal(velocity, setup.up), belt), velocity[setup.up]
 
 
-def standing_steps(points: list[list[Vec]], walk: Walk, setup: Setup, loop: bool) -> dict[int, Vec]:
+def climbed(sole: Sole, pace: float, setup: Setup) -> dict[int, float]:
+    """The height of the ground in the steps where a foot stands on stairs or on a slope, away
+    from the lowest place it comes to. There it is still, for a time it is the lowest foot, and
+    it has not come up only to go down again, as in a jump. The clip can begin and end in the
+    middle of a step, before the other foot is up."""
+    height = sole.height
+    level = motioncheck.PLANT_RISE * setup.size
+    last = len(height) - 1
+    still = []
+    for index, _ in motioncheck.steps_of(setup):
+        steps = [step_over(path, STILL, setup, index) for path in sole.points]
+        if any(math.hypot(*slip, rise) < SWING_SHARE * pace for slip, rise in steps):
+            still.append(index)
+
+    found: dict[int, float] = {}
+    for run in motioncheck.index_runs(still):
+        flat = [
+            index
+            for index in run
+            if abs(height[index + 1] - height[index]) < level * motioncheck.per_frame(setup, index)
+        ]
+        before, after = max(run[0] - 1, 0), min(run[-1] + 2, last)
+        cut_off = before == run[0] or after == run[-1] + 1
+        if not flat or not (cut_off or any(height[at] <= sole.beside[at] for at in flat)):
+            continue
+        usual = median(height[index] for index in flat)
+        if max(height[before], height[after]) >= usual - level:
+            found.update(dict.fromkeys(run, min(height[index] for index in flat)))
+    return found
+
+
+def standing_steps(sole: Sole, walk: Walk, setup: Setup, loop: bool) -> dict[int, Vec]:
     """The steps the sole stands in, each with how the point it stands on slips per frame."""
+    if sole.hangs(setup.size):
+        return {}
     up = setup.up
-    lowest = min(point[up] for path in points for point in path)
-    near = lowest + motioncheck.PLANT_HEIGHT * setup.size
+    points = sole.points
+    lowest = min(sole.height)
+    reach = motioncheck.PLANT_HEIGHT * setup.size
     level = motioncheck.PLANT_RISE * setup.size
     pace = length(walk.travel) / (setup.frames[-1] - setup.frames[0])
     walking = pace > motioncheck.SLIDE_SPEED * setup.size
+    ground = climbed(sole, pace, setup) if walking and walk.belt == STILL else {}
 
     found: dict[int, Vec] = {}
     fast = []
     flat: dict[int, Vec] = {}
     for index, following in motioncheck.steps_of(setup):
+        near = ground.get(index, lowest) + reach
         low = [path for path in points if max(path[index][up], path[following][up]) <= near]
         low.sort(key=lambda path: path[index][up] + path[following][up])
         steps = [step_over(path, walk.belt, setup, index) for path in low]
@@ -238,19 +318,27 @@ def landings(standing: Collection[int], steps: int, loop: bool) -> list[int]:
     return starts[1:] if loop and through_seam(standing, steps) else starts
 
 
-def treadmill(skeleton: Skeleton, contacts: Collection[str], setup: Setup) -> Vec:
+def treadmill(skeleton: Skeleton, under: dict[str, Sole], setup: Setup) -> Vec:
     """The ground's own speed for a cycle in place: the median velocity of the feet on it.
 
     One contact alone cannot tell a treadmill from a slide, so it gets none. Neither does a
     character with feet that stand still in the world: there one foot that slides must not
-    pass half of its slide to the other.
+    pass half of its slide to the other. Beside a leg held up the other foot tells it when it
+    also steps.
     """
-    if len(contacts) < 2:
+    if len(under) < 2:
+        return STILL
+    level = {
+        path: motioncheck.level_steps(skeleton[path].positions, setup)
+        for path, sole in under.items()
+        if not sole.hangs(setup.size)
+    }
+    if len(level) == 1 and [*level.values()] == [[at for at, _ in motioncheck.steps_of(setup)]]:
         return STILL
     speeds = [
         step_over(skeleton[path].positions, STILL, setup, index)[0]
-        for path in contacts
-        for index in motioncheck.level_steps(skeleton[path].positions, setup)
+        for path, steps in level.items()
+        for index in steps
     ]
     still = sum(length(speed) < STILL_SPEED * setup.size for speed in speeds)
     if still >= STILL_SHARE * len(speeds):
@@ -259,8 +347,14 @@ def treadmill(skeleton: Skeleton, contacts: Collection[str], setup: Setup) -> Ve
     return (x, y, z)
 
 
-def read_walk(skeleton: Skeleton, rest: Rest, chains: dict[str, list[str]], setup: Setup) -> Walk:
-    belt = treadmill(skeleton, chains, setup)
+def read_walk(
+    skeleton: Skeleton,
+    rest: Rest,
+    chains: dict[str, list[str]],
+    under: dict[str, Sole],
+    setup: Setup,
+) -> Walk:
+    belt = treadmill(skeleton, under, setup)
     tops = [skeleton[chain[0]].positions for chain in chains.values()]
     moved = motioncheck.horizontal(mean([sub(top[-1], top[0]) for top in tops]), setup.up)
     travel = sub(moved, times(belt, setup.frames[-1] - setup.frames[0]))
@@ -376,7 +470,8 @@ def measure(
 
     rig = read_rig(skeleton, rest, setup.up, contacts)
     chains = {path: limb(rig, path) for path in contacts}
-    walk = read_walk(skeleton, rest, chains, setup)
+    under = soles(skeleton, rest, rig, chains, setup.up)
+    walk = read_walk(skeleton, rest, chains, under, setup)
     origin = skeleton[chains[contacts[0]][0]].positions[0]
     steps = len(setup.frames) - 1
     compared = sum(motioncheck.per_frame(setup, index) for index, _ in motioncheck.steps_of(setup))
@@ -386,9 +481,8 @@ def measure(
     landed = {}
     for path, chain in chains.items():
         down = chain.index(path)
-        points = sole(skeleton, rest, chain[down:], setup.up)
-        standing = standing_steps(points, walk, setup, loop)
-        standing = without_gaps(standing, points, walk.belt, setup, loop)
+        standing = standing_steps(under[path], walk, setup, loop)
+        standing = without_gaps(standing, under[path].points, walk.belt, setup, loop)
         held = held_steps(standing, steps, loop)
         slide = [gone * setup.unit for gone in slide_of(held, setup, loop)]
         slides += slide_issues(skeleton[path].name, held, setup)
