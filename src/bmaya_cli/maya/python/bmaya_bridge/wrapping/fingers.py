@@ -83,10 +83,33 @@ class Hand:
     """The cut around the outer half of each finger, the same share."""
     sure: float
     """How clearly the thumb is told from the little finger, 0 to 1."""
+    owner: Index
+    """For every node the finger it is a part of, -1 on the palm."""
+    length: float
+    """From the wrist to the farthest fingertip, along the skin."""
 
     @property
     def names(self) -> tuple[str, ...]:
         return NAMES[len(self.tips)]
+
+    def at(self, nodes: object) -> Index:
+        """The vertices of the whole mesh under these nodes."""
+        return np.asarray(self.vertices[self.graph.vertices[np.asarray(nodes, dtype=np.int64)]])
+
+    def around(self, node: int, reach: float) -> Index:
+        """The vertices of the whole mesh within `reach` of a node along the skin, it first."""
+        away = self.graph.away(node)
+        near = np.flatnonzero(away < reach)
+        return self.at(near[np.argsort(away[near])])
+
+    def cap(self, k: int) -> float:
+        """How far the end of the finger `k` reaches back from its tip."""
+        return float(CAP * self.thick[k] * self.length / (2 * np.pi))
+
+    def finger(self, k: int) -> Index:
+        """The vertices of the whole mesh that make up the finger `k`."""
+        own = self.owner[np.maximum(self.graph.node_of, 0)] == k
+        return np.asarray(self.vertices[own & (self.graph.node_of >= 0)])
 
 
 def hand_of(mesh: Mesh, inside: Mask, wrist: Mask) -> Hand | None:
@@ -141,6 +164,9 @@ def hand_of(mesh: Mesh, inside: Mask, wrist: Mask) -> Hand | None:
 
     band = np.flatnonzero(up <= max(0.02 * reach, 1.5 * float(np.median(graph.links.data))))
     sides = [int(band[np.argmin(graph.away(ordered[k])[band])]) for k in (0, -1)]
+    nearest = np.argmin([graph.away(node) for node in ordered], axis=0)
+    floor = floor[::-1] if not thumb_first else floor
+    owner = np.where(up > np.asarray(floor)[nearest], nearest, -1)
     least = 2.5 * float(np.median(graph.links.data))
     caps = np.maximum(CAP * thick / (2 * np.pi), least)
     ends = [apex(graph, node, cap) for node, cap in zip(ordered, caps)]  # noqa: B905
@@ -153,14 +179,17 @@ def hand_of(mesh: Mesh, inside: Mask, wrist: Mask) -> Hand | None:
         long / reach,
         thick / reach,
         sure,
+        owner,
+        reach,
     )
 
 
 def lone_hand(mesh: Mesh) -> Hand | None:
     """The hand a mesh is that holds nothing else but a piece of its arm, or of the body.
 
-    The two ends of the mesh that lie farthest apart are a fingertip and the end of the arm. Seen
-    from the arm the fingers are all about as far; seen from a fingertip only the arm is far.
+    The two ends of the mesh that lie farthest apart are a fingertip and the end of the arm: the
+    one on an open border when only one is, else the one from which three fingertips or more are
+    about as far. Seen from a fingertip only the arm is far.
     """
     graph = graph_of(mesh)
     one = int(np.argmax(graph.away(graph.middle)))
@@ -171,9 +200,15 @@ def lone_hand(mesh: Mesh) -> Hand | None:
         found = tips(graph, height, FINGER * LEAST_HAND * float(height.max()))
         alike = sum(1 for tip in found if tip.height >= ALIKE * found[0].height)
         seen.append((alike, height, found))
-    if seen[0][0] == seen[1][0] or max(seen[0][0], seen[1][0]) < 3:
+    cut = [bool(graph.open[end]) for end in (one, other)]
+    if cut[0] != cut[1]:
+        _, from_arm, found = seen[cut.index(True)]
+    elif seen[0][0] == seen[1][0] or max(seen[0][0], seen[1][0]) < 3:
         return None
-    _, from_arm, found = max(seen, key=lambda row: row[0])
+    else:
+        _, from_arm, found = max(seen, key=lambda row: row[0])
+    if len(found) < 2:
+        return None
 
     far = found[0].node
     reach = float(from_arm[far])

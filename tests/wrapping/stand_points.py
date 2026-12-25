@@ -20,7 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE.parents[1] / "src" / "bmaya_cli" / "maya" / "python")]
 
 import numpy as np  # noqa: E402
-from bmaya_bridge.wrapping.landmarks import KINDS, Matched, match  # noqa: E402
+from bmaya_bridge.wrapping.landmarks import KINDS, Matched, Reading, match  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Points  # noqa: E402
 from bmaya_bridge.wrapping.points import CHECK_BELOW  # noqa: E402
 
@@ -120,9 +120,10 @@ def built_truth(name: str, kind: str) -> dict[str, Points]:
 
 def measure(name: str, case: Case, truth: dict[str, int]) -> tuple[list[Row], dict[str, Matched]]:
     rows, found = [], {}
+    base, target = Reading(case.base), Reading(case.target)
     for kind in KINDS:
         try:
-            matched = match(case.base, case.target, kind)
+            matched = match(base, target, kind)
         except ValueError:
             continue
         if not matched.pairs:

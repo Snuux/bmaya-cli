@@ -1,25 +1,58 @@
 """Named places of a body and of a hand, found on a mesh by its shape, and paired between two.
 
-`find` reads one mesh; `match` pairs what was found on a base with what was found on a target and
-says how far each pair can be trusted. A pair is only as sure as its weaker end.
+A `Reading` holds what one mesh says; `match` pairs what was found on a base with what was found on
+a target and says how far each pair can be trusted: a pair is only as sure as its weaker end.
+`hints` are the sure pairs of every kind, for a wrap nobody gave points to.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import combinations
 
 import numpy as np
+from scipy.spatial import cKDTree
 
+from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
+from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
 from bmaya_bridge.wrapping.limbs import graph_of
-from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, vertex_normals
+from bmaya_bridge.wrapping.points import CHECK_BELOW
+from bmaya_bridge.wrapping.settle import Patch, lay_patch
+from bmaya_bridge.wrapping.surface import Surface
 
 KINDS = ("body", "hands")
 SIDES = ("l", "r")
+JOINTS = ("wrist", "elbow", "shoulder", "toe", "heel", "ankle", "knee", "hip")
 UNEVEN = 0.7
 """A finger paired with a hand that has fewer fingers is this much less sure."""
+AGREE = 0.3
+"""Two people differ in their proportions: on the stand the same place lies up to a quarter of the
+mean way nearer to the other places or farther from them (the toes of a heavy scan). A place that
+is off by more is doubted, and by twice as much it is another place. This tells a finger from a
+stump, not a finger from the next one."""
+LEADING = ("hands",)
+"""The kinds a wrap without points is led by. Not the body: its ends lie where the nearest skin
+is the right one already, and on the stand a wrap led by them was no better on any body."""
+FACING = 0.5
+"""A vertex looks at the next finger when its normal is within 60 degrees of the way there."""
+
+
+def kind_of(name: str) -> str | None:
+    """The kind whose places carry this name, if any."""
+    stem, _, side = name.rpartition("_")
+    if side not in SIDES:
+        stem = name
+    if name == "crown" or (stem in JOINTS and stem != name):
+        return "body"
+    finger, _, part = stem.rpartition("_")
+    fingers = {finger for names in FINGERS.values() for finger in names}
+    if (finger in fingers and part in ("tip", "web")) or stem in ("wrist_thumb", "wrist_little"):
+        return "hands"
+    return None
 
 
 @dataclass(frozen=True)
@@ -53,38 +86,88 @@ class Matched:
     pairs: dict[str, Pair]
     fused: list[str]
     """Fingers of the base that share one lump of the target with their neighbours."""
+    between: Index
+    """The vertices of the base on the sides of those fingers that face each other: the target
+    has no skin for them."""
+    alone: list[str] = field(default_factory=list)
+    """The places of those fingers: the target has no place of its own for them."""
 
 
-def find(mesh: Mesh, kind: str) -> Found:
-    """The places of `kind` on a mesh. A ValueError says what the mesh does not read as."""
-    assert kind in KINDS, kind
-    graph = graph_of(mesh)
-    figure = figure_of(graph)
-    if kind == "body":
+class Reading:
+    """One mesh and what its shape says, read once."""
+
+    def __init__(self, mesh: Mesh) -> None:
+        self.mesh = mesh
+
+    @cached_property
+    def surface(self) -> Surface:
+        return Surface(self.mesh)
+
+    @cached_property
+    def normals(self) -> Points:
+        return vertex_normals(self.mesh)
+
+    def patch(self, hand: Hand, node: int, reach: float) -> Patch:
+        """The skin of a hand within `reach` of one of its nodes."""
+        vertices = hand.around(node, reach)
+        return Patch(self.mesh.points[vertices], self.normals[vertices], reach)
+
+    @cached_property
+    def figure(self) -> Figure | None:
+        return figure_of(graph_of(self.mesh))
+
+    @cached_property
+    def body(self) -> Found:
+        """The places of a body. A ValueError says what the mesh does not read as."""
+        figure = self.figure
         if figure is None:
             raise ValueError(
                 "it does not read as a whole body: a head, two arms and two legs that stand clear "
                 "of each other"
             )
         marks = body_marks(figure)
-        places = {name: Place(int(graph.vertices[at.node]), at.sure) for name, at in marks.items()}
-        return Found(places)
+        vertices = figure.graph.vertices
+        return Found({name: Place(int(vertices[at.node]), at.sure) for name, at in marks.items()})
 
-    if figure is None:
-        hand = lone_hand(mesh)
-        if hand is None:
-            raise ValueError("it reads neither as a whole body nor as one hand with its fingers")
-        return Found(_hand_places(hand, "", 1.0), {"": hand})
-    places, hands = {}, {}
-    for side in SIDES:
-        hand = _hand_of_arm(mesh, figure, side)
-        if hand is None:
-            continue
-        hands[side] = hand
-        places.update(_hand_places(hand, f"_{side}", figure.sure))
-    if not hands:
-        raise ValueError("the hands of this body have no fingers that stand clear")
-    return Found(places, hands)
+    @cached_property
+    def hands(self) -> Found:
+        """The places of the hands: of both on a body, with their side, or of a hand alone."""
+        figure = self.figure
+        if figure is None:
+            hand = lone_hand(self.mesh)
+            if hand is None:
+                raise ValueError(
+                    "it reads neither as a whole body nor as one hand with its fingers"
+                )
+            return Found(_hand_places(hand, "", 1.0), {"": hand})
+        places, hands = {}, {}
+        for side in SIDES:
+            hand = _hand_of_arm(self.mesh, figure, side)
+            if hand is None:
+                continue
+            hands[side] = hand
+            places.update(_hand_places(hand, f"_{side}", figure.sure))
+        if not hands:
+            raise ValueError("the hands of this body have no fingers that stand clear")
+        return Found(places, hands)
+
+    def find(self, kind: str) -> Found:
+        assert kind in KINDS, kind
+        return self.body if kind == "body" else self.hands
+
+    def apart(self, vertices: list[int], side: str | None) -> Points:
+        """How far along the skin these vertices lie from each other, for their mean 1: of the
+        body, or of the hand on `side`."""
+        if side is None:
+            assert self.figure is not None
+            graph = self.figure.graph
+            nodes = graph.node_of[vertices]
+        else:
+            hand = self.hands.hands[side]
+            graph = hand.graph
+            nodes = graph.node_of[np.searchsorted(hand.vertices, vertices)]
+        ways = np.array([graph.away(int(node))[nodes] for node in nodes])
+        return np.asarray(ways / ways[~np.eye(len(nodes), dtype=bool)].mean())
 
 
 def _hand_of_arm(mesh: Mesh, figure: Figure, side: str) -> Hand | None:
@@ -104,54 +187,118 @@ def _hand_places(hand: Hand, suffix: str, sure: float) -> dict[str, Place]:
     names = hand.names
     out = {}
     for name, node in zip(names, hand.tips):  # noqa: B905
-        out[f"{name}_tip{suffix}"] = Place(int(hand.vertices[hand.graph.vertices[node]]), sure)
+        out[f"{name}_tip{suffix}"] = Place(int(hand.at(node)), sure)
     for name, node in zip(names, hand.webs):  # noqa: B905
-        out[f"{name}_web{suffix}"] = Place(int(hand.vertices[hand.graph.vertices[node]]), sure)
+        out[f"{name}_web{suffix}"] = Place(int(hand.at(node)), sure)
     for name, node in zip(("thumb", "little"), hand.wrist):  # noqa: B905
-        at = int(hand.vertices[hand.graph.vertices[node]])
-        out[f"wrist_{name}{suffix}"] = Place(at, 0.5 * sure)
+        out[f"wrist_{name}{suffix}"] = Place(int(hand.at(node)), 0.5 * sure)
     return {name: Place(at.vertex, at.sure * hand.sure) for name, at in out.items()}
 
 
-def match(base: Mesh, target: Mesh, kind: str) -> Matched:
-    """The places of `kind` found on both meshes, the target standing where the base does."""
-    here, there = find(base, kind), find(target, kind)
-    pairs, fused = {}, []
+def match(read: Reading, other_read: Reading, kind: str) -> Matched:
+    """The places of `kind` found on a base and on a target that stands where the base does."""
+    base, target = read.mesh, other_read.mesh
+    here, there = read.find(kind), other_read.find(kind)
     if kind == "body":
-        for name, at in here.places.items():
-            if name in there.places:
-                other = there.places[name]
-                pairs[name] = Pair(at.vertex, target.points[other.vertex], min(at.sure, other.sure))
-        return Matched(pairs, fused)
+        names = [name for name in here.places if name in there.places]
+        both = {name: (here.places[name], there.places[name]) for name in names}
+        pairs = _checked(read, other_read, both, None, None)
+        return Matched(pairs, [], np.empty(0, dtype=np.int64))
 
+    pairs = {}
+    fused: list[str] = []
+    alone: list[str] = []
+    between = [np.empty(0, dtype=np.int64)]
+    normals = read.normals
     for side, hand in here.hands.items():
         other_side = _same_hand(base, hand, target, there.hands, side)
         if other_side is None:
             continue
         other = there.hands[other_side]
         suffix, other_suffix = (f"_{s}" if s else "" for s in (side, other_side))
-        groups = _groups(hand, other)
-        even = 1.0 if len(hand.tips) == len(other.tips) else UNEVEN
+        fewer = len(other.tips) < len(hand.tips)
+        groups = _groups(hand, other) if fewer else _groups(other, hand)
         single = [len(group) == 1 for group in groups]
+        both = {}
+        skin = {}
         for k, group in enumerate(groups):
             if not single[k]:
-                fused += [f"{hand.names[i]}{suffix}" for i in group]
+                if fewer:
+                    fused += [f"{hand.names[i]}{suffix}" for i in group]
+                    between += [
+                        _facing(base, normals, hand.finger(a), hand.finger(b))
+                        for a, b in zip(group, group[1:])  # noqa: B905
+                    ]
                 continue
-            mine, theirs = hand.names[group[0]], other.names[k]
+            mine, theirs = (
+                hand.names[group[0] if fewer else k],
+                other.names[k if fewer else group[0]],
+            )
             parts = ["tip"]
             if k + 1 < len(groups) and single[k + 1]:
                 parts.append("web")
+            i = group[0] if fewer else k
             for part in parts:
-                at = here.places[f"{mine}_{part}{suffix}"]
-                to = there.places[f"{theirs}_{part}{other_suffix}"]
-                sure = even * min(at.sure, to.sure)
-                pairs[f"{mine}_{part}{suffix}"] = Pair(at.vertex, target.points[to.vertex], sure)
+                name = f"{mine}_{part}{suffix}"
+                both[name] = here.places[name], there.places[f"{theirs}_{part}{other_suffix}"]
+                node = hand.tips[i] if part == "tip" else hand.webs[i]
+                skin[name] = read.patch(hand, node, hand.cap(i))
         for name in ("wrist_thumb", "wrist_little"):
-            at, to = here.places[f"{name}{suffix}"], there.places[f"{name}{other_suffix}"]
-            pairs[f"{name}{suffix}"] = Pair(
-                at.vertex, target.points[to.vertex], even * min(at.sure, to.sure)
+            both[f"{name}{suffix}"] = (
+                here.places[f"{name}{suffix}"],
+                there.places[f"{name}{other_suffix}"],
             )
-    return Matched(pairs, fused)
+        alone += [
+            name for name in _hand_places(hand, suffix, 1.0) if name not in both and not all(single)
+        ]
+        found = _checked(read, other_read, both, side, other_side)
+        for name, patch in skin.items():
+            found[name] = _settled(read, other_read, found[name], both[name][1], patch)
+        even = 1.0 if all(single) else UNEVEN
+        pairs |= {
+            name: Pair(pair.base, pair.target, even * pair.sure) for name, pair in found.items()
+        }
+    return Matched(pairs, fused, np.unique(np.concatenate(between)), alone)
+
+
+def _checked(
+    read: Reading,
+    other: Reading,
+    both: dict[str, tuple[Place, Place]],
+    side: str | None,
+    other_side: str | None,
+) -> dict[str, Pair]:
+    """Pairs of the places found under one name on both meshes, each as sure as its weaker end,
+    and less when the two ends are not the same place seen from the other places: how far along
+    the skin a place lies from the others does not change with the pose."""
+    here = read.apart([at.vertex for at, _ in both.values()], side)
+    there = other.apart([to.vertex for _, to in both.values()], other_side)
+    off = np.nanmedian(np.abs(here - there) + np.diag(np.full(len(both), np.nan)), axis=1)
+    same = np.clip(2.0 - off / AGREE, 0.0, 1.0)
+    return {
+        name: Pair(at.vertex, other.mesh.points[to.vertex], float(same[k]) * min(at.sure, to.sure))
+        for k, (name, (at, to)) in enumerate(both.items())
+    }
+
+
+def _settled(read: Reading, other: Reading, pair: Pair, to: Place, patch: Patch) -> Pair:
+    """The pair with its landing where the skin around the place of the base, laid on the target,
+    puts it: each mesh shows the place within a link or two of its own net, and the skin says
+    where one vertex lies on the other mesh."""
+    start = other.mesh.points[to.vertex]
+    there = lay_patch(patch, other.surface, start, other.normals[to.vertex])
+    return Pair(pair.base, there.at, pair.sure)
+
+
+def _facing(base: Mesh, normals: Points, one: Index, other: Index) -> Index:
+    """The vertices of two neighbouring fingers that look at the other finger."""
+    out = []
+    for mine, theirs in ((one, other), (other, one)):
+        _, near = cKDTree(base.points[theirs]).query(base.points[mine])
+        toward = base.points[theirs[near]] - base.points[mine]
+        toward /= np.maximum(np.linalg.norm(toward, axis=1, keepdims=True), 1e-30)
+        out.append(mine[np.einsum("ij,ij->i", normals[mine], toward) > FACING])
+    return np.concatenate(out)
 
 
 def _same_hand(
@@ -163,22 +310,22 @@ def _same_hand(
         return side
     if side or not others:
         return None
-    middle = base.points[hand.vertices[hand.graph.vertices[list(hand.tips)]]].mean(axis=0)
+    middle = base.points[hand.at(hand.tips)].mean(axis=0)
 
     def away(other: Hand) -> float:
-        tips = target.points[other.vertices[other.graph.vertices[list(other.tips)]]]
-        return float(np.linalg.norm(tips.mean(axis=0) - middle))
+        return float(np.linalg.norm(target.points[other.at(other.tips)].mean(axis=0) - middle))
 
     return min(others, key=lambda name: away(others[name]))
 
 
 def _groups(hand: Hand, other: Hand) -> list[list[int]]:
-    """For every finger of the other hand, the fingers of this hand that it stands for: one each
-    when both have as many, else the thumbs pair and each lump takes the neighbours that together
-    are about as thick as it is."""
+    """For every finger of the other hand, which has no more of them, the fingers of this hand
+    that it stands for: one each when both have as many, else the thumbs pair and each lump takes
+    the neighbours that together are about as thick as it is."""
     mine, theirs = len(hand.tips), len(other.tips)
-    if theirs >= mine:
+    if theirs == mine:
         return [[k] for k in range(mine)]
+    assert 2 <= theirs < mine, "a hand has a thumb and something else"
     lumps = other.thick[1:] / other.thick[1:].sum()
     share = hand.thick[1:] / hand.thick[1:].sum()
     best, least = None, np.inf
@@ -192,3 +339,34 @@ def _groups(hand: Hand, other: Hand) -> list[list[int]]:
             best, least = parts, off
     assert best is not None
     return [[0], *best]
+
+
+@dataclass(frozen=True)
+class Hints:
+    """What a wrap without points may lean on."""
+
+    marks: Marks | None
+    names: list[str]
+    fused: list[str]
+    between: Index
+
+
+def hints(base: Mesh, target: Mesh) -> Hints:
+    """The pairs of every kind that both meshes show and that need no check."""
+    read, other = Reading(base), Reading(target)
+    pairs: dict[str, Pair] = {}
+    fused: list[str] = []
+    between = [np.empty(0, dtype=np.int64)]
+    for kind in LEADING:
+        try:
+            found = match(read, other, kind)
+        except ValueError:
+            continue
+        pairs |= {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
+        fused += found.fused
+        between.append(found.between)
+    marks = None
+    if pairs:
+        at = [pair.base for pair in pairs.values()]
+        marks = Marks.at_vertices(at, [pair.target for pair in pairs.values()])
+    return Hints(marks, list(pairs), fused, np.unique(np.concatenate(between)))

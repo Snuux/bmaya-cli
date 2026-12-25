@@ -25,6 +25,9 @@ NODES = 12000
 around it, and one field of distances takes a few milliseconds."""
 ENDS = 6
 """So many far ends are tried to find the middle of a mesh."""
+APEX_TURNS = 4
+"""The end of a finger is looked for this many times at most, each time around the last find: the
+third find moved by less than a link on every hand of the stand."""
 BANDS = 80
 """A limb is cut into so many bands from its tip to the middle of the mesh."""
 
@@ -42,6 +45,8 @@ class Graph:
     """The surface each node stands for."""
     node_of: Index
     """The node of every mesh vertex, -1 outside the piece."""
+    open: Mask
+    """The nodes that stand for a vertex on an open border of the mesh."""
 
     def away(self, nodes: object) -> Values:
         """How far every node is from the nearest of `nodes`, along the surface."""
@@ -106,12 +111,20 @@ def graph_of(mesh: Mesh, nodes: int = NODES) -> Graph:
     inside = np.flatnonzero(piece == biggest)
     place = np.full(len(seeds), -1, dtype=np.int64)
     place[inside] = np.arange(len(inside))
+    node_of = place[cell]
+    t = mesh.triangles
+    sides = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    side, times = np.unique(sides[:, 0] * count + sides[:, 1], return_counts=True)
+    rim = np.concatenate([side[times == 1] // count, side[times == 1] % count])
+    on_rim = np.zeros(len(inside), dtype=bool)
+    on_rim[node_of[rim][node_of[rim] >= 0]] = True
     return Graph(
         mesh.points[seeds[inside]],
         seeds[inside],
         links[inside][:, inside].tocsr(),
         share[inside],
-        place[cell],
+        node_of,
+        on_rim,
     )
 
 
@@ -246,16 +259,22 @@ def above(graph: Graph, height: Values, tip: int, level: float) -> Mask:
 def apex(graph: Graph, tip: int, reach: float) -> int:
     """The node where what ends in `tip` points to: the farthest one along the line from the ring
     `reach` behind the tip to the cap within `reach` of it. The farthest place along the skin lies
-    on the outside of a bent finger; this one stays on its end."""
-    away = graph.away(tip)
-    cap = np.flatnonzero(away < reach)
-    ring = np.flatnonzero((away >= reach) & (away < 2 * reach))
-    if not len(ring):
-        return tip
-    middles = [
-        graph.area[part] @ graph.points[part] / graph.area[part].sum() for part in (cap, ring)
-    ]
-    return int(cap[np.argmax(graph.points[cap] @ (middles[0] - middles[1]))])
+    on the outside of a bent finger; this one stays on its end. The cap around a tip that is off
+    the end is askew, so it is cut again around what was found."""
+    for _ in range(APEX_TURNS):
+        away = graph.away(tip)
+        cap = np.flatnonzero(away < reach)
+        ring = np.flatnonzero((away >= reach) & (away < 2 * reach))
+        if not len(ring):
+            return tip
+        middles = [
+            graph.area[part] @ graph.points[part] / graph.area[part].sum() for part in (cap, ring)
+        ]
+        found = int(cap[np.argmax(graph.points[cap] @ (middles[0] - middles[1]))])
+        if found == tip:
+            break
+        tip = found
+    return tip
 
 
 def piece_of(mesh: Mesh, inside: Mask) -> tuple[Mesh, Index]:
