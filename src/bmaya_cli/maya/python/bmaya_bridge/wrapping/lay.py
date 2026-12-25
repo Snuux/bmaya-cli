@@ -66,6 +66,9 @@ MARK_PULL = 3.0
 MARK_HOLD = 100.0
 """A mark against the surface that its node answers for, and that its free vertex does. A node is
 asked softly: a hand that can only move as a whole must not follow its curled fingertips."""
+HINT_PULL = 1.0
+"""A hint against the same surface. At 3, as a mark, the found fingertips took the palm of a hand
+along by up to 0.3 % of its diagonal, 0.26 % now; without hints a finger goes to the next one."""
 MARK_SPREAD = 4.0
 """In a morph a mark takes along the skin within so many times its own move."""
 MARK_FIRM = 1000.0
@@ -429,13 +432,16 @@ def _round(
     firm = sp.diags(weight * job.lying.firm)
     matrix = cells.matrix + front_weight + firm + back_weight * (back.rows.T @ back.rows)
     free = np.flatnonzero(~job.keep)
-    led = [some for some in (job.marks, job.hints if basis is not None else None) if some]
+    led = []
+    if job.marks is not None:
+        led.append((*job.marks, MARK_PULL))
+    if job.hints is not None and basis is not None:
+        led.append((*job.hints, HINT_PULL))
     if led:
-        rows, places = (
-            sp.vstack([some[0] for some in led]),
-            np.concatenate([some[1] for some in led]),
-        )
-        mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free)))
+        rows = sp.vstack([some for some, _, _ in led])
+        places = np.concatenate([to for _, to, _ in led])
+        pull = np.concatenate([np.full(len(to), hard) for _, to, hard in led])
+        mark_weight = sp.diags(strength * _mark_share(rows, basis, len(free), pull))
         matrix = matrix + rows.T @ mark_weight @ rows
     matrix = matrix.tocsr()
 
@@ -465,13 +471,16 @@ def _round(
     return x
 
 
-def _mark_share(rows: sp.csr_matrix, basis: sp.csr_matrix | None, free: int) -> Values:
-    """The weight of each mark against the whole surface. The marks of one node share its part."""
+def _mark_share(
+    rows: sp.csr_matrix, basis: sp.csr_matrix | None, free: int, pull: Values
+) -> Values:
+    """The weight of each mark against the whole surface, `pull` while the nodes lead. The marks
+    of one node share its part."""
     if basis is None:
         return np.full(rows.shape[0], MARK_HOLD / free)
     felt = rows @ basis
     crowd = np.asarray(felt.sum(axis=0)).ravel()
-    return MARK_PULL / basis.shape[1] * np.asarray(felt @ (1.0 / np.maximum(crowd, 1.0)))
+    return pull / basis.shape[1] * np.asarray(felt @ (1.0 / np.maximum(crowd, 1.0)))
 
 
 def _alike(net: Net, x: Points, twins: Masks) -> Points:
