@@ -67,9 +67,10 @@ MARK_PULL = 3.0
 MARK_HOLD = 100.0
 """A mark against the surface that its node answers for, and that its free vertex does. A node is
 asked softly: a hand that can only move as a whole must not follow its curled fingertips."""
-HINT_PULL = 1.0
-"""A hint against the same surface. At 3, as a mark, the found fingertips took the palm of a hand
-along by up to 0.3 % of its diagonal, 0.26 % now; without hints a finger goes to the next one."""
+HINT_PULL = 1.5
+"""A hint against the same surface. At 3, as a mark, the found fingertips took the palm
+of a fist along by 0.31 % of its diagonal, 0.28 % now; at 1 a finger bent by 200 degrees falls
+short."""
 MARK_SPREAD = 4.0
 """In a morph a mark takes along the skin within so many times its own move."""
 MARK_FIRM = 1000.0
