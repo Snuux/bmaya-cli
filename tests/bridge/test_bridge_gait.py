@@ -282,10 +282,10 @@ def test_one_contact_that_goes_along_with_the_body_slides() -> None:
     }
     rest = {name: Place(at, STILL) for name, at in REST.items()}
     alone = grounded((skeleton, rest, frames), ("foot_l",), loop=False)
-    assert alone.belt == 0.0 and alone.contacts[0].share == 1.0
+    assert alone.belt == (0.0, 0.0, 0.0) and alone.contacts[0].share == 1.0
     assert [(issue["slide"], issue["speed"]) for issue in alone.slides] == [(60, 3)]
     both = grounded((skeleton, rest, frames), loop=False)
-    assert both.belt == pytest.approx(3.0) and both.slides == []
+    assert both.belt == pytest.approx((0.0, 0.0, 3.0)) and both.slides == []
 
 
 def loose_walk_in_place(drift_from: int = 99) -> tuple[Skeleton, Rest, list[float]]:
@@ -307,7 +307,7 @@ def loose_walk_in_place(drift_from: int = 99) -> tuple[Skeleton, Rest, list[floa
 
 def test_nodes_without_a_skeleton_on_a_treadmill() -> None:
     ground = grounded(loose_walk_in_place())
-    assert ground.belt == pytest.approx(2.0) and ground.slides == []
+    assert math.hypot(*ground.belt) == pytest.approx(2.0) and ground.slides == []
     left, right = ground.contacts
     assert left.planted == [(0.0, 10.0)] and right.planted == [(10.0, 20.0)]
     assert ground.cycle.stride == pytest.approx(40.0) and ground.cycle.leg == 0.0
@@ -369,7 +369,7 @@ def test_without_a_loop_or_contacts_only_what_is_known_is_said() -> None:
     assert len(contacts) == 2 and cycle is None
     skeleton, rest, frames = motion
     setup = Setup(frames, spans(frames, []), 100.0, 1.0, 1, 30.0)
-    assert gait.measure(skeleton, rest, [], setup, False) == ([], None, 0.0, [])
+    assert gait.measure(skeleton, rest, [], setup, False) == ([], None, (0.0, 0.0, 0.0), [])
     contacts, cycle, *_ = gait.measure(skeleton, rest, [], setup, True)
     assert contacts == [] and (cycle.frames, cycle.stride, cycle.leg) == (32.0, STRIDE, 0.0)
     assert gait.measure({}, {}, [], setup, True).cycle.stride == 0.0

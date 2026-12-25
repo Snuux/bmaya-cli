@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing, rnd
+from bmaya_bridge.handlers._common import listing, rnd, unit_per_cm
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -24,8 +24,9 @@ from bmaya_bridge.jointmotion import (
     limb,
     stands,
 )
-from bmaya_bridge.motioncheck import Setup, Track, reference_size
+from bmaya_bridge.motioncheck import Setup, Track, Vec, reference_size
 from bmaya_bridge.motionreport import Report
+from bmaya_bridge.skeleton import length
 
 SKELETON_LIMIT = 1000
 JOINT_LIMIT = 20
@@ -57,12 +58,12 @@ class Body(NamedTuple):
 
 class Measured(NamedTuple):
     """`report` still lacks its issues; `picked` holds the paths of the joints it has the angles
-    of, `slides` the issues of the contacts. `belt` is the speed of the ground in scene units
-    per frame."""
+    of, `slides` the issues of the contacts. `belt` is how the ground itself moves per frame,
+    in cm."""
 
     report: Report
     picked: list[str]
-    belt: float
+    belt: Vec
     slides: list[dict[str, Any]]
     bodies: list[Body]
 
@@ -287,7 +288,8 @@ def summary(measured: Measured) -> dict[str, Any]:
             }
             for contact in report.contacts
         }
-        out["contacts"]["treadmill_speed"] = rnd(measured.belt * report.fps, 2)
+        speed = length(measured.belt) * unit_per_cm() * report.fps
+        out["contacts"]["treadmill_speed"] = rnd(speed, 2)
     if report.cycle:
         out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts))
     return out

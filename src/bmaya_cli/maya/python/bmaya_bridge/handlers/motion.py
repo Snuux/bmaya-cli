@@ -13,6 +13,7 @@ from bmaya_bridge.handlers import (
     _motionsheet,
     _motionstage,
     _sampling,
+    _sequence,
 )
 from bmaya_bridge.handlers._common import (
     bool_param,
@@ -30,8 +31,10 @@ from bmaya_bridge.handlers._common import (
     unit_per_cm,
 )
 from bmaya_bridge.handlers._drivers import driver_curves
+from bmaya_bridge.handlers._motionreport import Measured
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
+from bmaya_bridge.motioncompare import Comparison
 from bmaya_bridge.motionreport import Report
 
 MAX_NODES = 200
@@ -300,9 +303,31 @@ def sampled_tracks(
     }
 
 
+def pictures(
+    params: dict[str, Any],
+    measured: Measured,
+    compared: Comparison | None,
+    ground: float,
+    until: float,
+) -> dict[str, Any]:
+    """The sheet of one frame, or with a `folder` a chunk of the frames of a film."""
+    frames = measured.report.frames
+    width = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
+    if not text_param(params, "folder"):
+        at = _motionstage.frame_index(measured.report, text_param(params, "at"))
+        with _motionstage.sheets(measured, compared, ground, [at], width) as paint:
+            return {"at": frame(frames[at]), **_motionsheet.write(paint(at))}
+
+    chunk = _sequence.chunk_of(params, frames, until)
+    everything = list(range(len(frames)))
+    with _motionstage.sheets(measured, compared, ground, everything, width) as paint:
+        return _sequence.write_chunk(chunk, lambda place, _: paint(place))
+
+
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
+    until = _sequence.deadline()
     target = text_param(params, "save")
-    image = bool_param(params, "image")
+    image = bool_param(params, "image") or bool(text_param(params, "folder"))
     nodes, source = pick_nodes(params)
     sampled_total = len(nodes)
     nodes = nodes[:MAX_NODES]
@@ -431,14 +456,11 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     for issue in issues:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
-    shown = _motionstage.frame_index(report, text_param(params, "at")) if image else 0
+    if image:
+        whole = measured._replace(report=report)
+        result.update(pictures(params, whole, compared, ground, until))
     if target:
         result["saved"] = _motionreport.save(report, target)
-    if image:
-        size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        whole = measured._replace(report=report)
-        picture = _motionstage.drawn(whole, compared, ground, shown, size)
-        result.update({"at": frame(frames[shown]), **_motionsheet.write(picture)})
     if table:
         result["values"] = table
     elif bool_param(params, "values"):

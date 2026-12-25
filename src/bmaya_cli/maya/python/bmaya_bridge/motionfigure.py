@@ -17,6 +17,7 @@ from bmaya_bridge.jointmotion import (
     chains_of,
     read_rig,
     rotate,
+    shortest,
     times,
     unit,
     yaw_of,
@@ -35,6 +36,7 @@ SAME_HEIGHT = 0.03
 TURNED = math.radians(24.0)
 """How far the camera goes round from the side of the character to its front."""
 RAISED = math.radians(7.0)
+FACING = 0.3
 
 
 class Bone(NamedTuple):
@@ -167,15 +169,20 @@ def look_from(
     trunk: str,
     sides: set[str],
     up: int,
-    index: int,
+    indices: list[int],
 ) -> Vec:
-    """The direction from the character to the camera in a frame: from the right, so that it
-    goes the way the leg trail does, or from the left when only that side is measured; turned to
-    the front a little and raised."""
+    """The direction from the character to the camera, the same for all these frames: from the
+    right, so that it goes the way the leg trail does, or from the left when only that side is
+    measured; turned to the front a little and raised."""
     rig = read_rig(skeleton, rest, up, contacts)
-    turned = multiply(skeleton[trunk].rotations[index], conjugate(rest[trunk].rotation))
-    heading = yaw_of(turned, up)
-    left, forward = rotate(heading, rig.left), rotate(heading, rig.forward)
+    faced = []
+    for index in indices:
+        turned = multiply(skeleton[trunk].rotations[index], conjugate(rest[trunk].rotation))
+        faced.append(rotate(yaw_of(turned, up), rig.forward))
+    x, y, z = (sum(axis) / len(faced) for axis in zip(*faced, strict=True))
+    # One that turns right round faces no way on the whole; the first frame decides then.
+    forward = unit((x, y, z)) if length((x, y, z)) > FACING else faced[0]
+    left = rotate(shortest(rig.forward, forward, rig.up), rig.left)
 
     side = left if sides - {""} == {"l"} else times(left, -1.0)
     level = add(times(side, math.cos(TURNED)), times(forward, math.sin(TURNED)))

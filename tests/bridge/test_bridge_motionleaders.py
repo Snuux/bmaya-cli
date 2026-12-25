@@ -46,7 +46,7 @@ def legs(phase: float, apart: float = 30.0) -> list[Point]:
 def drawn(joints: list[Point], shares: list[float]) -> tuple[list[int], list[Leader]]:
     slots = charts(len(joints))
     goals = [Goal(share, joint) for share, joint in zip(shares, joints, strict=True)]
-    order = motionleaders.best_order(slots, goals, BEND)
+    order = motionleaders.best_order(slots, [goals], BEND)
     assert sorted(order) == list(range(len(joints)))
     lines = motionleaders.leaders(slots, [goals[at] for at in order], LEFT, BEND)
     assert [line.joint for line in lines] == [joints[at] for at in order]
@@ -112,14 +112,20 @@ def test_a_line_does_not_run_through_the_joint_of_another() -> None:
     assert motionleaders.distance(near, lines[0].bend, lines[0].joint) > 8.0
 
 
-def test_lines_from_the_values_that_would_cross_leave_the_middle_of_their_charts() -> None:
-    slots = [Slot(100.0, 400.0), Slot(429.0, 729.0)]
-    goals = [Goal(0.0, (900.0, 409.0)), Goal(1.0, (1300.0, 330.0))]
-    straight = [motionleaders.leader(*pair, LEFT, BEND) for pair in zip(slots, goals, strict=True)]
-    assert meet(*straight)
-    lines = motionleaders.leaders(slots, goals, LEFT, BEND)
-    assert not meet(*lines)
-    assert [line.start[1] for line in lines] == [250.0, 579.0]
+def test_an_order_that_takes_two_exchanges_to_reach_is_found() -> None:
+    joints = [(1190.0, 500.0), (940.0, 310.0), (950.0, 450.0)]
+    assert_readable(drawn(joints, [0.0, 1.0, 1.0])[1])
+
+
+def test_a_film_keeps_one_order_that_is_the_best_over_all_its_frames() -> None:
+    """The far elbow is above in one frame and below in the three others."""
+    up, down = (1000.0, 200.0), (1000.0, 800.0)
+    lifted = [Goal(0.5, down), Goal(0.5, up)]
+    lowered = [Goal(0.5, up), Goal(0.5, down)]
+    slots = charts(2)
+    assert motionleaders.best_order(slots, [lifted], BEND) == [1, 0]
+    assert motionleaders.best_order(slots, [lifted, lowered, lowered], BEND) == [0, 1]
+    assert motionleaders.best_order(slots, [lowered, lifted, lifted], BEND) == [1, 0]
 
 
 def test_joints_anywhere_get_lines_that_do_not_cross() -> None:

@@ -89,6 +89,10 @@ def sheet(**params: object) -> Shown:
     return Shown(reply, pixels_of(reply["path"]), stages[0] if stages else None)
 
 
+def place_of(stage: _motionstage.Stage, path: str, index: int) -> tuple[float, float]:
+    return _motionstage.on_sheet(stage, _motionstage.joint_place(stage, path, index))
+
+
 def like(pixels: np.ndarray, color: tuple[int, ...], off: int = 40) -> np.ndarray:
     return np.abs(pixels - color).max(axis=-1) < off
 
@@ -129,7 +133,7 @@ def check_motionstage_character() -> str:
     nodes = shown.stage.figure.body.nodes
     joints = {path.rsplit("|", 1)[-1]: path for path in nodes}
     for name in ("thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"):
-        at = _motionstage.on_sheet(shown.stage, nodes[joints[name]].positions[6])
+        at = place_of(shown.stage, joints[name], 6)
         assert like(around(shown.pixels, at, 1), (255, 255, 255)).all(), f"no joint at {name}"
         ring = around(shown.pixels, at, 6)
         assert like(ring, _board.CLIP).any(), f"{name} is measured and not marked so"
@@ -165,7 +169,7 @@ def check_motionstage_lines() -> str:
             y = line.bend[1] + share * (line.joint[1] - line.bend[1])
             assert like(around(shown.pixels, (x, y), 1), INK, 90).any(), f"{joint.name}: no line"
         path = next(path for path, node in nodes.items() if node.name == joint.name)
-        ankle = _motionstage.on_sheet(shown.stage, nodes[path].positions[6])
+        ankle = place_of(shown.stage, path, 6)
         away = float(np.hypot(line.joint[0] - ankle[0], line.joint[1] - ankle[1]))
         assert away < (60 if joint.kind == "ground" else 1), f"{joint.name}: {away:.0f} px off"
         value = motionlayout.fixed(joint.angle[6], 1) + "°"

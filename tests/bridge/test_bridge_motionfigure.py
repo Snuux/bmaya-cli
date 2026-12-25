@@ -119,7 +119,7 @@ def test_the_camera_stands_at_the_measured_side_a_little_to_the_front(
     sides: set[str], beside: jm.Vec
 ) -> None:
     skeleton, rest = play(human(), {}, 1)
-    toward = motionfigure.look_from(skeleton, rest, FEET, "pelvis", sides, 1, 0)
+    toward = motionfigure.look_from(skeleton, rest, FEET, "pelvis", sides, 1, [0])
     assert math.hypot(*toward) == pytest.approx(1.0)
     assert dot(toward, beside) > 0.85
     assert 0.3 < dot(toward, FORWARD) < 0.5
@@ -130,10 +130,23 @@ def test_the_camera_goes_round_with_the_character() -> None:
     turn = spin(UP, 130.0)
     still, rest = play(human(), {}, 1)
     skeleton, _ = carried_off(still, rest, [turn])
-    plain = motionfigure.look_from(still, rest, FEET, "pelvis", {""}, 1, 0)
-    turned = motionfigure.look_from(skeleton, rest, FEET, "pelvis", {""}, 1, 0)
+    plain = motionfigure.look_from(still, rest, FEET, "pelvis", {""}, 1, [0])
+    turned = motionfigure.look_from(skeleton, rest, FEET, "pelvis", {""}, 1, [0])
     assert turned == pytest.approx(jm.rotate(turn, plain))
     assert still["pelvis"].rotations == [STILL]
+
+
+def test_the_camera_of_a_film_stands_for_the_way_the_character_faces_on_the_whole() -> None:
+    still, rest = play(human(), {}, 4)
+    plain = motionfigure.look_from(still, rest, FEET, "pelvis", {""}, 1, [0])
+
+    swaying, _ = carried_off(still, rest, [spin(UP, turn) for turn in (30.0, -30.0, 20.0, -20.0)])
+    film = motionfigure.look_from(swaying, rest, FEET, "pelvis", {""}, 1, [0, 1, 2, 3])
+    assert film == pytest.approx(plain)
+
+    round_about, _ = carried_off(still, rest, [spin(UP, 90.0 * at) for at in range(4)])
+    film = motionfigure.look_from(round_about, rest, FEET, "pelvis", {""}, 1, [0, 1, 2, 3])
+    assert film == pytest.approx(plain)
 
 
 def test_the_first_issue_inside_the_clip_names_the_frame() -> None:

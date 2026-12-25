@@ -39,12 +39,12 @@ class Walk(NamedTuple):
 
 
 class Ground(NamedTuple):
-    """`belt` is the speed of the ground in scene units per frame; `slides` are the issues of
+    """`belt` is how the ground itself moves per frame, in cm; `slides` are the issues of
     contacts that move along it while they stand."""
 
     contacts: list[Contact]
     cycle: Cycle | None
-    belt: float
+    belt: Vec
     slides: list[dict[str, Any]]
 
 
@@ -349,14 +349,14 @@ def measure(
     whole = setup.frames[-1] - setup.frames[0]
     if not contacts:
         if not loop:
-            return Ground([], None, 0.0, [])
+            return Ground([], None, STILL, [])
         # Whatever repeats its pose has moved on with the body; a root left behind has not.
         moved = [sub(node.positions[-1], node.positions[0]) for node in skeleton.values()]
         travel = [median(part) for part in zip(*moved, strict=True)] or [0.0, 0.0, 0.0]
         travel[setup.up] = 0.0
         stride = math.hypot(*travel) * setup.unit
         phase = phases(setup, setup.frames[0], whole)
-        return Ground([], Cycle(whole, whole / setup.fps, stride, 0.0, phase), 0.0, [])
+        return Ground([], Cycle(whole, whole / setup.fps, stride, 0.0, phase), STILL, [])
 
     chains = {path: limb(skeleton, rest, path) for path in contacts}
     walk = read_walk(skeleton, rest, chains, setup)
@@ -396,9 +396,8 @@ def measure(
                 leg,
             )
         )
-    belt = length(walk.belt) * setup.unit
     if not loop:
-        return Ground(found, None, belt, slides)
+        return Ground(found, None, walk.belt, slides)
 
     counts = [len(starts) for starts in landed.values() if starts]
     count = strides(skeleton, chains, counts, setup)
@@ -411,4 +410,4 @@ def measure(
         sum(lengths) / len(lengths) if lengths else 0.0,
         phases(setup, setup.frames[first[0]] if first else setup.frames[0], whole / count),
     )
-    return Ground(found, cycle, belt, slides)
+    return Ground(found, cycle, walk.belt, slides)

@@ -210,6 +210,8 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
             missing.append("--frames/--clip")
     if command == "get_motion" and params["image"] and "path" not in result:
         missing.append("-o")
+    if command == "get_motion" and params.get("folder") and "rendered" not in result:
+        missing.append("-o FILE.mp4")
     if command == "get_motion" and params["against"] and "against" not in result:
         missing.append("--against")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
@@ -1000,46 +1002,6 @@ def cmd_transfer(args: argparse.Namespace) -> int:
         "follow": args.follow,
     }
     return forward(args, "transfer_shapes", params)
-
-
-def cmd_motion(args: argparse.Namespace) -> int:
-    if args.size and not args.output:
-        raise usage("--size goes with -o.", "bmaya motion root --clip walk -o walk.png --size 2880")
-    if args.shown_at and not args.output:
-        raise usage(
-            "--at goes with -o: it picks the frame the sheet shows the character in.",
-            "bmaya motion root --clip walk -o walk.png --at 12",
-        )
-    if args.save and Path(args.save).suffix.lower() not in (".json", ".csv"):
-        raise usage(
-            "--save writes .json or .csv.",
-            "walk.json holds the whole report, walk.csv one row per frame.",
-        )
-    against = [name.strip() for name in args.against.split(",") if name.strip()]
-    if any(name.lower().endswith(".csv") for name in against):
-        raise usage(
-            "--against reads the .json that --save writes, not the .csv.",
-            "bmaya motion root --clip walk --save before.json",
-        )
-    params = {
-        "names": ",".join(args.names),
-        "frames": args.frames,
-        "clip": args.clip,
-        "loop": args.loop,
-        "contacts": args.contacts,
-        "ground": args.ground,
-        "values": args.values,
-        "attrs": args.attrs,
-        "joints": args.joints,
-        "save": absolute(args.save) if args.save else "",
-        "against": ",".join(
-            absolute(name) if name.lower().endswith(".json") else name for name in against
-        ),
-        "image": bool(args.output),
-        "at": args.shown_at,
-        "max_size": args.size,
-    }
-    return forward_image(args, "get_motion", params)
 
 
 def cmd_file(args: argparse.Namespace) -> int:

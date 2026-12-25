@@ -1,7 +1,9 @@
-"""The character in the middle of the sheet of `bmaya motion`.
+"""The character in the middle of the sheet of `bmaya motion`, at one frame or at each frame of a
+film.
 
-`staged` gets everything ready once: the skeleton, its meshes alone in the scene, a camera and
-the order of the charts. `draw_frame` then draws one frame over the finished sheet.
+`staged` gets everything ready once: the skeleton, its meshes alone in the scene, a camera that
+sees every frame, and the order of the charts. `draw_frame` then draws one frame over a copy of
+the finished sheet.
 """
 
 from __future__ import annotations
@@ -9,17 +11,17 @@ from __future__ import annotations
 import contextlib
 import itertools
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import framespec, motionfigure, motionlayout, motionleaders
+from bmaya_bridge import framespec, motioncamera, motionfigure, motionlayout, motionleaders
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _motionsheet, _sampling
 from bmaya_bridge.handlers._board import CLIP, NORMAL, Board, Point
-from bmaya_bridge.handlers._common import frame, scaled, scene_kept, unit_per_cm
+from bmaya_bridge.handlers._common import frame, scene_kept, unit_per_cm
 from bmaya_bridge.handlers._images import INK, PAPER
 from bmaya_bridge.handlers._motionreport import Body, Measured, is_joint
 from bmaya_bridge.handlers._offscreen import ogs_picture, picture_settings
@@ -30,6 +32,7 @@ from bmaya_bridge.handlers.bones import bind_matrices
 from bmaya_bridge.handlers.framing import close_in, placed_camera
 from bmaya_bridge.handlers.viewport import offscreen_drawing
 from bmaya_bridge.handlers.views import hideable, others_hidden
+from bmaya_bridge.motioncheck import reference_size
 from bmaya_bridge.motioncompare import Comparison, in_order
 from bmaya_bridge.motionfigure import Bone
 from bmaya_bridge.motionlayout import Plan, Plot, Rect, fixed, round_ticks, text_number, ticks
@@ -56,6 +59,12 @@ WHITE = (255, 255, 255)
 FLOOR = (176, 183, 195)
 TILES = 8
 """At least so many tiles of the ground the character is high."""
+FRAMES_A_TILE = 3.0
+"""The ground takes at least so many frames to go by a tile: with fewer it seems to go back."""
+MESH_SAMPLES = 8
+ORDER_SAMPLES = 24
+
+SheetAt = Callable[[int], "QImage"]
 
 
 class Figure(NamedTuple):
@@ -67,21 +76,28 @@ class Figure(NamedTuple):
 
 
 class Floor(NamedTuple):
-    """The grid on the ground, in cm."""
+    """The grid on the ground, in cm. `middle` is under the character as the camera sees it,
+    `tile` is per axis, and `gone` how far the ground has gone by the camera at each frame."""
 
-    height: float
-    tile: float
+    middle: np.ndarray
+    tile: np.ndarray
+    gone: np.ndarray
 
 
 class Stage(NamedTuple):
     """What stays the same from frame to frame. `report` has its joints in the order of the
-    charts in `plan`; `ends` holds per joint the nodes its line goes to the middle of."""
+    charts in `plan`; `ends` holds per joint the nodes its line goes to the middle of.
+
+    `view` is that of the camera at `stand`, in scene units. It moves along `path`, in cm, without
+    turning, so a point is seen at a frame where the point less the path is seen from `stand`."""
 
     report: Report
     plan: Plan
     figure: Figure
     ends: list[tuple[str, str]]
     camera: str
+    stand: Vec
+    path: np.ndarray
     view: View
     picture: Rect
     floor: Floor
@@ -134,33 +150,52 @@ def figure_of(measured: Measured) -> Figure | None:
     return Figure(body, bones, list(dict.fromkeys(meshes))) if bones else None
 
 
-def drawn(
-    measured: Measured, compared: Comparison | None, ground: float, index: int, width: int
-) -> QImage:
-    """The sheet with one frame marked and the character at it. What has no skeleton is not
-    drawn, and its charts take the whole width."""
-    report = measured.report
+@contextlib.contextmanager
+def sheets(
+    measured: Measured,
+    compared: Comparison | None,
+    ground: float,
+    indices: list[int],
+    width: int,
+) -> Iterator[SheetAt]:
+    """Draws the sheet at any of these frames, each time over the same charts and before the same
+    camera. What has no skeleton is not drawn, and its charts take the whole width. `ground` is in
+    cm. The scene is as before when it ends."""
     figure = figure_of(measured)
-    if figure is None:
-        plan = motionlayout.plan(report, compared=compared)
-        image = _motionsheet.draw(report, plan, width)
-        with board_over(image, report) as board:
-            draw_marks(board, report, plan, index)
-        return image
-    with staged(report, compared, figure, ground, index) as stage:
-        image = _motionsheet.draw(stage.report, stage.plan, width)
-        draw_frame(image, stage, index)
-    return image
+    with contextlib.ExitStack() as stack:
+        stage = None
+        report = measured.report
+        if figure:
+            stage = stack.enter_context(staged(measured, compared, figure, ground, indices))
+            report, plan = stage.report, stage.plan
+        else:
+            plan = motionlayout.plan(report, compared=compared)
+        blank = _motionsheet.draw(report, plan, width)
+
+        def paint(index: int) -> QImage:
+            image = blank.copy()
+            if stage:
+                draw_frame(image, stage, index)
+                return image
+            with board_over(image, report) as board:
+                draw_marks(board, report, plan, index)
+            return image
+
+        yield paint
 
 
 @contextlib.contextmanager
 def staged(
-    report: Report, compared: Comparison | None, figure: Figure, ground: float, index: int
+    measured: Measured,
+    compared: Comparison | None,
+    figure: Figure,
+    ground: float,
+    indices: list[int],
 ) -> Iterator[Stage]:
-    """The character alone before a camera that sees it whole at a frame. `ground` is in cm. The
-    scene is as before when it ends."""
+    """The character alone before a camera that sees it whole at all these frames."""
     body = figure.body
     up = _sampling.up_index()
+    report = measured.report
     ends = [line_end(figure, joint) for joint in report.joints[: motionlayout.MAX_CHARTS]]
     first = motionfigure.top_down(body.rest, [start for start, _ in ends], up)
     report, compared = joints_first(report, compared, first)
@@ -169,29 +204,77 @@ def staged(
 
     sides = {joint.side for joint in plan.joints}
     trunk = figure.bones[0].start
-    toward = motionfigure.look_from(body.nodes, body.rest, body.contacts, trunk, sides, up, index)
+    toward = motionfigure.look_from(body.nodes, body.rest, body.contacts, trunk, sides, up, indices)
+    path = camera_path(figure, report, up)
     with scene_kept(), picture_settings({}), contextlib.ExitStack() as stack:
-        cmds.currentTime(report.frames[index], update=True)
-        points = np.array(figure_points(figure, ends, index))
+        points = figure_points(figure, ends, report.frames, path, indices, (toward, up))
         camera = stack.enter_context(placed_camera(place_before(points, toward)))
         close_in(camera, points * unit_per_cm(), CLOSE_MARGIN)
-        view = _sampling.camera_view(camera, 1, 1)
-        picture = fitted(points, view, figure_area(plan))
         if figure.meshes:
             lights = hideable(cmds.ls(lights=True, long=True) or [])
             stack.enter_context(holding(others_hidden(figure.meshes) + lights, None))
             stack.enter_context(offscreen_drawing(camera, LIGHT))
 
-        size = float(np.ptp(points, axis=0).max())
-        floor = Floor(ground, round_ticks(0.0, size, TILES)[1])
-        stage = Stage(report, plan, figure, ends, camera, view, picture, floor)
-        order = motionleaders.best_order(slots(plan), goals(stage, index), bend_of(plan))
+        view = _sampling.camera_view(camera, 1, 1)
+        stage = Stage(
+            report=report,
+            plan=plan,
+            figure=figure,
+            ends=ends,
+            camera=camera,
+            stand=tuple(cmds.xform(camera, query=True, worldSpace=True, translation=True)),
+            path=path,
+            view=view,
+            picture=fitted(points, view, figure_area(plan)),
+            floor=floor_under(figure, measured, points, path, indices, ground, up),
+        )
+        seen = [goals(stage, index) for index in framespec.thin(indices, ORDER_SAMPLES)]
+        order = motionleaders.best_order(slots(plan), seen, bend_of(plan))
         report, compared = joints_first(report, compared, order)
         yield stage._replace(
             report=report,
             plan=motionlayout.plan(report, stage=True, compared=compared),
             ends=[ends[at] for at in order],
         )
+
+
+def camera_path(figure: Figure, report: Report, up: int) -> np.ndarray:
+    body = figure.body
+    trunk = body.nodes[figure.bones[0].start].positions
+    size = reference_size([place.position for place in body.rest.values()])
+    step = report.frames[1] - report.frames[0]
+    return np.array(motioncamera.follow(trunk, size, up, report.fps / step, report.loop))
+
+
+def floor_under(
+    figure: Figure,
+    measured: Measured,
+    points: np.ndarray,
+    path: np.ndarray,
+    indices: list[int],
+    ground: float,
+    up: int,
+) -> Floor:
+    """The grid goes with the ground of a cycle in place. Under one that walks away it stands in
+    the world whatever its feet do, for them to be seen to slip."""
+    nodes = figure.body.nodes
+    ends = np.array([nodes[bone.end].positions for bone in figure.bones])
+    places = (ends - path)[:, indices].reshape(-1, 3)
+    middle = (places.min(axis=0) + places.max(axis=0)) / 2.0
+    middle[up] = ground
+
+    frames = np.array(measured.report.frames)
+    gone = path if path.any() else np.outer(frames[0] - frames, measured.belt)
+    fastest = np.abs(np.diff(gone, axis=0)).max(axis=0)
+    travel = np.abs(gone[-1] - gone[0])
+    tile = np.full(3, round_ticks(0.0, float(np.ptp(points, axis=0).max()), TILES)[1])
+    for axis in range(3):
+        while len(indices) > 1 and tile[axis] < FRAMES_A_TILE * fastest[axis]:
+            tile[axis] *= 2.0
+        if measured.report.loop and travel[axis] > tile[axis]:
+            # Whole tiles a cycle, for the grid not to jump when the film starts over.
+            tile[axis] = travel[axis] / int(travel[axis] / tile[axis])
+    return Floor(middle, tile, gone)
 
 
 def joints_first(
@@ -210,14 +293,35 @@ def line_end(figure: Figure, joint: Joint) -> tuple[str, str]:
     return path, path
 
 
-def figure_points(figure: Figure, ends: list[tuple[str, str]], index: int) -> list[Vec]:
-    """Every point of the character that has to be in the picture, in cm."""
+def figure_points(
+    figure: Figure,
+    ends: list[tuple[str, str]],
+    frames: list[float],
+    path: np.ndarray,
+    indices: list[int],
+    sight: tuple[Vec, int],
+) -> np.ndarray:
+    """Every point of the character that has to be in the picture as the camera sees it, in cm:
+    the joints at all these frames, and the meshes at those where the joints reach furthest."""
     nodes = figure.body.nodes
     used = {path for bone in figure.bones for path in bone[:2]} | {path for path, _ in ends}
-    points = [nodes[path].positions[index] for path in used]
-    for shape in figure.meshes:
-        points += read_points(shape)
-    return points
+    joints = (np.array([nodes[name].positions for name in used]) - path)[:, indices]
+    clouds = [joints.reshape(-1, 3)]
+    if figure.meshes:
+        for index in reaching(joints, indices, sight):
+            cmds.currentTime(frames[index], update=True)
+            clouds += [np.array(read_points(shape)) - path[index] for shape in figure.meshes]
+    return np.concatenate(clouds)
+
+
+def reaching(joints: np.ndarray, indices: list[int], sight: tuple[Vec, int]) -> list[int]:
+    """The frames in which the joints go furthest to a side of the picture, and some between."""
+    toward, up = sight
+    high = np.eye(3)[up]
+    found = set(framespec.thin(indices, MESH_SAMPLES))
+    for along in (joints @ np.cross(high, toward), joints @ high):
+        found |= {indices[along.min(axis=0).argmin()], indices[along.max(axis=0).argmax()]}
+    return sorted(found)
 
 
 def place_before(points: np.ndarray, toward: Vec) -> dict[str, object]:
@@ -260,14 +364,19 @@ def goals(stage: Stage, index: int) -> list[Goal]:
     found = []
     for joint, plot, ends in zip(stage.plan.joints, stage.plan.angles, stage.ends, strict=True):
         share = (joint.angle[index] - plot.low) / (plot.high - plot.low)
-        start, end = (stage.figure.body.nodes[path].positions[index] for path in ends)
-        middle = scaled((start[0] + end[0], start[1] + end[1], start[2] + end[2]), 0.5)
+        middle = sum(joint_place(stage, path, index) for path in ends) / 2.0
         found.append(Goal(share, on_sheet(stage, middle)))
     return found
 
 
-def on_sheet(stage: Stage, point: Vec) -> Point:
-    pixel = project(point, stage.view, 1, 1)
+def joint_place(stage: Stage, path: str, index: int) -> np.ndarray:
+    """Where the camera sees a joint at a frame, in cm."""
+    return np.array(stage.figure.body.nodes[path].positions[index]) - stage.path[index]
+
+
+def on_sheet(stage: Stage, point: np.ndarray) -> Point:
+    x, y, z = point.tolist()
+    pixel = project((x, y, z), stage.view, 1, 1)
     assert pixel is not None, "the camera stands before everything it shows"
     left, top, right, _ = stage.picture
     return left + pixel[0] * (right - left), top + pixel[1] * (right - left)
@@ -291,6 +400,8 @@ def draw_frame(image: QImage, stage: Stage, index: int) -> None:
     picture = None
     if stage.figure.meshes:
         side = math.ceil(stage.picture.width * image.width() / motionlayout.WIDTH)
+        place = np.array(stage.stand) + stage.path[index] * unit_per_cm()
+        cmds.xform(stage.camera, worldSpace=True, translation=place.tolist())
         picture = clean_edges(ogs_picture(stage.camera, report.frames[index], (side, side)))
 
     left = plan.places.timeline.right + 6.0
@@ -389,38 +500,31 @@ def draw_ground(board: Board, stage: Stage, index: int) -> None:
     sheet. There is none under a character too high above it."""
     up = _sampling.up_index()
     level = [axis for axis in range(3) if axis != up]
-    nodes = stage.figure.body.nodes
-    places = np.array([nodes[bone.end].positions[index] for bone in stage.figure.bones])
-    middle = (places.min(axis=0) + places.max(axis=0)) / 2.0
-    middle[up] = stage.floor.height
-
-    center = on_sheet(stage, vec(middle))
-    above = on_sheet(stage, vec(middle + np.eye(3)[up]))
+    middle, tile, gone = stage.floor
+    center = on_sheet(stage, middle)
+    above = on_sheet(stage, middle + np.eye(3)[up])
     area = figure_area(stage.plan)
     wide, high = (area.width + AIR) / 2.0, area.bottom + CAPTION - center[1]
     if high <= 0.0:
         return
 
     def faded(at: Point) -> float:
-        return max(1.0 - ((at[0] - center[0]) / wide) ** 2 - ((at[1] - center[1]) / high) ** 2, 0.0)
+        out = ((at[0] - center[0]) / wide) ** 2 + ((at[1] - center[1]) / high) ** 2
+        return min(max(2.0 - 2.0 * out, 0.0), 1.0)
 
     reach = wide / math.dist(center, above)
     for along, across in (level, level[::-1]):
+        by = float(gone[index][across])
         side = float(middle[across])
-        for place in ticks(side - reach, side + reach, stage.floor.tile):
-            away = place - side
+        for place in ticks(side + by - reach, side + by + reach, float(tile[across])):
+            away = place - by - side
             half = math.sqrt(max(reach**2 - away**2, 0.0))
             points = np.tile(middle, (25, 1))
             points[:, along] += np.linspace(-half, half, 25)
-            points[:, across] = place
-            seen = [on_sheet(stage, vec(point)) for point in points]
+            points[:, across] += away
+            seen = [on_sheet(stage, point) for point in points]
             for start, end in zip(seen, seen[1:], strict=False):
                 board.line(start, end, (*FLOOR, round(255 * faded(end))), 1.0)
-
-
-def vec(point: np.ndarray) -> Vec:
-    x, y, z = point.tolist()
-    return x, y, z
 
 
 def draw_lines(board: Board, lines: list[Leader]) -> None:
@@ -432,15 +536,14 @@ def draw_lines(board: Board, lines: list[Leader]) -> None:
 
 def draw_bones(board: Board, stage: Stage, index: int, lit: bool) -> None:
     """The bones of the measured joints, or the others, the near ones last."""
-    nodes = stage.figure.body.nodes
     core = WHITE if stage.figure.meshes else INK
 
     def depth(bone: Bone) -> float:
-        ends = [to_camera(nodes[path].positions[index], stage.view.inverse) for path in bone[:2]]
-        return ends[0][2] + ends[1][2]
+        ends = [joint_place(stage, path, index).tolist() for path in bone[:2]]
+        return sum(to_camera(end, stage.view.inverse)[2] for end in ends)
 
     for bone in sorted((bone for bone in stage.figure.bones if bone.lit == lit), key=depth):
-        start, end = (on_sheet(stage, nodes[path].positions[index]) for path in bone[:2])
+        start, end = (on_sheet(stage, joint_place(stage, path, index)) for path in bone[:2])
         board.line(start, end, WHITE if lit else INK, 7.0 if lit else 5.0)
         board.line(start, end, CLIP if lit else core, 4.0 if lit else 2.6)
 
@@ -453,15 +556,17 @@ def draw_joints(board: Board, stage: Stage, index: int, lit: bool) -> None:
     joints = dict.fromkeys(path for bone in bones for path in bone[:2])
     for path in joints:
         if (path in on_lit) == lit:
-            at = on_sheet(stage, stage.figure.body.nodes[path].positions[index])
+            at = on_sheet(stage, joint_place(stage, path, index))
             board.dot(at, 6.0, CLIP if path in measured else INK)
             board.dot(at, 4.0, WHITE)
 
 
 def draw_labels(board: Board, stage: Stage, lines: list[Leader], index: int) -> None:
     joints = stage.plan.joints
-    values = [fixed(joint.angle[index], 1) + "°" for joint in joints]
-    taken = max(board.width(value, NORMAL, True) for value in values) + 8.0
+    values = [degrees(joint.angle[index]) for joint in joints]
+    # The room of the widest value there is, for the names to be cut alike at every frame.
+    widest = [degrees(value) for joint in joints for value in (min(joint.angle), max(joint.angle))]
+    taken = max(board.width(value, NORMAL, True) for value in widest) + 8.0
     names = [_motionsheet.joint_label(board, joint) for joint in joints]
     names = board.cut(names, lines[0].bend[0] - lines[0].start[0] - 8.0 - taken, NAME_SIZE)
     for name, value, joint, line in zip(names, values, joints, lines, strict=True):
@@ -474,26 +579,35 @@ def draw_labels(board: Board, stage: Stage, lines: list[Leader], index: int) -> 
             board.dot(line.joint, 3.0, CLIP)
 
 
+def degrees(value: float) -> str:
+    return fixed(value, 1) + "°"
+
+
 def draw_caption(board: Board, stage: Stage, index: int) -> None:
     """The frame under the character, and the issues it is in."""
     report = stage.report
     at = report.frames[index]
-    area = figure_area(stage.plan)
     phase = f"phase {fixed(report.cycle.phase[index], 2)}" if report.cycle else ""
     numbers = [
         number
         for number, issue in enumerate(report.issues, start=1)
         if any(first <= at <= last for first, last in motionlayout.issue_spans(issue))
     ]
-    title = f"Frame {text_number(at)}"
-    widths = [board.width(title, 16, True), board.width(phase, NORMAL) if phase else 0.0]
-    widths.append(board.pill_width(numbers) if numbers else 0.0)
-    wide = sum(width + 12.0 for width in widths if width) - 12.0
+    # It begins where the widest number of a frame has it, so that it stands still in a film.
+    title = max(board.width(caption(each), 16, True) for each in report.frames) + 12.0
+    wide = title + (board.width(phase, NORMAL) + 12.0 if phase else 0.0) - 12.0
+    area = figure_area(stage.plan)
     x = (area.left + area.right - wide) / 2.0
     baseline = area.bottom + CAPTION - 8.0
-    board.fill(Rect(x - 10, baseline - 19, x + wide + 10, baseline + 9), PAPER, 6)
-    x += board.text(x, baseline, title, 16, INK, bold=True) + 12.0
+    pill = board.pill_width(numbers) if numbers else 0.0
+    end = x + wide + (12.0 + pill if numbers else 0.0)
+    board.fill(Rect(x - 10, baseline - 19, end + 10, baseline + 9), PAPER, 6)
+    board.text(x, baseline, caption(at), 16, INK, bold=True)
     if phase:
-        x += board.text(x, baseline, phase, NORMAL) + 12.0
+        board.text(x + title, baseline, phase, NORMAL)
     if numbers:
-        board.pill(x + widths[2] / 2.0, baseline - 5.0, numbers)
+        board.pill(end - pill / 2.0, baseline - 5.0, numbers)
+
+
+def caption(at: float) -> str:
+    return f"Frame {text_number(at)}"

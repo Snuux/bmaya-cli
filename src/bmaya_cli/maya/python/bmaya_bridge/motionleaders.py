@@ -8,8 +8,8 @@ straight to its joint.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from itertools import combinations
+import math
+from collections.abc import Sequence
 from typing import NamedTuple
 
 Point = tuple[float, float]
@@ -20,7 +20,6 @@ SAME = 2.0
 CROSSING = 1e6
 TOUCHING = 100.0
 MOVED = 1.0
-MIDDLE = 0.5
 
 
 class Slot(NamedTuple):
@@ -48,68 +47,46 @@ def leader(slot: Slot, goal: Goal, left: float, bend: float) -> Leader:
     return Leader((left, y), (bend, y), goal.joint)
 
 
-def best_order(slots: Sequence[Slot], goals: Sequence[Goal], bend: float) -> list[int]:
-    """The goals from the top chart down in the order that keeps their lines apart, as near as
-    can be to the order they come in. Every joint is right of the bend."""
-    lines = [[leader(slot, goal, bend, bend) for slot in slots] for goal in goals]
+def best_order(slots: Sequence[Slot], frames: Sequence[Sequence[Goal]], bend: float) -> list[int]:
+    """The goals from the top chart down in the one order that best keeps their lines apart over
+    all the frames, as near as can be to the order they come in. Every joint is right of the
+    bend. In a film some lines may still cross while the feet change places."""
+    lines = [
+        [[leader(slot, goal, bend, bend) for slot in slots] for goal in goals] for goals in frames
+    ]
     known: dict[tuple[int, int, int, int], float] = {}
 
-    def cost(order: list[int]) -> float:
-        total = 0.0
-        for (upper, one), (lower, other) in combinations(enumerate(order), 2):
-            key = (upper, one, lower, other)
-            if key not in known:
-                known[key] = conflict(lines[one][upper], lines[other][lower])
-            total += known[key] + (MOVED if one > other else 0.0)
-        return total
+    def pair(upper: int, one: int, lower: int, other: int) -> float:
+        key = (upper, one, lower, other)
+        if key not in known:
+            met = [conflict(each[one][upper], each[other][lower]) for each in lines]
+            known[key] = sum(met) / len(met) + (MOVED if one > other else 0.0)
+        return known[key]
 
-    def total_length(order: list[int]) -> float:
-        return sum(apart(*lines[goal][place][1:]) for place, goal in enumerate(order))
+    best: list[int] = []
+    least = math.inf
 
-    given = list(range(len(goals)))
-    shortest = lowered(given, total_length)
-    order = min((lowered(start, cost) for start in (given, shortest)), key=cost)
-    if goals != level(goals) and tangled([lines[goal][at] for at, goal in enumerate(order)]):
-        return best_order(slots, level(goals), bend)
-    return order
+    def fill(order: list[int], cost: float) -> None:
+        """Tries every order that begins so, unless it is already worse than the best."""
+        nonlocal best, least
+        if cost >= least:
+            return
+        if len(order) == len(slots):
+            best, least = order, cost
+            return
+        lower = len(order)
+        left = [goal for goal in range(len(slots)) if goal not in order]
+        added = [sum(pair(at, one, lower, goal) for at, one in enumerate(order)) for goal in left]
+        for more, goal in sorted(zip(added, left, strict=True)):
+            fill([*order, goal], cost + more)
+
+    fill([], 0.0)
+    return best
 
 
 def leaders(slots: Sequence[Slot], goals: Sequence[Goal], left: float, bend: float) -> list[Leader]:
-    """The line of each goal from the chart it stands beside: from the height of its value, or
-    from the middle of the chart when lines from the values would cross."""
-    found = [leader(slot, goal, left, bend) for slot, goal in zip(slots, goals, strict=True)]
-    if goals != level(goals) and tangled(found):
-        return leaders(slots, level(goals), left, bend)
-    return found
-
-
-def level(goals: Sequence[Goal]) -> list[Goal]:
-    """The goals with every line leaving the middle of its chart. From places that do not depend
-    on the goal the shortest lines never cross."""
-    return [goal._replace(share=MIDDLE) for goal in goals]
-
-
-def tangled(lines: list[Leader]) -> bool:
-    return any(crossing(one, other) for one, other in combinations(lines, 2))
-
-
-def lowered(order: list[int], cost: Callable[[list[int]], float]) -> list[int]:
-    """The order after exchanging two charts for as long as that lowers the cost."""
-    while True:
-        best = min(exchanges(order), key=cost, default=order)
-        if cost(best) >= cost(order):
-            return order
-        order = best
-
-
-def exchanges(order: list[int]) -> list[list[int]]:
-    """Every order with two charts exchanged."""
-    found = []
-    for one, other in combinations(range(len(order)), 2):
-        changed = list(order)
-        changed[one], changed[other] = order[other], order[one]
-        found.append(changed)
-    return found
+    """The line of each goal from the chart it stands beside, from the height of its value."""
+    return [leader(slot, goal, left, bend) for slot, goal in zip(slots, goals, strict=True)]
 
 
 def conflict(one: Leader, other: Leader) -> float:

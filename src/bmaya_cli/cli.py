@@ -1565,6 +1565,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya motion hand_r --clip zombie_walk --values",
             "bmaya motion hand_r_ik_ctrl --frames 0:30 --attrs translate,ik",
         ),
+        module="motion",
     )
     motion.add_argument("names", nargs="*", help="nodes to check; * and ? work")
     motion.add_argument(
