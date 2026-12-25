@@ -34,7 +34,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import apart, carry
+from bmaya_bridge.wrapping.riding import apart, carry, riders
 from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, settled
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -173,15 +173,12 @@ def lay(
     parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
-    pockets = np.zeros(n, dtype=bool)
-    if not counterpart:
-        # without the parts: locks round the rim of a cap would make a pocket of it
-        skin_alone = rest.mesh.triangles[~rides[rest.mesh.triangles[:, 0]]]
-        pockets = cavities(Mesh(rest.points, skin_alone)) & ~rides
+    pockets = np.zeros(n, dtype=bool) if counterpart else cavities(_without_locks(rest.mesh, parts))
     pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
     lies = off_it = np.zeros(n, dtype=bool)
     if morph:
-        off_it = beyond(rest.mesh, target)
+        if not counterpart:
+            off_it = beyond(rest.mesh, target)
         lies = settled(rest.mesh, target) | off_it
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
@@ -226,6 +223,17 @@ def lay(
     out = out * unit + center
     out[keep] = base.points[keep]
     return Laid(out, pockets, held, alone)
+
+
+def _without_locks(mesh: Mesh, parts: list[Index]) -> Mesh:
+    """The mesh without those of the parts that leave the skin which are the model itself: locks
+    round the rim of a cap would make a pocket of it. An eyeball stays, the inner side of a lid is
+    a pocket because of it."""
+    beside = {part[0] for part in riders(mesh)}
+    locks = [part for part in parts if part[0] not in beside]
+    if not locks:
+        return mesh
+    return Mesh(mesh.points, mesh.triangles[~np.isin(mesh.triangles[:, 0], np.concatenate(locks))])
 
 
 def _led_away(points: Points, marks: Marks) -> tuple[Values, Values]:
