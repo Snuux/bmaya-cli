@@ -27,6 +27,7 @@ from bmaya_bridge.handlers.transfer import (
 )
 
 if TYPE_CHECKING:
+    from bmaya_bridge.wrapping.align import Similarity
     from bmaya_bridge.wrapping.asked import Masks
     from bmaya_bridge.wrapping.mesh import Mesh, Points
     from bmaya_bridge.wrapping.net import Net
@@ -237,6 +238,17 @@ def write_mesh(base_shape: str, points: Points, name: str) -> str:
             cmds.delete(copy)
         raise
     return str(copy)
+
+
+def stand_on_target(mesh: str, base_shape: str, moved_by: Similarity) -> None:
+    """Moves the result to where the target stands in the scene. Its points stay as they are, in
+    the base's frame, so it still fits BASE as a blend shape; the transform carries the move."""
+    back = moved_by.inverse()
+    turn = np.eye(4)
+    turn[:3, :3] = back.scale * back.rotation.T
+    turn[3, :3] = back.offset
+    cmds.xform(mesh, pivots=(0, 0, 0))
+    cmds.xform(mesh, matrix=(turn @ world_matrix(base_shape)).ravel().tolist(), worldSpace=True)
 
 
 def add_target(base_shape: str, points: Points, name: str) -> dict[str, object]:

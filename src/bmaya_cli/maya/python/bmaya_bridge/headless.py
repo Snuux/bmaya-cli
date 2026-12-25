@@ -9,7 +9,7 @@ import time
 import traceback
 from collections.abc import Callable
 
-from bmaya_bridge import lifecycle, server
+from bmaya_bridge import lifecycle, power, server
 
 POLL_SECONDS = 1.0
 REPLY_GRACE_SECONDS = 0.5
@@ -45,6 +45,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="bmaya_bridge.headless")
     parser.add_argument("--scene", default="")
     args = parser.parse_args(argv)
+
+    power.full_speed()
 
     import maya.standalone
 

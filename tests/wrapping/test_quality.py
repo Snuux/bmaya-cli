@@ -60,3 +60,44 @@ def test_a_crumpled_net_on_the_target_is_a_problem_at_its_place() -> None:
     skewed = [spot for spot in found.problems if spot["kind"] == "skewed"]
     assert found.metrics["shear_p99"] > 3 and skewed[0]["centre"][2] > 0.8
     assert found.spoiled[near].mean() > 0.5 and found.spoiled[base.points[:, 2] < 0.5].max() == 0
+
+
+def test_the_inner_side_of_cloth_over_a_target_with_one_side_is_not_inside_out() -> None:
+    line = np.linspace(-0.5, 0.5, 9)
+    x, y = np.meshgrid(line, line, indexing="ij")
+    outer = np.stack([x.ravel(), y.ravel(), np.full(x.size, 0.02)], axis=1)
+    corner = (np.arange(8)[:, None] * 9 + np.arange(8)).ravel()
+    quads = np.stack([corner, corner + 9, corner + 10, corner + 1], axis=1)
+    cloth = np.concatenate([outer, outer - [0.0, 0.0, 0.02]])
+    sides = np.concatenate([quads, quads[:, ::-1] + len(outer)])
+    base = Net.of(cloth, np.full(len(sides), 4), sides.ravel())
+    halves = np.concatenate([quads[:, :3], quads[:, [0, 2, 3]]])
+
+    found = measure(base, cloth, Surface(Mesh.of(outer, halves)))
+
+    assert found.metrics["flipped"] == 0
+
+
+def test_relief_between_the_vertices_is_coarse_and_a_part_left_out_is_uncovered() -> None:
+    line = np.linspace(-0.5, 0.5, 9)
+    x, y = np.meshgrid(line, line, indexing="ij")
+    flat = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    corner = (np.arange(8)[:, None] * 9 + np.arange(8)).ravel()
+    quads = np.stack([corner, corner + 9, corner + 10, corner + 1], axis=1)
+    base = Net.of(flat, np.full(len(quads), 4), quads.ravel())
+
+    fine = np.linspace(-0.5, 0.5, 161)
+    x, y = np.meshgrid(fine, fine, indexing="ij")
+    waves = 0.05 * np.sin(np.pi * 8 * (x + 0.5)) ** 2
+    cell = (np.arange(160)[:, None] * 161 + np.arange(160)).ravel()
+    halves = [[cell, cell + 161, cell + 162], [cell, cell + 162, cell + 1]]
+    triangles = np.concatenate([np.stack(half, axis=1) for half in halves])
+    folded = Surface(Mesh.of(np.stack([x.ravel(), y.ravel(), waves.ravel()], axis=1), triangles))
+    tent = 0.3 * np.maximum(0.0, 1.0 - np.maximum(np.abs(x), np.abs(y)) / 0.3)
+    grown = Surface(Mesh.of(np.stack([x.ravel(), y.ravel(), tent.ravel()], axis=1), triangles))
+
+    def kinds(target: Surface) -> set[str]:
+        return {problem["kind"] for problem in measure(base, flat, target).problems}
+
+    assert "coarse" in kinds(folded) and "uncovered" not in kinds(folded)
+    assert "uncovered" in kinds(grown) and "coarse" not in kinds(grown)

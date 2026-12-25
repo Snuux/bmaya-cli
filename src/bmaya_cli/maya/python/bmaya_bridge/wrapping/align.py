@@ -118,6 +118,10 @@ def umeyama(
     return Similarity(scale, rotation, mu_t - scale * np.einsum("ij,j->i", rotation, mu_s))
 
 
+class AsideTarget(ValueError):
+    """A target taken where it stands, and it stands beside the base."""
+
+
 class FlatTarget(ValueError):
     """A target with no height cannot be sized to the base."""
 

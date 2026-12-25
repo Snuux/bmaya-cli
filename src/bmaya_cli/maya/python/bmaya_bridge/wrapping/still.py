@@ -6,8 +6,10 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
 
-from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, edges, vertex_normals
+from bmaya_bridge.wrapping.borders import pairs, rims
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, adjacency, edges, vertex_normals
 from bmaya_bridge.wrapping.surface import Surface
 
 Mask = NDArray[np.bool_]
@@ -18,6 +20,12 @@ SETTLED = 0.1
 SETTLED_COSINE = 0.5
 """One triangle around the place has to face so much the way the vertex does: at the rim of a lid
 the others look anywhere."""
+CUT_EDGES = 4.0
+"""So many median edges around the cut of a target made as a piece tell its two sides apart."""
+MOSTLY = 0.5
+"""And a border of the target is such a cut when more than this share of it lies on the skin."""
+MOVED = 0.2
+"""So far a border of the base goes in a morph, against its length: a mouth opened wide has 0.18."""
 
 
 def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
@@ -61,6 +69,73 @@ def settled(mesh: Mesh, target: Surface) -> Mask:
     off = hits.distances > SETTLED * length
     around: Mask = adjacency(mesh) @ off.astype(np.float64) > 0
     return ~off & ~around
+
+
+def beyond(mesh: Mesh, target: Surface) -> Mask:
+    """The vertices that a target made as a piece, a chest without its body, says nothing about.
+
+    The cut of the piece lies on the base. Next to it a vertex is past the piece when the nearest
+    place of the target is the cut itself, and inside when it lies on the piece. Every other vertex
+    goes with the nearest of these along the skin: seen through the air the thighs are next to a
+    breast that hangs far out.
+    """
+    out = np.zeros(len(mesh.points), dtype=bool)
+    if not target.open_edges.any():
+        return out
+    ends = edges(mesh)
+    length = float(
+        np.median(np.linalg.norm(mesh.points[ends[:, 0]] - mesh.points[ends[:, 1]], axis=1))
+    )
+    cuts = _cuts(mesh, target, length)
+    if not len(cuts):
+        return out
+    beside = cKDTree(cuts).query(mesh.points)[0] < CUT_EDGES * length
+    hits = target.closest(mesh.points)
+    on_cut = target.on_open_border(hits)
+    past = beside & on_cut & (hits.distances > length)
+    inside = beside & ~on_cut & (hits.distances < length)
+    if not past.any():
+        return out
+
+    known = np.flatnonzero(past | inside)
+    away, _, source = dijkstra(
+        adjacency(mesh, weighted=True),
+        directed=False,
+        indices=known,
+        min_only=True,
+        return_predecessors=True,
+    )
+    joined = np.isfinite(away)
+    out[joined] = past[source[joined]]
+    # a part apart from the skin, an eyeball, goes with the skin beside it
+    beside_it = cKDTree(mesh.points[joined]).query(mesh.points[~joined])[1]
+    out[~joined] = out[np.flatnonzero(joined)[beside_it]]
+    return out
+
+
+def _cuts(mesh: Mesh, target: Surface, length: float) -> Points:
+    """Points along the borders of the target that cross the skin of the base and are none of its
+    own borders: the lips of an opened mouth lie over the chin."""
+    base = Surface(mesh)
+    borders = rims(target)
+    theirs = [target.mesh.points[rim] for rim in borders]
+    own = {b for _, b in pairs([mesh.points[rim] for rim in rims(base)], theirs, MOVED)}
+    found = [np.empty((0, 3))]
+    for rim in (rim for b, rim in enumerate(borders) if b not in own):
+        points = _along(target.mesh.points, rim, length / 2)
+        hits = base.closest(points)
+        crossing = ~base.on_open_border(hits) & (hits.distances < length)
+        if crossing.mean() > MOSTLY:
+            found.append(points)
+    return np.concatenate(found)
+
+
+def _along(points: Points, border: Index, step: float) -> Points:
+    """Points along the edges of a border, no farther apart than `step`."""
+    start, way = points[border[:, 0]], points[border[:, 1]] - points[border[:, 0]]
+    count = np.ceil(np.linalg.norm(way, axis=1) / step).astype(np.int64) + 1
+    share = np.concatenate([np.arange(n) / n for n in count])
+    return np.asarray(np.repeat(start, count, 0) + share[:, None] * np.repeat(way, count, 0))
 
 
 def aside(rest: Mesh, keep: Mask, feather: float, target: Surface) -> tuple[Points, Values]:

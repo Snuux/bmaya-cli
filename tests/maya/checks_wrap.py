@@ -10,6 +10,7 @@ from pathlib import Path
 
 import maya.api.OpenMaya as om
 import numpy as np
+from bmaya_bridge.handlers import _wrapadvice
 from harness import call, expect_error
 from maya import cmds
 
@@ -79,6 +80,61 @@ def check_wrap_mesh() -> str:
         assert abs(floor + 10) < 0.3 and abs(height - 20) < 0.3, (floor, height)
         assert np.abs(placed[:, 0]).max() < 15, "the wrap stands at the target"
     return f"order, UVs and originals kept, farthest vertex {before:.2f} -> {after:.3f} cm; placed"
+
+
+def check_wrap_at_target() -> str:
+    with meshes():
+        cmds.xform(BASE, pivots=(3, 4, 5), rotation=(0, 20, 0), worldSpace=True)
+        cmds.xform(TARGET, scale=(2, 2, 2), rotation=(0, 90, 0), translation=(80, 5, 0))
+        goal = points(TARGET)
+
+        there = call("wrap_mesh", **PAIR, name="there", on_target=True)
+        here = call("wrap_mesh", **PAIR, name="here")
+
+        assert (
+            there["stands_at"] == "target" and here["stands_at"] == "base" and here["target_moved"]
+        )
+        assert "--on-target" in here["hint"] and "--on-target" not in there["hint"], here["hint"]
+        off = far_from(TARGET, points(there["mesh"]))
+        size = float(np.linalg.norm(np.ptp(goal, axis=0)))
+        assert off < 0.003 * size, (off, size)
+        assert far_from(TARGET, points(here["mesh"])) > 0.5 * size
+        own = [
+            np.array(shape(name).getPoints(om.MSpace.kObject))[:, :3]
+            for name in (there["mesh"], here["mesh"])
+        ]
+        assert np.abs(own[0] - own[1]).max() < 1e-3, "the points left the frame of the base"
+        expect_error("wrap_mesh", "goes with --keep mesh", **PAIR, keep="shape", on_target=True)
+        expect_error("wrap_mesh", "away from the base", **IN_PLACE)
+    return f"the result lies on a target turned, doubled and moved, {off:.4f} off"
+
+
+def check_wrap_fixes() -> str:
+    with meshes():
+        cmds.select(clear=True)
+        spike = cmds.polyCube(width=3, height=30, depth=3, name="fix_spike")[0]
+        cmds.move(0, 20, 0, spike)
+        united = cmds.polyUnite(TARGET, spike, name="fix_target", constructionHistory=False)[0]
+        try:
+            reply = call("wrap_mesh", base=BASE, target=united, in_place=True, keep="none")
+        finally:
+            cmds.delete(united)
+        kinds = list(dict.fromkeys(problem["kind"] for problem in reply["problems"]))
+        assert kinds and [fix["kind"] for fix in reply["fixes"]] == kinds, reply
+        said = [fix["do"] for fix in reply["fixes"]]
+        assert all("bmaya wrap" in do or "do not help" in do for do in said), said
+        assert all("--in-place --" in do for do in said if "bmaya wrap" in do), said
+        assert "`fixes`" in reply["hint"], reply["hint"]
+
+        named = [kind for kind in _wrapadvice.ADVICE if kind != "few flipped"]
+        every = {
+            "problems": [{"kind": kind, "worst": 7, "point": "nose"} for kind in reversed(named)],
+            "quality": {"flipped": 500},
+        }
+        fixes = _wrapadvice.fixes(every, "a b", False)
+        assert [fix["kind"] for fix in fixes] == named, fixes
+        assert not any("{" in fix["do"] for fix in fixes), fixes
+    return f"what to do about {', '.join(kinds)}"
 
 
 def check_wrap_shape() -> str:
@@ -204,7 +260,9 @@ def check_wrap_points() -> str:
         cmds.undo()
         assert call("wrap_points", **IN_PLACE)["set"] == 0, "one undo left the points set"
         cmds.redo()
-        assert call("wrap_mesh", **IN_PLACE, keep="none")["points"]["used"] == 2
+        wrapped = call("wrap_mesh", **IN_PLACE)
+        assert wrapped["points"]["used"] == 2
+        assert not cmds.attributeQuery("mwrapPoints", node=wrapped["mesh"], exists=True)
 
         drawing = {**IN_PLACE, "only": "nose", "image": True}
         expect_error("wrap_points", "lists the points", **drawing)
@@ -233,6 +291,7 @@ def check_wrap_lines() -> str:
         assert drawn["lines"][0]["waits_for"] == ["start_l", "low", "end"], drawn["lines"]
         picture = _images.load_opaque(drawn["path"])
         assert picture.width() == drawn["width"] and "not_drawn" not in drawn, drawn
+        assert drawn["only"] == ["lip"], "the CLI takes a reply without it for an older bridge"
         Path(drawn["path"]).unlink()
         assert call("wrap_mesh", **IN_PLACE, keep="none")["lines"] == {"used": [], "on_base": 1}
 
@@ -502,8 +561,66 @@ def check_wrap_part() -> str:
     return f"a head found on a figure at {size:.3f} of its size; two heads named, --onto takes one"
 
 
+def built(name: str, sdf: Callable[[np.ndarray], np.ndarray], cell: float, bend: object) -> None:
+    """A hand of the stand as a mesh in the scene, in centimetres."""
+    from wrapping.body import surface_nets
+    from wrapping.stand_shapes import HAND
+
+    at, quads = surface_nets(sdf, cell, *(np.array(corner) for corner in HAND))
+    at = 100.0 * (at if bend is None else bend(at))
+    counts = [4] * len(quads)
+    made = om.MFnMesh().create(
+        [om.MPoint(*p) for p in at], counts, np.asarray(quads).ravel().tolist()
+    )
+    om.MFnDagNode(made).setName(name)
+    cmds.sets(name, edit=True, forceElement="initialShadingGroup")
+
+
+def check_wrap_finds_hands() -> str:
+    tests = str(Path(__file__).resolve().parents[1])
+    if tests not in sys.path:
+        sys.path.insert(0, tests)
+    from bmaya_bridge.handlers.wrap import load_wrapping
+
+    load_wrapping()
+    from wrapping.heads_and_hands import curl, hand_sdf, mitten_sdf
+
+    before = set(cmds.ls(long=True))
+    try:
+        built("found_hand", hand_sdf, 0.004, None)
+        built("found_fist", hand_sdf, 0.003, lambda p: curl(p, (95.0, 100.0, 90.0, 1.0, 60.0)))
+        built("found_mitten", mitten_sdf((0, 1, 2, 3)), 0.003, None)
+        fist = {"base": "found_hand", "target": "found_fist", "in_place": True}
+        mitten = {**fist, "target": "found_mitten"}
+
+        found = call("wrap_points", **fist, add=["hands", "knuckle=vtx:10"])
+        rows = {row["name"]: row for row in found["points"]}
+        assert len(rows) == 12 and found["proposed"] == 12, found
+        assert found["to_check"] == ["wrist_thumb", "wrist_little"], found["to_check"]
+        tip = np.array(rows["little_tip"]["target"])
+        assert far_from("found_fist", tip[None]) < 0.05, tip
+        assert tip[2] > 1.0, f"the little finger is rolled in, its tip was found at {tip}"
+
+        other = call("wrap_points", **mitten)
+        rows = {row["name"]: row for row in other["points"]}
+        assert other["fused"] == ["index", "middle", "ring", "little"], other
+        assert rows["thumb_tip"]["state"] == "proposed", rows["thumb_tip"]
+        assert rows["middle_tip"]["state"] == "missing", rows["middle_tip"]
+        assert "one lump" in other["hint"], other["hint"]
+
+        wrapped = call("wrap_mesh", **fist, keep="none")
+        assert "little_tip" in wrapped["found"] and "wrist_thumb" not in wrapped["found"], wrapped
+        expect_error("wrap_points", "has none to find", **mitten, add=["body"])
+    finally:
+        left = [node for node in set(cmds.ls(long=True)) - before if cmds.objExists(node)]
+        cmds.delete([node for node in left if cmds.objExists(node) and "|" in node])
+    return "eleven points of a hand, the doubtful wrists, a rolled finger, a mitten, a plain wrap"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
+    ("wrap at the target", check_wrap_at_target),
+    ("wrap says what to fix", check_wrap_fixes),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
     ("wrap riding parts", check_wrap_riding),
@@ -511,6 +628,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap a part of a model", check_wrap_part),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
+    ("wrap points found by shape", check_wrap_finds_hands),
     ("wrap lines", check_wrap_lines),
     ("wrap problem labels", check_wrap_labels),
     ("wrap points sheet", check_wrap_points_sheet),

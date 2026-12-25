@@ -7,6 +7,7 @@ The math is in `bmaya_bridge.wrapping`, which needs scipy; nothing here imports 
 from __future__ import annotations
 
 import contextlib
+import functools
 import importlib
 import json
 import re
@@ -18,7 +19,7 @@ from maya import cmds
 
 from bmaya_bridge import scipypath
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _wrappoints, _wrapscene, _wrapsheet
+from bmaya_bridge.handlers import _wrapadvice, _wrappoints, _wrapscene, _wrapsheet
 from bmaya_bridge.handlers._common import bool_param, float_param, leaf, text_param
 from bmaya_bridge.handlers._wrapscene import NEUTRAL_HINT
 from bmaya_bridge.handlers._wrapsheet import Trace
@@ -29,19 +30,25 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from bmaya_bridge.wrapping.align import Similarity
-    from bmaya_bridge.wrapping.engine import Placement
+    from bmaya_bridge.wrapping.engine import Placement, Result
+    from bmaya_bridge.wrapping.landmarks import Reading
     from bmaya_bridge.wrapping.mesh import Mesh, Points
     from bmaya_bridge.wrapping.net import Net
     from bmaya_bridge.wrapping.points import Spec
 
 KEEPS = ("mesh", "shape", "none")
+MOVED = 1e-3
+"""A target moved by more than this share of the base's size no longer stands on the result."""
 SHOWS = ("", "pairs", "overview")
+KINDS = ("body", "hands")
+"""What `--add` finds by itself; the math has the same list, read only once scipy is there."""
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
 SPEC_HINT = (
     "A spot is VIEW:U,V on the overview sheet (front, back, left, right, top, bottom; "
     "U left to right, V top to bottom, 0-1), crop:U,V inside the point's own crop, "
-    "vtx:ID (of BASE for --add, of TARGET for --set), or X,Y,Z in the base's object space."
+    "vtx:ID (of BASE for --add, of TARGET for --set), or X,Y,Z in the base's object space. "
+    "--add body and --add hands find the points themselves."
 )
 LINE_HINT = (
     "A line goes along the edges of BASE through its points, in order: "
@@ -66,10 +73,13 @@ def load_wrapping() -> None:
 @contextlib.contextmanager
 def explaining(target_name: str, hint: str) -> Iterator[None]:
     """A ValueError of the math as a BridgeError with the next step."""
-    from bmaya_bridge.wrapping.align import FlatTarget
+    from bmaya_bridge.wrapping.align import AsideTarget, FlatTarget
 
     try:
         yield
+    except AsideTarget as exc:
+        aside = f"--in-place leaves {target_name} where it is: leave it out and bmaya places it."
+        raise BridgeError(str(exc), hint=aside) from exc
     except FlatTarget as exc:
         flat = f"{target_name} is flat: --in-place takes it where it stands, without sizing it."
         raise BridgeError(str(exc), hint=flat) from exc
@@ -177,6 +187,12 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     keep = text_param(params, "keep") or "mesh"
     if keep not in KEEPS:
         raise BridgeError(f"--keep must be one of {', '.join(KEEPS)}.", hint="bmaya wrap --help")
+    on_target = bool_param(params, "on_target")
+    if on_target and keep != "mesh":
+        raise BridgeError(
+            "--on-target goes with --keep mesh.",
+            hint="A blend shape target stays on BASE; leave --on-target or --keep out.",
+        )
     scale = float_param(params, "scale") or 1.0
     hold = mask_items(params, "hold")
     free = mask_items(params, "free")
@@ -235,8 +251,13 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     with _wrapscene.writing(NEUTRAL_HINT):
         if keep == "mesh":
             summary["mesh"] = _wrapscene.write_mesh(base, result.points, name)
+            _wrappoints.forget(summary["mesh"])
         elif keep == "shape":
             summary["shape"] = _wrapscene.add_target(base, result.points, name)
+    moved_by = result.placement.fit.transform
+    apart = np.linalg.norm(moved_by.apply(target_mesh.points) - target_mesh.points, axis=1)
+    summary["stands_at"] = "target" if on_target else "base"
+    summary["target_moved"] = bool(apart.max() > MOVED * base_mesh.diagonal)
     summary["base"] = transform_of(base)
     summary["vertices"] = len(base_mesh.points)
     summary["target_triangles"] = len(target_mesh.triangles)
@@ -244,23 +265,61 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     if pairs.lines:
         summary["lines"] = {"used": pairs.ready_lines(), "on_base": len(pairs.lines)}
 
+    name_marks(summary["problems"], pairs.confirmed())
     image = bool_param(params, "image")
-    summary["hint"] = next_step(summary, image, pair)
-    if image:
-        try:
-            _wrapsheet.draw(summary, result, base_mesh, base, params)
-        except BridgeError as exc:
-            if "mesh" in summary:
-                kept = f"The wrap is done and kept ({summary['mesh']})"
-            elif "shape" in summary:
-                kept = (
-                    f"The wrap is done and kept (target {summary['shape']['target']} "
-                    f"on {summary['shape']['node']})"
-                )
-            else:
-                kept = "The wrap is done"
-            raise sheet_failed(kept, exc, "`bmaya views NAME -o FILE` draws it.") from exc
+    if not summary["ok"]:
+        summary["fixes"] = _wrapadvice.fixes(
+            summary, pair + placing(params), bool_param(params, "in_place")
+        )
+    where = _wrapadvice.stands(summary, pair + placing(params))
+    doubt = place_doubt(summary["fit"], pair)
+    summary["hint"] = f"{doubt}{next_step(summary, image)} {where}".rstrip()
+    try:
+        if image:
+            draw_result(summary, result, base_mesh, base, params)
+    finally:
+        if on_target:
+            _wrapscene.stand_on_target(summary["mesh"], base, moved_by)
     return summary
+
+
+def draw_result(
+    summary: dict[str, Any], result: Result, base_mesh: Mesh, base: str, params: dict[str, Any]
+) -> None:
+    try:
+        _wrapsheet.draw(summary, result, base_mesh, base, params)
+    except BridgeError as exc:
+        if "mesh" in summary:
+            kept = f"The wrap is done and kept ({summary['mesh']})"
+        elif "shape" in summary:
+            kept = (
+                f"The wrap is done and kept (target {summary['shape']['target']} "
+                f"on {summary['shape']['node']})"
+            )
+        else:
+            kept = "The wrap is done"
+        raise sheet_failed(kept, exc, "`bmaya views NAME -o FILE` draws it.") from exc
+
+
+def placing(params: dict[str, Any]) -> str:
+    """The options that placed the target, to repeat in the next command."""
+    scale = float_param(params, "scale")
+    said = f" --scale {scale:g}" if scale else ""
+    if bool_param(params, "flip"):
+        said += " --flip"
+    if bool_param(params, "in_place"):
+        said += " --in-place"
+    if params.get("onto"):
+        said += f' --onto "{",".join(params["onto"])}"'
+    return said
+
+
+def name_marks(problems: list[dict[str, Any]], names: list[str]) -> None:
+    """A mark the wrap missed gets the name of its point; the marks of lines come after those."""
+    for problem in problems:
+        if problem["kind"] == "mark" and problem["mark"] < len(names):
+            problem["point"] = names[problem["mark"]]
+        problem.pop("mark", None)
 
 
 def place_doubt(fit: dict[str, Any], pair: str) -> str:
@@ -278,17 +337,22 @@ def place_doubt(fit: dict[str, Any], pair: str) -> str:
     return ""
 
 
-def next_step(summary: dict[str, Any], drawn: bool, pair: str) -> str:
-    facing = place_doubt(summary["fit"], pair)
+def next_step(summary: dict[str, Any], drawn: bool) -> str:
+    fused = ""
+    if summary.get("fused"):
+        fused = (
+            f"The target has one lump for {', '.join(summary['fused'])}: the sides between "
+            "these fingers keep the base's shape. "
+        )
     if summary["ok"]:
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
-        return f"{facing}No problems found. {look}{store}"
-    kinds = sorted({problem["kind"] for problem in summary["problems"]})
+        return f"{fused}No problems found. {look}{store}"
+    kinds = [fix["kind"] for fix in summary["fixes"]]
+    look = "red dots on the sheet" if drawn else "-o FILE draws them"
     return (
-        f"{facing}Look at: {', '.join(kinds)}. The problems list centers (base object space) and "
-        "vertex ids; zoom there with bmaya shot. Points (--points) pin what landed on the wrong "
-        "place."
+        f"{fused}Problems: {', '.join(kinds)} ({look}); `fixes` says what to do about each. "
+        "Fix the first one and wrap again."
     )
 
 
@@ -312,7 +376,7 @@ def split_names(text: str) -> list[str]:
 
 
 def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
-    """`pair`: BASE and TARGET as the caller named them, with --in-place when it was given."""
+    """`pair`: BASE and TARGET as the caller named them, with the options of `placing`."""
     rows = summary["points"]
     if not rows:
         sheet = (
@@ -323,19 +387,27 @@ def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
         )
         return f"No points yet. {sheet} and add them with --add NAME=front:U,V."
     check = summary["to_check"]
+    fused = summary.get("fused")
+    if fused:
+        grown = (
+            f"{summary['target']} has one lump for {', '.join(fused)}: their points have no "
+            "landing, and a wrap leaves the sides between these fingers in the base's shape. "
+        )
+    else:
+        grown = ""
     if check:
-        return (
+        return grown + (
             f"Check {', '.join(check)} on the pairs sheet: --set NAME=crop:U,V moves a target "
             "point inside its crop, --accept NAME keeps a proposal as it is."
         )
     waiting = [line["name"] for line in summary["lines"] if line["state"] == "waits"]
     if summary["proposed"]:
-        return (
+        return grown + (
             "Proposals look sound. --accept all keeps them; only set points pin the wrap"
             f"{', and a line once all its points are set' if waiting else ''}. "
             f"Then `bmaya wrap {pair} -o check.png`."
         )
-    return f"Every point is set. `bmaya wrap {pair} -o check.png` wraps with them."
+    return f"{grown}Every point is set. `bmaya wrap {pair} -o check.png` wraps with them."
 
 
 class PointSession:
@@ -362,6 +434,15 @@ class PointSession:
         self.transform = Similarity.identity() if bool_param(params, "in_place") else None
         self.onto = target_part(params, target)
         self.placed: tuple[tuple[bytes, ...], Placement] | None = None
+        self.params = params
+        self.fused: list[str] = []
+        self.alone: list[str] = []
+
+    @functools.cached_property
+    def reading(self) -> Reading:
+        from bmaya_bridge.wrapping.landmarks import Reading
+
+        return Reading(self.base_mesh)
 
     def stored(self) -> str:
         return json.dumps(_wrappoints.dump(self.base_mesh, self.pairs), sort_keys=True)
@@ -390,6 +471,60 @@ class PointSession:
                 here = crop(self.pairs.base[name].on(self.base_mesh), self.view(name), self.size)
             self.pairs.base[name] = resolve(spec, self.base_mesh, here, self.size, self.notes)
             self.pairs.target.pop(name, None)  # a moved base point needs its landing found again
+
+    def find(self, kinds: list[str]) -> None:
+        """Points at the places the base shows by its shape; a name that is taken keeps its."""
+        from bmaya_bridge.wrapping.points import Spot, parse_spec, resolve
+
+        for kind in kinds:
+            try:
+                places = self.reading.find(kind).places
+            except ValueError as exc:
+                raise BridgeError(
+                    f"--add {kind}: {text_param(self.params, 'base')} has none to find, {exc}.",
+                    hint=f"Put the points by hand. {SPEC_HINT}",
+                ) from exc
+            taken = [name for name in places if name in self.pairs.lines]
+            if taken:
+                raise BridgeError(
+                    f"--add {kind}: {', '.join(taken)} are lines already.",
+                    hint=f"--remove {','.join(taken)} first.",
+                )
+            for name, place in places.items():
+                if name in self.pairs.base:
+                    continue
+                spec = parse_spec(f"vtx:{place.vertex}")
+                found: Spot = resolve(spec, self.base_mesh, None, self.size, self.notes)
+                self.pairs.base[name] = found
+
+    def land_by_shape(self, placement: Placement, again: bool) -> None:
+        """Landings for the points that stand where the shape of the base puts them, where the
+        target shows the same place. A point moved by hand is left to the wrap to propose."""
+        from bmaya_bridge.wrapping.landmarks import KINDS, Reading, kind_of, match
+
+        pairs = self.pairs
+        missing = [
+            name
+            for name in pairs.base
+            if name not in pairs.target or (again and not pairs.target[name].set)
+        ]
+        kinds = [kind for kind in KINDS if any(kind_of(name) == kind for name in missing)]
+        if not kinds:
+            return
+        sim = placement.fit.transform
+        other = Reading(placement.target)
+        for kind in kinds:
+            try:
+                found = match(self.reading, other, kind)
+            except ValueError:
+                continue
+            self.fused += found.fused
+            self.alone += found.alone
+            for name, pair in found.pairs.items():
+                if name not in missing or pairs.base[name].corner(self.base_mesh) != pair.base:
+                    continue
+                at = self.frames.base_to_target(sim.inverse().apply(pair.target[None]))[0]
+                pairs.target[name] = _wrappoints.Landing(at.tolist(), False, pair.sure)
 
     def add_lines(self, specs: dict[str, str]) -> None:
         for name, text in specs.items():
@@ -507,6 +642,7 @@ class PointSession:
         pairs = self.pairs
         open_names = [n for n in pairs.base if n not in pairs.target or not pairs.target[n].set]
         asked = [n for n in open_names if again or n not in pairs.target]
+        asked = [n for n in asked if n not in self.alone]
         if not asked:
             return None, 0.0
         placement = self.place()
@@ -606,7 +742,10 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
     base, target = base_and_target(params)
     image = bool_param(params, "image")
     show = (text_param(params, "show") or "pairs") if image else ""
-    add = named_specs(params, "add", "SPEC", SPEC_HINT)
+    entries = [str(entry).strip() for entry in params.get("add") or []]
+    kinds = [entry for entry in entries if entry in KINDS]
+    named = [entry for entry in entries if entry not in KINDS]
+    add = named_specs({"add": named}, "add", "SPEC", SPEC_HINT)
     set_ = named_specs(params, "set", "SPEC", SPEC_HINT)
     lines = named_specs(params, "line", "A,B,C", LINE_HINT)
     hint = SPEC_HINT if add or set_ else LINE_HINT if lines else NEUTRAL_HINT
@@ -618,6 +757,7 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         session = PointSession(base, target, params)
         before = session.stored()
         session.add_points(add)
+        session.find(kinds)
         session.add_lines(lines)
         session.remove(split_names(text_param(params, "remove")))
         if bool_param(params, "mirror"):
@@ -627,7 +767,9 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         if set_:
             placement = session.set_landings(set_, placement)
         session.accept(split_names(text_param(params, "accept")))
-        proposal, seconds = session.propose(bool_param(params, "propose"))
+        again = bool_param(params, "propose")
+        session.land_by_shape(placement, again)
+        proposal, seconds = session.propose(again)
         placement = proposal or placement
         if session.stored() != before:
             with _wrapscene.writing(hint):
@@ -646,6 +788,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             "frame": "the base's object space; the target placed beside the base",
         }
         name_candidates(summary["fit"], session.target_mesh, base)
+        if session.fused:
+            summary["fused"] = session.fused
         if seconds:
             summary["seconds"] = round(seconds, 2)
         if session.notes:
@@ -654,6 +798,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         for name in only:
             if name not in session.pairs.base and name not in session.pairs.lines:
                 raise session.unknown(f"There is no point or line '{name}' to draw.")
+        if only:
+            summary["only"] = only
         if show:
             plan = _wrapsheet.plan_sheet(
                 show if rows else "overview",
@@ -667,9 +813,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
                 session.size,
             )
 
-    placed = " --in-place" if bool_param(params, "in_place") else ""
     doubt = place_doubt(summary["fit"], session.pair)
-    summary["hint"] = doubt + points_step(summary, session.pair + placed, image)
+    summary["hint"] = doubt + points_step(summary, session.pair + placing(params), image)
     if plan:
         try:
             _wrapsheet.draw_points(summary, plan, params)
