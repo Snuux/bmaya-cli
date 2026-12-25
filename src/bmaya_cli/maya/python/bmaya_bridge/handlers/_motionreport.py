@@ -44,10 +44,10 @@ class Group(NamedTuple):
 
 
 class Measured(NamedTuple):
-    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+    """`picked` holds the paths of the joints the report has the angles of."""
 
     report: Report
-    rest: str
+    picked: list[str]
 
 
 def dag_parent(node: str) -> str:
@@ -224,9 +224,20 @@ def measure(
     unit = cmds.currentUnit(query=True, linear=True)
     up = "z" if setup.up == 2 else "y"
     report = Report(
-        scene, clip, unit, up, setup.fps, setup.frames, loop, joints, stances, cycle, issues
+        scene,
+        clip,
+        unit,
+        up,
+        setup.fps,
+        setup.frames,
+        loop,
+        counted_from,
+        joints,
+        stances,
+        cycle,
+        issues,
     )
-    return Measured(motionreport.settled(report), counted_from)
+    return Measured(motionreport.settled(report), picked)
 
 
 def summary(measured: Measured) -> dict[str, Any]:
@@ -236,7 +247,7 @@ def summary(measured: Measured) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if report.joints:
         entries = [motionreport.joint_entry(joint, report.frames) for joint in report.joints]
-        out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": measured.rest}
+        out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": report.rest}
     if report.contacts:
         out["contacts"] = {
             contact.name: motionreport.contact_entry(contact) for contact in report.contacts

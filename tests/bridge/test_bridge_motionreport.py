@@ -49,6 +49,7 @@ def test_the_table_has_a_row_per_frame_and_units_in_its_names() -> None:
         ({"format": "other"}, "motion --save"),
         ({"version": 99}, "version 99"),
         ({"joints": [{"name": "knee"}]}, "damaged"),
+        ({"frames": [0.0, 1.0]}, "not as long as its frames"),
     ],
 )
 def test_a_file_that_is_no_report_says_why(change: dict, why: str) -> None:
