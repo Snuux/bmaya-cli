@@ -295,9 +295,12 @@ def draw_frame(image: QImage, stage: Stage, index: int) -> None:
             place = stage.picture
             where = board.core.QRectF(place.left, place.top, place.width, place.height)
             board.painter.drawImage(where, picture)
-        draw_bones(board, stage, index)
+        # A far joint that is not measured would read as one of a red bone it lies over.
+        draw_bones(board, stage, index, lit=False)
+        draw_joints(board, stage, index, lit=False)
+        draw_bones(board, stage, index, lit=True)
         draw_lines(board, lines)
-        draw_joints(board, stage, index)
+        draw_joints(board, stage, index, lit=True)
         draw_labels(board, stage, lines, index)
         draw_caption(board, stage, index)
 
@@ -419,32 +422,32 @@ def draw_lines(board: Board, lines: list[Leader]) -> None:
         board.path(list(line), INK, 1.3)
 
 
-def draw_bones(board: Board, stage: Stage, index: int) -> None:
-    """The skeleton over the model, near limbs over far ones."""
+def draw_bones(board: Board, stage: Stage, index: int, lit: bool) -> None:
+    """The bones of the measured joints, or the others, the near ones last."""
     nodes = stage.figure.body.nodes
+    core = WHITE if stage.figure.meshes else INK
 
     def depth(bone: Bone) -> float:
         ends = [to_camera(nodes[path].positions[index], stage.view.inverse) for path in bone[:2]]
         return ends[0][2] + ends[1][2]
 
-    for bone in sorted(stage.figure.bones, key=lambda bone: (bone.lit, depth(bone))):
-        ends = [on_sheet(stage, nodes[path].positions[index]) for path in bone[:2]]
-        if bone.lit:
-            board.line(*ends, WHITE, 7.0)
-            board.line(*ends, CLIP, 4.0)
-        else:
-            board.line(*ends, INK, 5.0)
-            board.line(*ends, WHITE if stage.figure.meshes else INK, 2.6)
+    for bone in sorted((bone for bone in stage.figure.bones if bone.lit == lit), key=depth):
+        start, end = (on_sheet(stage, nodes[path].positions[index]) for path in bone[:2])
+        board.line(start, end, WHITE if lit else INK, 7.0 if lit else 5.0)
+        board.line(start, end, CLIP if lit else core, 4.0 if lit else 2.6)
 
 
-def draw_joints(board: Board, stage: Stage, index: int) -> None:
+def draw_joints(board: Board, stage: Stage, index: int, lit: bool) -> None:
+    """The measured joints and the ends of their bones, or the others."""
     bones = stage.figure.bones
-    lit = {bone.start for bone in bones if bone.lit}
+    measured = {*stage.figure.body.measured, *(bone.start for bone in bones if bone.lit)}
+    on_lit = measured | {bone.end for bone in bones if bone.lit}
     joints = dict.fromkeys(path for bone in bones for path in bone[:2])
-    for path in sorted(joints, key=lambda path: path in lit):
-        at = on_sheet(stage, stage.figure.body.nodes[path].positions[index])
-        board.dot(at, 6.0, CLIP if path in lit else INK)
-        board.dot(at, 4.0, WHITE)
+    for path in joints:
+        if (path in on_lit) == lit:
+            at = on_sheet(stage, stage.figure.body.nodes[path].positions[index])
+            board.dot(at, 6.0, CLIP if path in measured else INK)
+            board.dot(at, 4.0, WHITE)
 
 
 def draw_labels(board: Board, stage: Stage, lines: list[Leader], index: int) -> None:
