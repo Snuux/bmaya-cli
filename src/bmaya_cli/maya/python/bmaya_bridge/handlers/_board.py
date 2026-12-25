@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from bmaya_bridge.handlers._images import INK
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
+from bmaya_bridge.jointmotion import unescaped
 from bmaya_bridge.motionlayout import Axis, Plot, Rect, issue_spans, number_text
 
 if TYPE_CHECKING:
@@ -62,7 +63,8 @@ class Board:
         self.painter.setFont(font)
 
     def short(self, name: str) -> str:
-        return name.replace(self.namespace, "") if self.namespace else name
+        """The name as the artist knows it, without the namespace all names here have."""
+        return unescaped(name.replace(self.namespace, "") if self.namespace else name)
 
     def cut(self, names: list[str], room: float, size: int = SMALL) -> list[str]:
         """Names of one column cut to `room` pixels where they stay different from each other."""

@@ -160,6 +160,17 @@ def without_gaps(
     return filled
 
 
+def held_steps(standing: dict[int, Vec], steps: int, loop: bool) -> dict[int, Vec]:
+    """The steps a stance can slip in: all but the one the foot lands in, where it still comes
+    down for a part of the time."""
+    before_first = steps - 1 in standing if loop else True
+    return {
+        index: slip
+        for index, slip in standing.items()
+        if (index - 1 in standing if index else before_first)
+    }
+
+
 def slide_of(standing: dict[int, Vec], setup: Setup, loop: bool) -> list[float]:
     """Per frame, how far the contact has slipped since its stance began, in cm."""
     steps = len(setup.frames) - 1
@@ -180,11 +191,9 @@ def slide_of(standing: dict[int, Vec], setup: Setup, loop: bool) -> list[float]:
     return [length(gone) for gone in path]
 
 
-def slide_issues(
-    name: str, standing: dict[int, Vec], slide: list[float], setup: Setup
-) -> list[dict[str, Any]]:
-    """Where a contact moves along the ground while it stands. `slide` of an issue is the most
-    that the contact's own `slide` reaches in those frames."""
+def slide_issues(name: str, standing: dict[int, Vec], setup: Setup) -> list[dict[str, Any]]:
+    """Where a contact moves along the ground while it stands. `slide` of an issue is how far
+    it gets in those frames."""
     fast = [
         index
         for index in sorted(standing)
@@ -193,6 +202,13 @@ def slide_issues(
     issues = []
     for run in motioncheck.index_runs(fast):
         if len(run) < motioncheck.SLIDE_STEPS:
+            continue
+        gone = STILL
+        furthest = 0.0
+        for index in run:
+            gone = add(gone, times(standing[index], motioncheck.per_frame(setup, index)))
+            furthest = max(furthest, length(gone))
+        if furthest < motioncheck.SLIDE_LEAST * setup.size:
             continue
         first, last = run[0], run[-1] + 1
         speed = max(length(standing[index]) for index in run)
@@ -204,7 +220,7 @@ def slide_issues(
                     motioncheck.label(setup.frames[first]),
                     motioncheck.label(setup.frames[last]),
                 ],
-                "slide": motioncheck.rnd(max(slide[first : last + 1])),
+                "slide": motioncheck.rnd(furthest * setup.unit),
                 "speed": motioncheck.rnd(speed * setup.unit),
             }
         )
@@ -371,8 +387,9 @@ def measure(
         points = sole(skeleton, rest, chain[down:], setup.up)
         standing = standing_steps(points, walk, setup, loop)
         standing = without_gaps(standing, points, walk.belt, setup, loop)
-        slide = [round(gone * setup.unit, CURVE_DIGITS) for gone in slide_of(standing, setup, loop)]
-        slides += slide_issues(skeleton[path].name, standing, slide, setup)
+        held = held_steps(standing, steps, loop)
+        slide = [round(gone * setup.unit, CURVE_DIGITS) for gone in slide_of(held, setup, loop)]
+        slides += slide_issues(skeleton[path].name, held, setup)
         landed[path] = landings(standing, steps, loop)
         time_down = sum(motioncheck.per_frame(setup, index) for index in standing)
         leg = None

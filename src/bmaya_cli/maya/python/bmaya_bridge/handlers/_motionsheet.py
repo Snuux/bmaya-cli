@@ -439,7 +439,8 @@ def issue_words(issue: dict[str, Any], unit: str) -> tuple[str, str]:
     }
     detail = words.format(unit=unit, **values)
     if "children" in issue:
-        detail += f"; {values['children']} nodes below it too"
+        below = "1 node" if values["children"] == 1 else f"{values['children']} nodes"
+        detail += f"; {below} below it too"
     return title, detail
 
 
