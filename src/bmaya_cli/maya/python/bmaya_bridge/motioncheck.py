@@ -25,6 +25,8 @@ PLANT_HEIGHT = 0.02
 PLANT_RISE = 0.005
 SLIDE_SPEED = 0.004
 SLIDE_STEPS = 2
+STILL_SPEED = 0.001
+STILL_SHARE = 1.0 / 3.0
 SINK = 0.005
 LOOP_MOVE = 0.005
 LOOP_TURN = 2.0
@@ -248,7 +250,9 @@ def velocity(track: Track, setup: Setup, index: int) -> Vec:
 def treadmill(contacts: list[Track], setup: Setup, planted: dict[str, list[int]]) -> Vec:
     """The ground's own speed for a cycle in place: the median planted-foot velocity.
 
-    One contact alone cannot tell a treadmill from a slide, so it gets none.
+    One contact alone cannot tell a treadmill from a slide, so it gets none. Neither does a
+    character with feet that stand still in the world: there one foot that slides must not
+    pass half of its slide to the other.
     """
     if len(contacts) < 2:
         return (0.0, 0.0, 0.0)
@@ -257,7 +261,8 @@ def treadmill(contacts: list[Track], setup: Setup, planted: dict[str, list[int]]
         for track in contacts
         for index in planted[track.path]
     ]
-    if not speeds:
+    still = sum(math.hypot(*speed) < STILL_SPEED * setup.size for speed in speeds)
+    if still >= STILL_SHARE * len(speeds):
         return (0.0, 0.0, 0.0)
     return (
         median([v[0] for v in speeds]),
