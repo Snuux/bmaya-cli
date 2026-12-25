@@ -226,6 +226,32 @@ def test_a_sample_of_the_part_that_stays_pulls_nothing() -> None:
     assert planes.rows.shape[0] == 0
 
 
+def layers(*heights: float) -> Mesh:
+    """Fine sheets over the unit square at these heights, all facing +z."""
+    fine = sheet(30)
+    points = np.concatenate([fine.points + [0, 0, high] for high in heights])
+    step = len(fine.points) * np.arange(len(heights))[:, None, None]
+    return Mesh.of(points, (fine.mesh.triangles + step).reshape(-1, 3))
+
+
+@pytest.mark.parametrize("heights", [(0.05, -0.1), (0.1, -0.05), (0.02, -0.03)])
+def test_between_two_layers_the_whole_sheet_takes_the_nearer(heights: tuple[float, float]) -> None:
+    net = sheet()
+    result = lay(net, Surface(layers(*heights))).points
+    nearer = min(heights, key=abs)
+    assert result[:, 2] == pytest.approx(nearer, abs=1e-6)
+
+
+def test_a_sample_of_a_layer_behind_the_chosen_one_does_not_pull() -> None:
+    net = sheet()
+    both = pulls(net, layers(0.0, -0.15))
+    _, _, planes = both.find(net.points, REACH_FIRST)
+    assert abs(planes.rows).sum() == 0
+    grown = pulls(net, layers(0.15))
+    _, _, planes = grown.find(net.points, REACH_FIRST)
+    assert np.asarray(planes.rows.sum(axis=1)).ravel() == pytest.approx(1)
+
+
 def test_a_turned_and_grown_target_is_met_without_shear() -> None:
     base = ball()
     fine = ball(40)

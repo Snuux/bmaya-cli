@@ -46,6 +46,12 @@ RIM_EDGES = 2.0
 COVERED = 0.5
 """A sample nearer to the base than this share of an edge does not pull, at twice that it does in
 full. A flat polygon cannot lie closer on a round target, it can only be pushed sideways."""
+FARTHER = 1.5
+"""A sample does not pull a place of the base that finds the target so many times nearer."""
+IN_LINE = 0.5
+"""And on the same line, as the cosine between the way to the sample and the facing of the nearer
+place: the other side of a cuff, the cloth under a flap. A sample off that line is where the base
+has to grow along itself."""
 SAMPLES_PER_VERTEX = 2.0
 SAMPLES_LEAST = 2000
 SAMPLES_MOST = 40000
@@ -152,6 +158,9 @@ class Pulls:
         corners = over.mesh.triangles[hits.triangles]
         use = self._movable[corners].any(axis=1) & self._pulled[corners].all(axis=1)
         use &= hits.distances <= np.minimum(REACH_BACK * cut, self._others)
+        use[use] = self._own_layer(
+            hits.points[use], self._samples[use], over.normals[hits.triangles[use]]
+        )
         # past a border the base grows only where the target ends too
         ends = np.zeros(len(x), dtype=bool)
         ends[led.vertices] = True
@@ -169,6 +178,18 @@ class Pulls:
         toward = (self._samples[use] - hits.points[use]) / np.maximum(distances, 1e-12)[:, None]
         one = np.ones(len(corners))
         return Wishes(rows, to, toward, one, SIDEWAYS * one)
+
+    def _own_layer(self, places: Points, samples: Points, normals: Points) -> Mask:
+        """Whether each sample is of the layer its place on the base, which looks along `normals`,
+        would choose itself. It is not when that place finds the target much nearer on the same
+        line, before the sample or right opposite it."""
+        nearest = self._facing.closest(places, normals)
+        way = samples - places
+        far = np.linalg.norm(way, axis=1)
+        across = self._target.normals[nearest.triangles]
+        in_line = np.abs(np.einsum("ij,ij->i", way, across)) > IN_LINE * far
+        other: Mask = in_line & (far > FARTHER * nearest.distances)
+        return ~other
 
 
 def barycentric(points: Points, corners: Points) -> Points:
