@@ -39,7 +39,7 @@ from bmaya_bridge.wrapping.partplace import onto_its_own
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
 from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, round_holes, settled
-from bmaya_bridge.wrapping.surface import Surface
+from bmaya_bridge.wrapping.surface import Surface, without_specks
 from bmaya_bridge.wrapping.turnups import turned_in
 
 NODES_FIRST = 24
@@ -206,8 +206,12 @@ def lay(
         if not counterpart:
             off_it = beyond(rest.mesh, target)
         lies = settled(rest.mesh, target) | off_it
+    left = whole
     if taken := [own for own in owned if own is not None]:
-        target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
+        left = Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0))
+    left = without_specks(left)
+    if left is not whole:
+        target = Surface(left)
     placed, hinted = (
         None if some is None else replace(some, targets=(some.targets - center) / unit)
         for some in (marks, hints)
@@ -311,8 +315,7 @@ def _skin(
     masks = asked.masks
     if masks.mirror is not None:
         twin = place[masks.mirror[ids]]
-        outside = twin < 0
-        assert asked.keep[ids[outside]].all(), "mirror needs keep to name both twins"
+        outside = twin < 0  # the twin stays, rides or has no polygon: this one moves by itself
         twin[outside] = np.flatnonzero(outside)
         twins = Masks(mirror=twin, mirror_axis=masks.mirror_axis)
     ends = [rim for rim in asked.ends if not (asked.keep | rides)[rim].any()]

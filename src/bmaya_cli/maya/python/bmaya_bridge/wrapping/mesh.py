@@ -130,14 +130,27 @@ def components(mesh: Mesh) -> Index:
     return labels.astype(np.int64)
 
 
+def on_open_edges(mesh: Mesh) -> NDArray[np.bool_]:
+    """Which vertices end an edge that a single triangle has."""
+    sides = np.sort(mesh.triangles[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1)
+    side, counts = np.unique(sides @ [len(mesh.points), 1], return_counts=True)
+    out = np.zeros(len(mesh.points), dtype=bool)
+    out[np.stack(np.divmod(side[counts == 1], len(mesh.points)))] = True
+    return out
+
+
 def weld(mesh: Mesh, tolerance: float) -> tuple[Mesh, Index]:
-    """Merge vertices closer than `tolerance` and drop degenerate or repeated triangles.
+    """Merge vertices on open edges closer than `tolerance`, and drop degenerate or repeated
+    triangles. Anywhere else a surface only touches: an eyeball its lid, a lip the other one.
 
     Returns the welded mesh and, for every input vertex, its welded index.
     """
     if tolerance <= 0:
         raise ValueError("tolerance must be positive")
-    keys = np.round(mesh.points / tolerance).astype(np.int64)
+    keys = np.zeros((len(mesh.points), 4), dtype=np.int64)
+    keys[:, :3] = np.round(mesh.points / tolerance)
+    whole = ~on_open_edges(mesh)
+    keys[whole, 3] = 1 + np.flatnonzero(whole)
     _, first, inverse = np.unique(keys, axis=0, return_index=True, return_inverse=True)
     inverse = inverse.ravel()
     points = mesh.points[first]

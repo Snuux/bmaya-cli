@@ -27,14 +27,11 @@ sys.path[:0] = [str(HERE.parent), str(ROOT / "src" / "bmaya_cli" / "maya" / "pyt
 
 import numpy as np  # noqa: E402
 from bmaya_bridge import power  # noqa: E402
+from bmaya_bridge.wrapping.align import Similarity  # noqa: E402
 from bmaya_bridge.wrapping.asked import Marks, Masks  # noqa: E402
-from bmaya_bridge.wrapping.engine import left_free  # noqa: E402
-from bmaya_bridge.wrapping.landmarks import hints  # noqa: E402
-from bmaya_bridge.wrapping.lay import lay  # noqa: E402
+from bmaya_bridge.wrapping.engine import run as wrap  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins  # noqa: E402
 from bmaya_bridge.wrapping.net import Net  # noqa: E402
-from bmaya_bridge.wrapping.surface import Surface  # noqa: E402
-from bmaya_bridge.wrapping.turnups import outer  # noqa: E402
 
 from wrapping.stand_score import (  # noqa: E402
     Case,
@@ -127,20 +124,14 @@ def load(folder: Path, entry: dict[str, Any]) -> Case:
     return Case(target=target, **arrays, **options)
 
 
-def solve(case: Case, find: bool = True) -> Points:
-    """The wrap as `engine.run` does it for a target that is already placed; `find` lets it look
-    for the ends of bodies and hands by itself."""
+def solve(case: Case) -> Points:
     twins = mirror_twins(case.base)[0] if case.mirror else None
     masks = Masks(keep=case.keep, mirror=twins)
     net = Net.of(case.points, case.counts, case.indices)
-    led, rims = None, None
-    if find and case.marks is None and not case.morph:
-        found = hints(case.base, case.target)
-        led, rims = found.marks, found.rims
-        if len(found.between):
-            masks = left_free(masks, found.between, len(case.points))
-    surface = Surface(case.target) if case.morph else outer(Surface(case.target))
-    return lay(net, surface, case.marks, masks, case.morph, hints=led, rims=rims).points
+    placed = Similarity.identity()
+    return wrap(
+        net, case.target, case.marks, None, masks, transform=placed, morph=case.morph
+    ).points
 
 
 def work(
@@ -148,7 +139,6 @@ def work(
     entry: dict[str, Any] | None,
     folder: Path,
     out: Path | None,
-    find: bool,
     pipe: Connection,
 ) -> None:
     """Runs in a process of its own: says when the case is ready, then sends its numbers."""
@@ -162,7 +152,7 @@ def work(
     pipe.send("ready")
 
     started = time.perf_counter()
-    result = solve(case, find)
+    result = solve(case)
     seconds = time.perf_counter() - started
     pipe.send("wrapped")
 
@@ -188,14 +178,10 @@ def save(case: Case, result: Points, path: Path) -> None:
     np.savez(path, **arrays)
 
 
-def run(
-    name: str, entry: dict[str, Any] | None, folder: Path, out: Path | None, find: bool
-) -> Outcome:
+def run(name: str, entry: dict[str, Any] | None, folder: Path, out: Path | None) -> Outcome:
     context = multiprocessing.get_context("spawn")
     ours, theirs = context.Pipe(duplex=False)
-    process = context.Process(
-        target=work, args=(name, entry, folder, out, find, theirs), daemon=True
-    )
+    process = context.Process(target=work, args=(name, entry, folder, out, theirs), daemon=True)
     process.start()
     theirs.close()
     outcome = Outcome(name)
@@ -247,9 +233,6 @@ def main() -> int:
         "--save-baseline", action="store_true", help="these are the numbers to keep"
     )
     parser.add_argument("--points", type=Path, metavar="FOLDER", help="save every result as npz")
-    parser.add_argument(
-        "--no-hints", action="store_true", help="do not look for the ends of bodies and hands"
-    )
     args = parser.parse_args()
     os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 
@@ -274,10 +257,7 @@ def main() -> int:
     print(f"{'case':22}{'job':8}{''.join(f'{name:>9}' for name in COLUMNS)}", flush=True)
     outcomes = []
     with ThreadPoolExecutor(max(1, min(args.jobs, MOST_JOBS))) as pool:
-        runs = [
-            pool.submit(run, name, jobs[name], folder, args.points, not args.no_hints)
-            for name in wanted
-        ]
+        runs = [pool.submit(run, name, jobs[name], folder, args.points) for name in wanted]
         for outcome in (done.result() for done in as_completed(runs)):
             before = saved[files[outcome.name]].get(outcome.name, {})
             outcome.worse = worsened(outcome.numbers, before)

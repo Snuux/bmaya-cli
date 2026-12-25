@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from bmaya_bridge.wrapping import engine, surface
 from bmaya_bridge.wrapping.align import Similarity
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.mesh import Mesh, Points, edges
@@ -58,6 +59,23 @@ def test_an_eye_goes_onto_the_eye_of_the_target_and_the_skin_does_not() -> None:
     assert np.allclose(np.linalg.norm(laid.points[eye] - there, axis=1), 0.16, atol=0.004)
     assert np.allclose(np.linalg.norm(laid.points[: eye[0]], axis=1), 1.0, atol=0.004)
     assert laid.riding == []
+
+
+def test_an_eye_goes_onto_an_eye_no_bigger_than_a_speck(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(surface, "SPECK", 0.04)
+    base, eye = with_eye()
+    skin, own, speck = ball(20), ball(12), ball(4)
+    there = [0.05, 0.0, 1.0]
+    target = together(
+        (skin, 1.1 * skin.points),
+        (own, 0.16 * own.points + there),
+        (speck, 0.05 * speck.points + [1.03, 0.0, 0.0]),
+    )
+
+    laid = engine.run(base, target.mesh, transform=Similarity.identity()).points
+
+    assert np.allclose(np.linalg.norm(laid[eye] - there, axis=1), 0.16, atol=0.004)
+    assert np.allclose(np.linalg.norm(laid[: eye[0]], axis=1), 1.1, atol=0.005)
 
 
 def test_teeth_of_a_jaw_that_opened_go_there_unbent() -> None:

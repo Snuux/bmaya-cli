@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from bmaya_bridge.wrapping import engine, surface
+from bmaya_bridge.wrapping.align import Similarity
 from bmaya_bridge.wrapping.face import (
     DOUBTED,
     LINES,
@@ -159,15 +161,23 @@ def test_eyes_that_are_holes_have_corners_lids_and_lines(holed: Mesh) -> None:
     assert face.places["eye_inner_l"].sure >= CHECK_BELOW
 
 
+def with_balls(skin: Mesh, balls: list[tuple[Points, float]]) -> Mesh:
+    points, triangles = [skin.points], [skin.triangles]
+    for middle, radius in balls:
+        more, faces = ball(middle, radius, sum(len(each) for each in points))
+        points.append(more)
+        triangles.append(faces)
+    return Mesh.of(np.concatenate(points), np.concatenate(triangles))
+
+
 def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: Mesh) -> None:
-    points, triangles = [holed.points], [holed.triangles]
-    for flip in (np.ones(3), RIGHT):
-        behind = (EYE - [0.0, 0.0, 0.026]) * flip
-        for middle, radius in ((behind, 0.02), ((EYE + [0.0, 0.022, 0.012]) * flip, 0.008)):
-            more, faces = ball(middle @ TURN.T, radius, sum(len(each) for each in points))
-            points.append(more)
-            triangles.append(faces)
-    whole = Mesh.of(np.concatenate(points), np.concatenate(triangles))
+    eyeball, brow = EYE - [0.0, 0.0, 0.026], EYE + [0.0, 0.022, 0.012]
+    balls = [
+        ((middle * flip) @ TURN.T, radius)
+        for flip in (np.ones(3), RIGHT)
+        for middle, radius in ((eyeball, 0.02), (brow, 0.008))
+    ]
+    whole = with_balls(holed, balls)
 
     face = read_face(whole)
 
@@ -176,6 +186,22 @@ def test_an_eyeball_behind_the_lids_marks_the_same_rims_and_a_brow_none(holed: M
     assert off(whole, face, "lid_bottom_r", rim["lid_bottom"]) < 0.03
     assert off(whole, face, "eye_outer_r", rim["eye_outer"]) < NEAR
     assert face.places["lid_top_r"].vertex < len(holed.points)
+
+
+def test_eyes_are_read_by_eyeballs_too_small_to_be_laid_onto(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The eyeballs were dropped with the specks before the face was read."""
+    monkeypatch.setattr(surface, "SPECK", 0.1)
+    head = built()
+    behind = EYE - [0.0, 0.0, 0.026]
+    target = with_balls(head, [(behind, 0.02), (behind * RIGHT, 0.02)])
+    base = with_eye_holes(head)
+    net = Net.of(base.points, np.full(len(base.triangles), 3), base.triangles.ravel())
+
+    found = engine.run(net, target, transform=Similarity.identity()).extra["found"]
+
+    assert {"eye_inner_l", "eye_outer_l", "lid_top_r", "lid_bottom_r"} <= set(found)
 
 
 def test_a_target_is_read_where_the_base_stands_and_paired_by_name(head: Mesh) -> None:

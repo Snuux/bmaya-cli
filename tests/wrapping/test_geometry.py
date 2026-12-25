@@ -12,7 +12,7 @@ from bmaya_bridge.wrapping.mesh import (
     weld,
 )
 from bmaya_bridge.wrapping.points import mirror_spot, parse_spec, resolve
-from bmaya_bridge.wrapping.surface import closest_on_triangles, prepare_target
+from bmaya_bridge.wrapping.surface import closest_on_triangles, prepare_target, without_specks
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
@@ -222,6 +222,33 @@ def test_prepare_target_turns_an_inside_out_part_outward() -> None:
     t = ready.triangles
     volume = np.einsum("ij,ij->i", p[t[:, 0]], np.cross(p[t[:, 1]], p[t[:, 2]])).sum() / 6
     assert volume == pytest.approx(1.0)
+
+
+def test_surfaces_that_only_touch_are_not_welded() -> None:
+    """An eyeball that touched its lid at one vertex became one part with the face."""
+    size = len(cube().points)
+    beside = cube().moved(cube().points + np.ptp(cube().points, axis=0))
+    touching = Mesh(
+        np.concatenate([cube().points, beside.points]),
+        np.concatenate([cube().triangles, beside.triangles + size]),
+    )
+
+    assert len(prepare_target(touching).points) == 2 * size
+
+
+def test_specks_are_dropped_and_a_model_made_of_small_pieces_is_not() -> None:
+    def pieces(count: int, size: float) -> list[Mesh]:
+        return [cube().moved(size * cube().points + [3.0 + k, 0, 0]) for k in range(count)]
+
+    def joined(parts: list[Mesh]) -> Mesh:
+        first = np.cumsum([0, *(len(part.points) for part in parts)])
+        triangles = [part.triangles + at for part, at in zip(parts, first)]  # noqa: B905
+        return Mesh(np.concatenate([part.points for part in parts]), np.concatenate(triangles))
+
+    locks = joined(pieces(300, 0.5))
+
+    assert len(without_specks(joined([cube(), *pieces(5, 0.05)])).points) == len(cube().points)
+    assert without_specks(locks) is locks
 
 
 def test_umeyama_recovers_a_similarity() -> None:

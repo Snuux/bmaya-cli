@@ -23,7 +23,7 @@ from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import placed
 from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
-from bmaya_bridge.wrapping.surface import Surface, prepare_target
+from bmaya_bridge.wrapping.surface import Surface, prepare_target, without_specks
 from bmaya_bridge.wrapping.turnups import outer
 
 SHOWN = 8
@@ -35,6 +35,10 @@ class Placement:
     """The target, cleaned and moved into the base's frame, with how it got there."""
 
     target: Mesh
+    """What the skin of the base is laid onto: without floating specks."""
+    whole: Mesh
+    """The same with them. An eyeball is no bigger than a speck: it says where the eye is, and
+    the eyeball of the base goes onto it."""
     fit: Fit
 
     def summary(self) -> dict[str, Any]:
@@ -109,7 +113,8 @@ def place(
         if not named.any():
             raise ValueError("--onto names no whole face of the target")
         target = Mesh(target.points, target.triangles[named])
-    ready = prepare_target(target)
+    whole = prepare_target(target)
+    ready = without_specks(whole)
     if transform is not None:
         check_near(base, ready.moved(transform.apply(ready.points)))
         chosen = Fit(transform, 0.0, False, transform, "given")
@@ -121,7 +126,8 @@ def place(
         chosen = placed(base, ready, chosen, up, scale, flip, base_marks, target_marks)
         if flip:
             chosen = replace(chosen, transform=chosen.flipped, flipped=chosen.transform)
-    return Placement(ready.moved(chosen.transform.apply(ready.points)), chosen)
+    whole = whole.moved(chosen.transform.apply(whole.points))
+    return Placement(without_specks(whole), whole, chosen)
 
 
 def check_near(base: Mesh, target: Mesh) -> None:
@@ -169,17 +175,20 @@ def run(
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)
-    surface = Surface(placement.target)
-    if not morph:
-        surface = outer(surface)
+
+    def shown(mesh: Mesh) -> Surface:
+        return Surface(mesh) if morph else outer(Surface(mesh))
+
+    surface = shown(placement.target)
+    whole = surface if placement.whole is placement.target else shown(placement.whole)
     for line in lines or []:
         assert marks is not None, "a line goes through marks"
         marks = marks.joined(*line.between(base, marks.targets, surface))
-    found = hints(base.mesh, placement.target) if marks is None and not morph else None
+    found = hints(base.mesh, placement.whole) if marks is None and not morph else None
     if found is not None and len(found.between):
         masks = left_free(masks or Masks(), found.between, len(base.mesh.points))
     led, rims = (None, None) if found is None else (found.marks, found.rims)
-    laid = lay(base, surface, marks, masks, morph, progress, hints=led, rims=rims)
+    laid = lay(base, whole, marks, masks, morph, progress, hints=led, rims=rims)
 
     free = laid.pockets.copy()
     for part in laid.riding:

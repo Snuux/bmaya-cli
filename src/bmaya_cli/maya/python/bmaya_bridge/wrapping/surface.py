@@ -30,6 +30,10 @@ INSIDE, EDGE_AB, EDGE_BC, EDGE_CA, CORNER_A, CORNER_B, CORNER_C = range(7)
 OPEN = 0.2
 """A part with more missing than this share of its area is a sheet, not a body with a cut: a head
 without its neck has 0.06, half a ball 0.5."""
+SPECK = 0.005
+"""Generated models carry floating specks, each with less of the whole area than this."""
+SPECKS = 0.05
+"""Small pieces that together make more of the area are the model itself: locks of hair."""
 
 
 @dataclass(frozen=True)
@@ -278,26 +282,27 @@ def _inside_out(corners: Points, part: Index, parts: int) -> NDArray[np.bool_]:
     return negative & (open_share < OPEN)
 
 
-def prepare_target(mesh: Mesh, min_component_share: float = 0.005) -> Mesh:
-    """Weld a triangle soup, drop specks of geometry, and turn closed parts outward.
-
-    Pieces whose area is under `min_component_share` of the total are dropped:
-    generated models carry floating specks that would catch vertices.
-    """
+def prepare_target(mesh: Mesh) -> Mesh:
+    """Weld a triangle soup and turn closed parts outward."""
     welded, _ = weld(mesh, tolerance=1e-6 * max(mesh.diagonal, 1e-12))
-    labels = components(welded)
-    tri_label = labels[welded.triangles[:, 0]]
-    area = face_areas(welded)
-    share = np.bincount(tri_label, weights=area) / max(area.sum(), 1e-30)
-    keep_tri = share[tri_label] >= min_component_share
-    tris = welded.triangles[keep_tri].copy()
-    tri_label = tri_label[keep_tri]
+    label = components(welded)[welded.triangles[:, 0]]
+    triangles = welded.triangles.copy()
+    flip = _inside_out(welded.points[triangles], label, len(welded.points))[label]
+    triangles[flip] = triangles[flip][:, [0, 2, 1]]
+    return _compact(welded.points, triangles)
 
-    p = welded.points
-    flip = _inside_out(p[tris], tri_label, len(share))[tri_label]
-    tris[flip] = tris[flip][:, [0, 2, 1]]
 
-    used = np.unique(tris)
-    remap = np.full(len(p), -1, dtype=np.int64)
-    remap[used] = np.arange(len(used))
-    return Mesh(p[used], remap[tris])
+def without_specks(mesh: Mesh) -> Mesh:
+    """The mesh without the small pieces that float about it, which would catch vertices."""
+    label = components(mesh)[mesh.triangles[:, 0]]
+    share = np.bincount(label, weights=face_areas(mesh))
+    share /= max(share.sum(), 1e-30)
+    small = share < SPECK
+    if share[small].sum() > SPECKS or not small[label].any():
+        return mesh
+    return _compact(mesh.points, mesh.triangles[~small[label]])
+
+
+def _compact(points: Points, triangles: Index) -> Mesh:
+    used, corners = np.unique(triangles, return_inverse=True)
+    return Mesh(points[used], corners.reshape(-1, 3))
