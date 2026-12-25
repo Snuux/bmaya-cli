@@ -8,7 +8,7 @@
 - [Topology](topology.md): edge loops around tubes, runs of loops, joint places, the loops picture.
 - [Skin weights](skin.md): the skin report, weights files, copy, mirror, prune, weight pictures.
 - [Skeletons and mirroring](skeleton.md): the bones report, comparing with a game file, new axes, bind pose, rebinding, mirroring a skinned mesh.
-- [Animation](animation.md): frame specs, listing and editing clips, motion checks and measurements, rig inventory, trails, curve plots, previews.
+- [Animation](animation.md): frame specs, listing and editing clips, motion checks and measurements, the sheet that draws them, rig inventory, trails, curve plots, previews.
 - [Export](export.md): FBX presets, checks before and after, the Game Exporter, reading a file without Maya, glTF.
 - [Telling your agents about bmaya](agent-skill.md): the skill, which agents get it, updates, your own changes.
 - [Troubleshooting](troubleshooting.md): common messages, the crash journal, where state is kept.

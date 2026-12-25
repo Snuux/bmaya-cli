@@ -1,15 +1,15 @@
 # Animating
 
-Writing keys is plain `bmaya exec`. You cannot watch the motion, so check it in numbers and in pictures after every change:
+Writing keys is plain `bmaya exec`. You cannot watch the motion, so read it off one sheet and in numbers after every change:
 
 1. Before keying: `bmaya scene` for fps and the playback range, `bmaya clip` for the clips, `bmaya rig ROOT` for the controls you may key. Set the fps (`cmds.currentUnit(time="ntsc")`) before the first key.
 2. Block the key poses with stepped tangents, a few poses per `exec`. Look at them on one sheet: `bmaya shot --frames 0,8,16,24 --fit hero`.
 3. Switch to auto or spline tangents, then check:
-   - `bmaya motion root --clip walk --loop --contacts foot_l,foot_r`: fix each issue or know why it stays. Stepped keys pop by design, so run it after splining.
+   - `bmaya motion root --clip walk --loop --contacts foot_l,foot_r -o walk.png`, then open `walk.png`: joint angles, steps and speed over the clip, with every issue numbered at its frame. Fix each issue or know why it stays. Stepped keys pop by design, so run it after splining.
    - `bmaya shot --clip walk --camera side --fit hero --trail hand_r,foot_l`: arcs and spacing.
    - `bmaya anim hips --plot -o hips.png`: eases, overshoot, holds, cycle ends.
 4. Register the clip: `bmaya clip walk --add 0:32`.
-5. `bmaya playblast walk.gif --clip walk --camera side --fit hero` when the user wants to watch it.
+5. `bmaya playblast walk.gif --clip walk --camera side --fit hero` when the user wants to watch it. Its frames do not show you a pop or a sliding foot: the sheet of step 3 does.
 
 For game clips the last frame of a cycle repeats the first pose (`motion --loop` checks it), and every animated channel has a key on the first and last frame of its clip; otherwise the pose at the clip's edge leans toward the next clip on the timeline.
 
@@ -19,12 +19,13 @@ For game clips the last frame of a cycle repeats the first pose (`motion --loop`
 - `bmaya clip` lists the clips (Game Exporter rows and time slider bookmarks, one entry per name) with ranges, lengths and keys, and `issues`: a row and a bookmark of one name with different ranges, overlaps, export off, bookmarks with no row (not exported), clips with no keys, keys far from every clip. Every command that takes `--frames` also takes `--clip NAME`.
 - `bmaya clip NAME --add 0:90` makes a clip on frames 0 to 90: a bookmark, and a Game Exporter row when the scene has an animation Game Exporter node (made in File > Game Exporter, Animation Clips tab), so `export --clip NAME` and `export --game-exporter` find it. `--add 90` puts 90 frames after the last clip, `--gap` apart; `--set 0:120` moves its row and bookmark; `--remove` takes it out (`--keys`: the keys inside too). One undo step each. Never set `animClips` attributes or bookmark nodes by hand: without a window the bookmark API fails, and a bookmark made before its plug-in loads becomes an unknown node.
 - `bmaya rig [ROOT]` before animating someone else's rig: which controls to key, which attributes are `driven` (keys on them do nothing), limits, rotate orders, IK handles with their pole and driver, switches like `ik` that blend IK and FK.
-- `bmaya motion root --clip walk --loop --contacts foot_l,foot_r` checks motion frame by frame: pops, flips, foot slide, sinking, a loop seam that does not close, Euler jumps, keys between frames, outside clips or missing on a clip's edge. Each issue names the node, the frames and how big it is. Run it after every change; a picture shows a pose, not a one-frame pop. `--values` adds world positions per frame, `--attrs rx,ik` lists attributes per frame.
+- `bmaya motion root --clip walk --loop --contacts foot_l,foot_r` checks motion frame by frame: pops, flips, foot slide, sinking, a loop seam that does not close, Euler jumps, keys between frames, outside clips or missing on a clip's edge. Each issue names the node, the frames and how big it is. Run it after every change; a picture of a pose does not show a one-frame pop. `--values` adds world positions per frame, `--attrs rx,ik` lists attributes per frame.
 - The same call measures the motion, for judging it or comparing it with another clip: `joints` (how far each joint bends, smallest and largest angle, peak speed in degrees per second and its frame), per contact the frames it stands (`planted`), the `share` of the time and its `slide` in one stance, and with `--loop` the `cycle` (frames, seconds, stride, leg, `stride_to_leg`). 0 is the rest pose and bending is positive, whatever way the joints are oriented; `against: ground` is the tilt of the foot, heel up positive. `--joints upperarm_r,lowerarm_r` measures the joints you name, for a punch or a jump; without it you get the legs of the `--contacts`, else the 8 joints that turn most.
+- `bmaya motion ... -o walk.png` draws all of that on one sheet and keeps the numbers in the reply. Left: the angle of each joint over the frames (over the phase of the cycle with `--loop`), when each foot stands, angular speed. Right: the issues, a table of the numbers, the path of each leg from the side. The number of an issue stands on the charts at its frame. A clip without `--contacts` has no steps and no legs. It draws 8 joints: `--joints` picks them, for a punch the arms. `--size 2880` makes it larger.
 - `bmaya motion ... --save walk.csv` writes a row per frame (`calf_l_deg`, `calf_l_deg_s`, `foot_l_height_cm`, ...) to read with any tool, `--save walk.json` the whole report. Use it instead of printing numbers per frame through `exec`.
 - Pass `motion` the nodes of the clip you check (a group means everything under it, a skeleton's top joint the whole skeleton). Without names it takes the selection or every animated node, so other characters' cycles show up as issues. Put every node that touches the ground in `--contacts`, toes included: the joints or the controls, whichever moves with the foot. `--fit` takes any node; give it the character's top node or mesh.
 - `bmaya shot --clip walk --trail hand_r,foot_l --camera side` draws the world path of up to 4 nodes: a dot per frame shows spacing (close is slow, far apart fast), a bigger numbered dot marks each key, a ring shows where the node is on each tile.
-- `bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame into a GIF or MP4 with ffmpeg, for the user. Never step `currentTime` and call `shot` per frame. You cannot watch it yourself: judge motion with `motion` and contact sheets. Long ranges take 0.2-0.4 s a frame; run them in the background.
+- `bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame into a GIF or MP4 with ffmpeg, for the user. Never step `currentTime` and call `shot` per frame. You cannot watch it yourself: `next` in the reply is the `bmaya motion ... -o` call that draws the same frames on one sheet. Long ranges take 0.2-0.4 s a frame; run them in the background.
 
 ## Recipes
 
