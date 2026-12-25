@@ -19,7 +19,7 @@ from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks, Progress
 from bmaya_bridge.wrapping.belongs import own_part
-from bmaya_bridge.wrapping.borders import Borders, rims
+from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
 from bmaya_bridge.wrapping.levels import fields
@@ -34,7 +34,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
-from bmaya_bridge.wrapping.riding import carry, counterparts, riders
+from bmaya_bridge.wrapping.riding import apart, carry
 from bmaya_bridge.wrapping.still import Mask, Values, aside, cavities, settled
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -50,6 +50,10 @@ at 1000, or the net is caught before it has found its place."""
 BACK_MOST = 1000.0
 """The samples of the target pull no harder than this. They find the big volumes; at full strength
 they dragged a coarse face into the fringe, the brows and the nostrils of a scan."""
+SHEAR_COST_NODES = 2.0
+"""The price of shear while the control nodes lead, eight times the price after them: the big moves
+want a net that goes as a whole. With the later price a finger led round by a mark at its tip
+lagged behind (9 % of its length off, 4 % now) and a skirt slid along itself."""
 ROUNDS_NODES = 6
 ROUNDS_FREE = 3
 """At most so many times the closest points are found again at one level. Three rounds at the
@@ -113,6 +117,8 @@ class _Asked:
     aside: Points
     """Where each vertex should lie, seen from the target: off it next to a kept border."""
     lying: _Lying
+    same_part: bool
+    """The target is this very part and nothing else."""
 
 
 @dataclass(frozen=True)
@@ -128,6 +134,7 @@ class _Job:
     borders: list[Index]
     aside: Points
     lying: _Lying
+    same_part: bool
 
 
 def lay(
@@ -162,12 +169,11 @@ def lay(
     keep = np.zeros(n, dtype=bool) if masks.keep is None else masks.keep.copy()
     if masks.mirror is None:
         masks = _symmetric(base, surface, marks, masks)
-    parts = _riding(rest.mesh, keep, marks, masks.mirror)
+    whole = target.mesh
+    parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
     lies = settled(rest.mesh, target) if morph else np.zeros(n, dtype=bool)
-    whole = target.mesh
-    owned = counterparts(rest.mesh, parts, whole)
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
     placed, hinted = (
@@ -191,7 +197,7 @@ def lay(
         if progress is not None and not progress(stage, share, x * unit + center):
             raise Cancelled
 
-    asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying)
+    asked = _Asked(keep, pulled & ~keep & ~rides, placed, hinted, masks, off, lying, counterpart)
     out = _skin(rest, asked, rides, target, tick)
 
     skin = np.flatnonzero(~rides)
@@ -254,9 +260,10 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         twins,
-        [place[rim] for rim in rims(Surface(rest.mesh)) if asked.pulled[rim].all()],
+        [place[rim] for rim in _ends(rest.mesh) if asked.pulled[rim].all()],
         asked.aside[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
+        asked.same_part,
     )
     still = None
     stays = ~live & ~riding
@@ -272,6 +279,22 @@ def _skin(rest: Net, asked: _Asked, rides: Mask, target: Surface, tick: Tick) ->
     return out
 
 
+def _named(keep: Mask, marks: Marks | None, mirror: Index | None) -> Mask:
+    """The vertices the caller holds or has put marks on, and their twins across the middle."""
+    asked = keep.copy()
+    if marks is not None:
+        asked[marks.corners.ravel()] = True
+    if mirror is not None:
+        asked |= asked[mirror]
+    return asked
+
+
+def _ends(mesh: Mesh) -> list[Index]:
+    """Where the surface of the base ends: its open borders and the hems of cloth with two sides."""
+    surface = Surface(mesh)
+    return [*rims(surface), *hems(surface)]
+
+
 def _part_of(net: Net, vertices: Index, points: Points) -> Net:
     """A separate part of the net on its own, at `points`."""
     place = np.full(len(points), -1, dtype=np.int64)
@@ -279,16 +302,6 @@ def _part_of(net: Net, vertices: Index, points: Points) -> Net:
     own = place[net.indices[np.cumsum(net.counts) - net.counts]] >= 0
     corners = net.indices[np.repeat(own, net.counts)]
     return Net(points[vertices], net.counts[own], place[corners])
-
-
-def _riding(mesh: Mesh, keep: Mask, marks: Marks | None, mirror: Index | None) -> list[Index]:
-    """The parts that ride along: not the ones the caller holds or has put marks on."""
-    asked = keep.copy()
-    if marks is not None:
-        asked[marks.corners.ravel()] = True
-    if mirror is not None:
-        asked |= asked[mirror]
-    return [part for part in riders(mesh) if not asked[part].any()]
 
 
 def _solve(
@@ -299,7 +312,8 @@ def _solve(
 ) -> Points:
     net, rest, movable = job.net, job.net.points, ~job.keep
     cells = Cells(net)
-    borders = Borders(job.borders, target)
+    stiff = Cells(net, SHEAR_COST_NODES)
+    borders = Borders(job.borders, target, job.same_part)
     borders.pair(rest)
 
     def part_at(x: Points) -> Pulls:
@@ -327,7 +341,7 @@ def _solve(
             basis = fields(net, movable, count, pulls.area) if count else None
             for _ in range(ROUNDS_NODES if count else ROUNDS_FREE):
                 before = x
-                x = _round(job, cells, pulls, weight, strength, reach, basis, x)
+                x = _round(job, stiff if count else cells, pulls, weight, strength, reach, basis, x)
                 tick(f"{count} nodes" if count else "every vertex", share, x)
                 step = np.linalg.norm(x - before, axis=1)[free] / net.shortest[free]
                 if np.quantile(step, 0.95) < AT_REST:
@@ -335,7 +349,8 @@ def _solve(
         return x
 
     rough = range(len(nodes))
-    x = descend(rough, rest.copy())
+    x = _between(job, cells, borders, weight) if job.same_part else rest.copy()
+    x = descend(rough, x)
     if borders.pair(x):
         # a border led to its place vertex by vertex leaves the rows next to it hanging past it
         pulls = part_at(x)
@@ -351,6 +366,29 @@ def _solve(
     if job.twins is not None:
         x = _alike(net, x, job.twins)
     x[job.keep] = rest[job.keep]
+    return x
+
+
+def _between(job: _Job, cells: Cells, borders: Borders, weight: Values) -> Points:
+    """The net stretched evenly between its borders, each at the border it goes to, before the
+    target pulls: found vertex by vertex, a lock twice as long had all of its growth in the last
+    rows, the others were already held by the places next to them."""
+    x = job.net.points.copy()
+    free = np.flatnonzero(~job.keep)
+    if not len(borders.find(x).vertices):
+        return x
+    for _ in range(ROUNDS_NODES):
+        led = borders.find(x)
+        hold = np.zeros(len(x))
+        hold[led.vertices] = PULL_LAST * weight[led.vertices]
+        places = x.copy()
+        places[led.vertices] = led.places
+        matrix = (cells.matrix + sp.diags(hold)).tocsr()
+        factor = spla.splu(sp.csc_matrix(matrix[free][:, free] + 1e-10 * sp.identity(len(free))))
+        for _ in range(STEPS):
+            gap = cells.pull(cells.maps(x)) + hold[:, None] * places - matrix @ x
+            x = x.copy()
+            x[free] += factor.solve(gap[free])
     return x
 
 

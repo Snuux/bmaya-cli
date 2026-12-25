@@ -26,6 +26,10 @@ has 0.1."""
 SAME_WAY = 0.5
 """And both surfaces end the same way there, as the mean cosine: the right pairs have 0.6 and more.
 A plain sleeve near the rolled end of another has -0.5, and turned itself inside out."""
+FOLDED = -0.8
+"""Cloth ends in a fold where its two sides look this much apart, as the cosine: 143 degrees."""
+HEM_EDGES = 8
+"""A fold shorter than this many edges is a crease, not a hem."""
 FAR = 1e6
 
 
@@ -43,6 +47,29 @@ def rims(surface: Surface) -> list[Index]:
     return [edges[owner == rim] for rim in np.unique(owner)]
 
 
+def hems(surface: Surface) -> list[Index]:
+    """The folds where cloth with two sides ends, each as its edges like `rims`: on a target that
+    has the outer side only, the cloth ends in an open border there."""
+    triangles = surface.mesh.triangles
+    corner = np.stack([np.roll(triangles, -turn, axis=1) for turn in range(3)], axis=2)
+    sides = corner.reshape(-1, 3)
+    owner = np.repeat(np.arange(len(triangles)), 3)
+    n = len(surface.mesh.points)
+    key = np.sort(sides[:, :2], axis=1) @ [n, 1]
+    order = np.argsort(key, kind="stable")
+    same = key[order][1:] == key[order][:-1]
+    first, second = order[:-1][same], order[1:][same]
+    turned = np.einsum("ij,ij->i", surface.normals[owner[first]], surface.normals[owner[second]])
+    edges = sides[first[turned < FOLDED]]
+    if not len(edges):
+        return []
+    graph = sp.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), (n, n))
+    _, label = connected_components(graph, directed=False)
+    chain = label[edges[:, 0]]
+    long = [edges[chain == name] for name in np.unique(chain)]
+    return [fold for fold in long if len(fold) >= HEM_EDGES]
+
+
 @dataclass(frozen=True)
 class Led:
     """Border vertices of the base, their places on the target's borders and its direction there."""
@@ -53,11 +80,15 @@ class Led:
 
 
 class Borders:
-    """`mine` are the borders of the base that may move, as edges of the solved part."""
+    """`mine` are the borders of the base that may move, as edges of the solved part. With
+    `same_part` the target is this very part and nothing else, so its borders are the base's however
+    far away they are: the end of a lock twice as long."""
 
-    def __init__(self, mine: list[Index], target: Surface) -> None:
+    def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
         self._mine = mine
-        self._corners = rims(target) if mine else []
+        self._whole = same_part
+        self._near = np.inf if same_part else NEAR
+        self._corners = [*rims(target), *hems(target)] if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
         self._pairs: list[tuple[int, int]] = []
 
@@ -68,7 +99,7 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs)
+        self._pairs = _pairs([x[rim] for rim in self._mine], self._theirs, self._near)
         return self._pairs != before
 
     def unpaired(self) -> Index:
@@ -79,27 +110,38 @@ class Borders:
 
     def find(self, x: Points) -> Led:
         """The border vertices of the base that have a border of the target to go to."""
-        return self._lead(x, [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs])
+        ids_of = [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs]
+        if not self._whole:
+            return self._lead(x, ids_of, [x[ids] for ids in ids_of])
+        # from far away the closest place of every vertex is one and the same corner, and the
+        # border would shut: each looks from where it is once its border is put over the other
+        seen = []
+        for (a, b), ids in zip(self._pairs, ids_of):  # noqa: B905
+            mine, theirs = x[self._mine[a]], self._theirs[b]
+            grown = _lengths([theirs])[0] / max(_lengths([mine])[0], 1e-30)
+            seen.append(_middle(theirs) + grown * (x[ids] - _middle(mine)))
+        return self._lead(x, ids_of, seen)
 
     def past(self, x: Points, beside: Index, corners: Index) -> Led:
         """The vertices out of `beside` past a border where the base ends too: nothing of it
         belongs there. `corners` are of the target's triangle next to each."""
         ends = [np.unique(self._corners[b][:, :2]) for _, b in self._pairs]
-        return self._lead(x, [beside[np.isin(corners, end).any(axis=1)] for end in ends])
+        ids_of = [beside[np.isin(corners, end).any(axis=1)] for end in ends]
+        return self._lead(x, ids_of, [x[ids] for ids in ids_of])
 
-    def _lead(self, x: Points, ids_of: list[Index]) -> Led:
+    def _lead(self, x: Points, ids_of: list[Index], seen: list[Points]) -> Led:
         vertices, places = [np.zeros(0, dtype=np.int64)], [np.zeros((0, 3))]
         along = [np.zeros((0, 3))]
-        for (_, b), ids in zip(self._pairs, ids_of):  # noqa: B905
+        for (_, b), ids, from_ in zip(self._pairs, ids_of, seen):  # noqa: B905
             rim = self._theirs[b]
-            place, edge = _closest(x[ids], rim)
+            place, edge = _closest(from_, rim)
             vertices.append(ids)
             places.append(place)
             along.append(_unit(rim[edge, 1] - rim[edge, 0]))
         return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
 
 
-def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
+def _pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:
     if not mine or not theirs:
         return []
     long, their_long = _lengths(mine), _lengths(theirs)
@@ -112,7 +154,7 @@ def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
         off_back = np.linalg.norm(back - theirs[b][:, 0], axis=1).mean()
         apart = 0.5 * (off + off_back) / longer[a, b]
         same_way = np.einsum("ij,ij->i", _off(mine[a]), _off(theirs[b])[edge]).mean()
-        if apart <= NEAR and same_way >= SAME_WAY:
+        if apart <= near and same_way >= SAME_WAY:
             cost[a, b] = apart
     rows, columns = linear_sum_assignment(cost)
     found = cost[rows, columns] < FAR
@@ -122,6 +164,12 @@ def _pairs(mine: list[Points], theirs: list[Points]) -> list[tuple[int, int]]:
 def _lengths(borders: list[Points]) -> NDArray[np.float64]:
     """Of every border, given as the places of its edges (m, 3, 3)."""
     return np.array([np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1).sum() for rim in borders])
+
+
+def _middle(rim: Points) -> Points:
+    """Of a border given as the places of its edges, each edge by its length."""
+    long = np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1)
+    return np.asarray(long @ (0.5 * (rim[:, 0] + rim[:, 1])) / max(long.sum(), 1e-30))
 
 
 def _off(rim: Points) -> Points:

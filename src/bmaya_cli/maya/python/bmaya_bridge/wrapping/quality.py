@@ -16,8 +16,16 @@ from scipy.sparse.csgraph import connected_components
 
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.evenness import spread_of
-from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, face_normals, sample_surface
+from bmaya_bridge.wrapping.mesh import (
+    Mesh,
+    Points,
+    adjacency,
+    face_areas,
+    face_normals,
+    sample_surface,
+)
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.riding import EXTRAS, loose, twins
 from bmaya_bridge.wrapping.surface import Surface
 
 LIMITS = {
@@ -28,7 +36,10 @@ LIMITS = {
     "mark_max": 0.5,
     "uncovered": 2.0,
 }
-"""A metric above its limit is reported as a problem; so is any flipped face. One polygon in a
+"""A metric above its limit is reported as a problem; so is any flipped face. What the base does
+not reach is `uncovered`, or `coarse` where its vertices lie on the target and only the polygons
+between them do not: relief finer than the net, which no point can mend. `parts` says the base is
+made of separate parts and the target has no part for most of them. One polygon in a
 hundred may be a strip three times as long as wide, in an armpit or behind an ear; neighbors that
 differ in size by more than a third read as patches."""
 
@@ -40,6 +51,12 @@ than a neighbor, and is plainly spoiled at the other two."""
 
 GAP = 1.0
 """A spot of the target farther than this from the wrapped base is uncovered (percent)."""
+
+ON_IT = 0.5
+"""A vertex lies on the target when it is nearer than this share of `GAP`."""
+MANY_PARTS = 3
+"""So many separate parts beside the biggest, making up more of the mesh than `riding.EXTRAS`, are
+the model itself: without a part of the target for each of most of them the target does not fit."""
 
 COVER_SAMPLES = 20000
 
@@ -111,10 +128,18 @@ def measure(
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)
     metrics["uncovered"] = round(100.0 * float(bare.sum()) / max(int(counted.sum()), 1), 2)
-    uncovered = np.zeros(len(result), dtype=bool)
-    uncovered[mesh.triangles[reached.triangles[bare]].ravel()] = True
+    # bare under a polygon whose corners all lie on the target, no deeper than the polygon is
+    # wide: relief finer than the net
+    corners = mesh.triangles[reached.triangles]
+    at = result[corners]
+    wide = np.linalg.norm(at - np.roll(at, -1, axis=1), axis=2).mean(axis=1)
+    fine = bare & (distance[corners].max(axis=1) < ON_IT * GAP) & (reached.distances < wide)
+    uncovered, coarse = np.zeros(len(result), dtype=bool), np.zeros(len(result), dtype=bool)
+    uncovered[corners[bare & ~fine].ravel()] = True
+    coarse[corners[fine].ravel()] = True
     if metrics["uncovered"] <= LIMITS["uncovered"]:
         uncovered[:] = False
+        coarse[:] = False
 
     if metrics["distance_p95"] > LIMITS["distance_p95"]:
         problems.append({"kind": "loose", "distance_p95": metrics["distance_p95"]})
@@ -124,16 +149,35 @@ def measure(
     for kind, mask, badness in (
         ("far", far, distance),
         ("uncovered", uncovered, distance),
+        ("coarse", coarse, distance),
         ("flipped", flipped_vertices, distance),
         ("skewed", skewed, shear),
         ("uneven", uneven, jump),
     ):
         problems.extend(_spots(kind, mask, wrapped, badness, spots))
+    problems.extend(_unmatched_parts(mesh, surface.mesh))
     spoiled = np.maximum(
         np.log(shear / CALM) / np.log(SKEWED / CALM), np.log(jump / CALM) / np.log(UNEVEN / CALM)
     )
     shown = np.where(checked, distance, 0.0)
     return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0))
+
+
+def _unmatched_parts(mesh: Mesh, target: Mesh) -> list[dict[str, Any]]:
+    """A base made of separate parts on a target that is not: locks of hair on a scan where
+    they are one lump. Each part could only be laid as a piece of one skin."""
+    parts = loose(mesh)
+    if len(parts) < MANY_PARTS:
+        return []
+    apart = np.zeros(len(mesh.points), dtype=bool)
+    apart[np.concatenate(parts)] = True
+    area = face_areas(mesh)
+    if area[apart[mesh.triangles[:, 0]]].sum() < EXTRAS * area.sum():
+        return []
+    matched = sum(own is not None for own in twins(mesh, parts, target))
+    if 2 * matched > len(parts):
+        return []
+    return [{"kind": "parts", "parts": len(parts), "matched": matched}]
 
 
 def _worst_around(base: Net, values: NDArray[np.float64]) -> NDArray[np.float64]:
