@@ -35,7 +35,7 @@ from bmaya_bridge.wrapping.mesh import (
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry
-from bmaya_bridge.wrapping.still import Mask, Values, aside, cavities, settled
+from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, settled
 from bmaya_bridge.wrapping.surface import Surface
 
 NODES_FIRST = 24
@@ -166,8 +166,6 @@ def lay(
     rest = Net((base.points - center) / unit, base.counts, base.indices)
     target = Surface(surface.mesh.moved((surface.mesh.points - center) / unit))
 
-    pockets = np.zeros(n, dtype=bool) if counterpart else cavities(rest.mesh)
-    pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
     keep = np.zeros(n, dtype=bool) if masks.keep is None else masks.keep.copy()
     if masks.mirror is None:
         masks = _symmetric(base, surface, marks, masks)
@@ -175,7 +173,16 @@ def lay(
     parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
-    lies = settled(rest.mesh, target) if morph else np.zeros(n, dtype=bool)
+    pockets = np.zeros(n, dtype=bool)
+    if not counterpart:
+        # without the parts: locks round the rim of a cap would make a pocket of it
+        skin_alone = rest.mesh.triangles[~rides[rest.mesh.triangles[:, 0]]]
+        pockets = cavities(Mesh(rest.points, skin_alone)) & ~rides
+    pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
+    lies = off_it = np.zeros(n, dtype=bool)
+    if morph:
+        off_it = beyond(rest.mesh, target)
+        lies = settled(rest.mesh, target) | off_it
     if taken := [own for own in owned if own is not None]:
         target = Surface(Mesh(whole.points, np.delete(whole.triangles, np.concatenate(taken), 0)))
     placed, hinted = (
@@ -192,8 +199,9 @@ def lay(
     keep |= stays if masks.mirror is None else stays & stays[masks.mirror]
 
     off, held = np.zeros_like(rest.points), np.zeros(n)
-    if masks.keep is not None:
-        off, held = aside(rest.mesh, masks.keep, masks.feather, target)
+    named = off_it if masks.keep is None else off_it | masks.keep
+    if named.any():
+        off, held = aside(rest.mesh, named, masks.feather, target)
 
     def tick(stage: str, share: float, x: Points) -> None:
         if progress is not None and not progress(stage, share, x * unit + center):

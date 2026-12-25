@@ -28,7 +28,7 @@ bmaya wrap head other_head -o check.png --views front,right
 
 Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid (see Points).
 
-**A blend shape from a sculpt of the same model** (a fatter body, a face morph with other topology)
+**A blend shape from a sculpt of the same model** (a fatter body, a face morph with other topology, a chest or a belly sculpted as a piece without the rest of the body)
 
 ```bash
 bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
@@ -40,7 +40,7 @@ bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
 bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png
 ```
 
-`chest` is a set of faces of BASE that may change, wider than the new volume by a few loops. A roll around the whole waist is the same job.
+`chest` is a set of faces of BASE that may change, wider than the new volume by a few loops. When the edge of the piece lies on BASE, no set is needed: use the command above, `--morph` finds the place.
 
 **A hand onto a hand**
 
@@ -152,7 +152,7 @@ A symmetric BASE on a symmetric TARGET comes out symmetric by itself, with point
 bmaya wrap body scan --symmetry --keep shape --name scan_sym -o check.png
 ```
 
-A TARGET sculpted from BASE itself (a morph, a blend shape taken out, BASE with a bigger belly) goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. No region to paint. A set point or a line that lands elsewhere takes the skin around it along, less and less out to four times its own move; the rest still stays, and so do teeth and eyes that TARGET leaves in place.
+A TARGET sculpted from BASE itself (a morph, a blend shape taken out, BASE with a bigger belly) goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. No region to paint. TARGET may be a piece of the model: past its cut edge BASE stays as it is, and `held_vertices` counts what stayed. A set point or a line that lands elsewhere takes the skin around it along, less and less out to four times its own move; the rest still stays, and so do teeth and eyes that TARGET leaves in place.
 
 ```bash
 bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
