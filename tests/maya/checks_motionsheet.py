@@ -122,8 +122,10 @@ def check_motionsheet_long_names() -> str:
         board = _board.Board(painter, "")
         cut = board.cut(names, 130.0)
         widest = max(board.width(name) for name in cut)
+        escaped = _board.Board(painter, "hero:").short("hero:footFBXASC046l")
     finally:
         painter.end()
+    assert escaped == "foot.l", escaped
     assert len(set(cut)) == len(names) and widest <= 130, cut
     return f"cut to {cut[0]} and still different"
 
