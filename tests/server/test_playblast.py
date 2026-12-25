@@ -7,7 +7,7 @@ from conftest import BridgeFactory
 from fake_bridge import FakeError
 from test_commands import Output, one_maya, run
 
-from bmaya_cli import commands, playblast
+from bmaya_cli import commands, sequence
 from bmaya_cli.cli import main
 from bmaya_cli.sessions import quoted
 
@@ -67,8 +67,8 @@ def test_chunks_grow_from_the_first_call_and_ffmpeg_joins_them(
         Path(command[-1]).write_bytes(b"GIF89a")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: "ffmpeg")
-    monkeypatch.setattr(playblast.subprocess, "run", fake_run)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(sequence.subprocess, "run", fake_run)
     target = tmp_path / "out" / "walk.gif"
     code, out, err = run(capsys, "playblast", str(target), "--clip", "walk", "--fit", "zombie")
     assert code == 0, err
@@ -100,8 +100,8 @@ def test_mp4_pads_to_even_size(
         ran.append(command)
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: "ffmpeg")
-    monkeypatch.setattr(playblast.subprocess, "run", fake_run)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: "ffmpeg")
+    monkeypatch.setattr(sequence.subprocess, "run", fake_run)
     assert run(capsys, "playblast", str(tmp_path / "walk.mp4"))[0] == 0
     assert "libx264" in ran[0] and "yuv420p" in ran[0]
     assert ran[0][ran[0].index("-vf") + 1].startswith("pad=")
@@ -115,7 +115,7 @@ def test_without_ffmpeg_the_frames_stay_beside_the_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     one_maya(home, make_bridge, {"render_frames": Renderer(total=5)})
-    monkeypatch.setattr(playblast.shutil, "which", lambda name: None)
+    monkeypatch.setattr(sequence.shutil, "which", lambda name: None)
     code, out, _ = run(capsys, "playblast", str(tmp_path / "walk.gif"))
     assert code == 0
     frames = tmp_path / "walk_frames"

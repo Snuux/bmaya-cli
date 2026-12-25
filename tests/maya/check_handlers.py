@@ -238,7 +238,7 @@ def check_get_viewport_screenshot() -> str:
 
 
 def check_render_frames() -> str:
-    from bmaya_bridge.handlers import viewport
+    from bmaya_bridge.handlers import _sequence
 
     folder = WORK_DIR / "frames"
     cmds.currentTime(3)
@@ -256,12 +256,12 @@ def check_render_frames() -> str:
     assert cmds.currentTime(query=True) == 3, "render_frames moved the current time"
     assert not cmds.file(query=True, modified=True), "render_frames marked the scene modified"
 
-    saved = viewport.SEQUENCE_SECONDS
-    viewport.SEQUENCE_SECONDS = 0.0
+    saved = _sequence.CHUNK_SECONDS
+    _sequence.CHUNK_SECONDS = 0.0
     try:
         hurried = call("render_frames", frames="1:5", count=5, folder=str(WORK_DIR / "rush"))
     finally:
-        viewport.SEQUENCE_SECONDS = saved
+        _sequence.CHUNK_SECONDS = saved
     assert hurried["rendered"] == 1, hurried
 
     nod = call("render_frames", clip="nod", folder=str(WORK_DIR / "nod"), max_size=200)
