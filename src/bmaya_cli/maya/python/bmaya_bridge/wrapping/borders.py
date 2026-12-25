@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.csgraph import connected_components
 
+from bmaya_bridge.wrapping.corners import corners, matched
 from bmaya_bridge.wrapping.evenness import stretch
 from bmaya_bridge.wrapping.mesh import Index, Points
 from bmaya_bridge.wrapping.net import Net
@@ -77,7 +78,8 @@ def hems(surface: Surface) -> list[Index]:
 
 @dataclass(frozen=True)
 class Led:
-    """Border vertices of the base, their places on the target's borders and its direction there."""
+    """Border vertices of the base, their places on the target's borders and its direction there,
+    0 at a corner."""
 
     vertices: Index
     places: Points
@@ -102,7 +104,11 @@ class Borders:
         self._near = np.inf if same_part else NEAR
         self._corners = [*rims(target), *hems(target)] if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
+        self._their_turns = (
+            [] if same_part else [corners(rim[:, :2], target.mesh.points) for rim in self._corners]
+        )
         self._pairs: list[tuple[int, int]] = []
+        self._turns: list[tuple[Index, Points]] = []
 
     def pair(self, x: Points) -> bool:
         """Settle which border goes to which, one to one, by where they lie now.
@@ -114,6 +120,14 @@ class Borders:
         open_ = [a for a in range(len(self._mine)) if a not in self.refused]
         found = pairs([x[self._mine[a]] for a in open_], self._theirs, self._near)
         self._pairs = [(open_[a], b) for a, b in found]
+        self._turns = (
+            []
+            if self._whole
+            else [
+                matched(corners(self._mine[a][:, :2], x), self._their_turns[b])
+                for a, b in self._pairs
+            ]
+        )
         return self._pairs != before
 
     def crushed(self, net: Net, x: Points) -> frozenset[int]:
@@ -147,7 +161,12 @@ class Borders:
         """The border vertices of the base that have a border of the target to go to."""
         ids_of = [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs]
         if not self._whole:
-            return self._lead(x, ids_of, [x[ids] for ids in ids_of])
+            led = self._lead(x, ids_of, [x[ids] for ids in ids_of])
+            for vertices, places in self._turns:
+                order = np.argsort(led.vertices)
+                at = order[np.searchsorted(led.vertices, vertices, sorter=order)]
+                led.places[at], led.along[at] = places, 0.0
+            return led
         # from far away the closest place of every vertex is one and the same corner, and the
         # border would shut: each looks from where it is once its border is put over the other
         seen = []
