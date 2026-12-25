@@ -158,9 +158,8 @@ def figure_of(graph: Graph) -> Figure | None:
     if len(found) != 4:
         return None
     nodes = [tip.node for tip in found]
-    is_hand = [bool(np.isin(np.argmin(graph.away(old)[nodes]), (0, 1))) for old in (*hands, *feet)]
     mine = [int(np.argmin(graph.away(old)[nodes])) for old in (*hands, *feet)]
-    if sorted(mine) != [0, 1, 2, 3] or not len(is_hand):
+    if sorted(mine) != [0, 1, 2, 3]:
         return None
 
     arm_tips, leg_tips = [found[k] for k in mine[:2]], [found[k] for k in mine[2:]]

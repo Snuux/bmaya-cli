@@ -65,10 +65,10 @@ POINT_LEGEND = (
 )
 PAIRS_PER_SHEET = 8
 LINE_MARGIN = 1.4
+"""How much of a mesh is drawn around a line, against its own size."""
 WHERE_MARGIN = 1.5
 """The tile with every pair of one side is this many times wider than its points lie apart: the
 names stand beside the points and must stay inside."""
-"""How much of a mesh is drawn around a line, against its own size."""
 OVERVIEW_VIEWS = ("front", "right", "back")
 
 
