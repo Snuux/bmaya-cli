@@ -86,6 +86,7 @@ class Borders:
 
     def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
         self._mine = mine
+        self._whole = same_part
         self._near = np.inf if same_part else NEAR
         self._corners = [*rims(target), *hems(target)] if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
@@ -109,20 +110,31 @@ class Borders:
 
     def find(self, x: Points) -> Led:
         """The border vertices of the base that have a border of the target to go to."""
-        return self._lead(x, [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs])
+        ids_of = [np.unique(self._mine[a][:, :2]) for a, _ in self._pairs]
+        if not self._whole:
+            return self._lead(x, ids_of, [x[ids] for ids in ids_of])
+        # from far away the closest place of every vertex is one and the same corner, and the
+        # border would shut: each looks from where it is once its border is put over the other
+        seen = []
+        for (a, b), ids in zip(self._pairs, ids_of):  # noqa: B905
+            mine, theirs = x[self._mine[a]], self._theirs[b]
+            grown = _lengths([theirs])[0] / max(_lengths([mine])[0], 1e-30)
+            seen.append(_middle(theirs) + grown * (x[ids] - _middle(mine)))
+        return self._lead(x, ids_of, seen)
 
     def past(self, x: Points, beside: Index, corners: Index) -> Led:
         """The vertices out of `beside` past a border where the base ends too: nothing of it
         belongs there. `corners` are of the target's triangle next to each."""
         ends = [np.unique(self._corners[b][:, :2]) for _, b in self._pairs]
-        return self._lead(x, [beside[np.isin(corners, end).any(axis=1)] for end in ends])
+        ids_of = [beside[np.isin(corners, end).any(axis=1)] for end in ends]
+        return self._lead(x, ids_of, [x[ids] for ids in ids_of])
 
-    def _lead(self, x: Points, ids_of: list[Index]) -> Led:
+    def _lead(self, x: Points, ids_of: list[Index], seen: list[Points]) -> Led:
         vertices, places = [np.zeros(0, dtype=np.int64)], [np.zeros((0, 3))]
         along = [np.zeros((0, 3))]
-        for (_, b), ids in zip(self._pairs, ids_of):  # noqa: B905
+        for (_, b), ids, from_ in zip(self._pairs, ids_of, seen):  # noqa: B905
             rim = self._theirs[b]
-            place, edge = _closest(x[ids], rim)
+            place, edge = _closest(from_, rim)
             vertices.append(ids)
             places.append(place)
             along.append(_unit(rim[edge, 1] - rim[edge, 0]))
@@ -152,6 +164,12 @@ def _pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list
 def _lengths(borders: list[Points]) -> NDArray[np.float64]:
     """Of every border, given as the places of its edges (m, 3, 3)."""
     return np.array([np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1).sum() for rim in borders])
+
+
+def _middle(rim: Points) -> Points:
+    """Of a border given as the places of its edges, each edge by its length."""
+    long = np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1)
+    return np.asarray(long @ (0.5 * (rim[:, 0] + rim[:, 1])) / max(long.sum(), 1e-30))
 
 
 def _off(rim: Points) -> Points:
