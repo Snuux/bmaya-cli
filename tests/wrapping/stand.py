@@ -26,6 +26,7 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE.parent), str(ROOT / "src" / "bmaya_cli" / "maya" / "python")]
 
 import numpy as np  # noqa: E402
+from bmaya_bridge import power  # noqa: E402
 from bmaya_bridge.wrapping.asked import Marks, Masks  # noqa: E402
 from bmaya_bridge.wrapping.engine import left_free  # noqa: E402
 from bmaya_bridge.wrapping.landmarks import hints  # noqa: E402
@@ -149,6 +150,7 @@ def work(
     pipe: Connection,
 ) -> None:
     """Runs in a process of its own: says when the case is ready, then sends its numbers."""
+    power.full_speed()
     case = CASES[name]() if entry is None else load(folder, entry)
     own = None if case.answer is None else score(case, case.answer)
     limits = limits_of(case, own)
