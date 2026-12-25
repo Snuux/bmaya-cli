@@ -355,6 +355,25 @@ def check_motion_picks_and_saves() -> str:
     return f"csv with {len(rows[0])} columns, json, metres"
 
 
+def check_motion_says_when_a_file_cannot_be_written() -> str:
+    build_skeleton()
+    key_walk()
+    folder = WORK_DIR / "held"
+    folder.mkdir()
+    for name in ("walk.csv", "walk.json"):
+        target = folder / name
+        target.write_text("before", encoding="utf-8")
+        with open(target, encoding="utf-8"):
+            path = str(target).replace("\\", "/")
+            expect_error("get_motion", "another program", names="hips", save=path)
+        assert target.read_text(encoding="utf-8") == "before"
+    inside = str(folder / "walk.csv" / "deeper.json").replace("\\", "/")
+    expect_error("get_motion", "Cannot write", names="hips", save=inside)
+    left = sorted(path.name for path in folder.iterdir())
+    assert left == ["walk.csv", "walk.json"], left
+    return "a file held open keeps what it had and leaves nothing beside it"
+
+
 def row_after(words: list[str], name: str, head: str) -> list[str]:
     """The cells of a table's row: they are written one after another, the name first."""
     at = words.index(name, words.index(head))
@@ -441,6 +460,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion rest from the skin", check_motion_rest_from_the_skin),
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
     ("motion picks and saves", check_motion_picks_and_saves),
+    ("motion file held open", check_motion_says_when_a_file_cannot_be_written),
     ("motion sheet says the same", check_motion_sheet_says_the_same),
     ("motion sheet refuses", check_motion_sheet_refuses),
 ]

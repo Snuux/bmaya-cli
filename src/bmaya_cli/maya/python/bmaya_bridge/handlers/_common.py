@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import Any, TextIO
 
 import maya.api.OpenMaya as om
 from maya import cmds
@@ -78,6 +79,28 @@ def source_of(plug: str) -> str:
         plug, source=True, destination=False, plugs=True, skipConversionNodes=True
     )
     return found[0] if found else ""
+
+
+@contextlib.contextmanager
+def written(path: str) -> Iterator[TextIO]:
+    """A text file to write to that takes the place of the one at `path` only when it is whole."""
+    partial = path + ".partial"
+    folder = os.path.dirname(path)
+    try:
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(partial, "w", encoding="utf-8", newline="") as handle:
+            yield handle
+        os.replace(partial, path)
+    except OSError as exc:
+        raise BridgeError(
+            f"Cannot write {path}: {exc.strerror}.",
+            hint="The file may be open in another program or its folder may be read-only. "
+            "Close it, or name another file.",
+        ) from exc
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
 
 
 def text_param(params: dict[str, Any], key: str) -> str:

@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing, rnd
+from bmaya_bridge.handlers._common import listing, rnd, written
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -294,14 +294,9 @@ def summary(measured: Measured) -> dict[str, Any]:
 
 
 def save(report: Report, path: str) -> dict[str, Any]:
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    partial = path + ".partial"
-    with open(partial, "w", encoding="utf-8", newline="") as handle:
+    with written(path) as handle:
         if path.lower().endswith(".csv"):
             csv.writer(handle, lineterminator="\n").writerows(motionreport.table(report))
         else:
             json.dump(motionreport.to_dict(report), handle, separators=(",", ":"))
-    os.replace(partial, path)
     return {"path": path, "size": os.path.getsize(path), "frames": len(report.frames)}

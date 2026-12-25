@@ -21,6 +21,7 @@ from bmaya_bridge.handlers._common import (
     select_only,
     short_name,
     text_param,
+    written,
 )
 from bmaya_bridge.handlers._skin import (
     AXES,
@@ -180,13 +181,8 @@ def save_skin_weights(params: dict[str, Any]) -> dict[str, Any]:
         "max_influences": cmds.getAttr(cluster + ".maxInfluences"),
         "weights": [skinweights.rounded_row(row) for row in skin.rows],
     }
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    partial = path + ".partial"
-    with open(partial, "w", encoding="utf-8") as handle:
+    with written(path) as handle:
         json.dump(data, handle, separators=(",", ":"))
-    os.replace(partial, path)
     found = skinweights.survey(skin.rows, skin.names, BUDGET)
     return {
         "path": path,
