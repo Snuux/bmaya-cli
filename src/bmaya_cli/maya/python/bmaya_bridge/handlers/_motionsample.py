@@ -197,7 +197,7 @@ def contacts_beside(compared: Comparison) -> list[list[Beside]]:
                 Beside(),
                 Beside(ranged(percent, 0, "%"), "share" in entry.get("outside", [])),
                 Beside(", ".join(stands) if len(stands) <= 2 else f"{len(stands)} times"),
-                numbers_beside(entry, ["slide"], 2),
+                numbers_beside(entry, ["slide"], match.lengths),
             ]
         )
     return under

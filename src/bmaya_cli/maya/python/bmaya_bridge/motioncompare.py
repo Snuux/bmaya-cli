@@ -23,9 +23,12 @@ from bmaya_bridge.motionreport import (
     Contact,
     Joint,
     Report,
-    contact_entry,
-    cycle_entry,
+    contact_numbers,
+    cycle_numbers,
+    entry_digits,
     joint_entry,
+    joint_numbers,
+    shown,
 )
 from bmaya_bridge.skeleton import Vec, length, listing, rounded, sub
 
@@ -100,7 +103,7 @@ class JointMatch(NamedTuple):
     was not shifted."""
 
     joint: Joint
-    entries: list[dict[str, Any]]
+    numbers: list[dict[str, float]]
     names: list[str]
     shifts: list[float | None]
     angle: Band
@@ -109,10 +112,11 @@ class JointMatch(NamedTuple):
 
 class ContactMatch(NamedTuple):
     """A contact of the clip with its pairs; `planted` lists the frames of the clip at which it
-    stands in at least half of the samples."""
+    stands in at least half of the samples, `lengths` is how many decimals its lengths have."""
 
     contact: Contact
-    entries: list[dict[str, Any]]
+    numbers: list[dict[str, float]]
+    lengths: int
     planted: list[tuple[float, float]]
 
 
@@ -260,7 +264,7 @@ def skeleton_of(report: Report, other: Report, pairs: list[Joint | None]) -> str
     if not in_axes:
         named_alike = all(bare(ours.name) == bare(theirs.name) for ours, theirs in both)
         return "bones" if named_alike else ""
-    if "built" not in (report.rest, other.rest) and same_bones(at_rest):
+    if "built" not in report.rest + other.rest and same_bones(at_rest):
         return "rest"
     return "bones" if same_bones(in_axes) else ""
 
@@ -457,7 +461,7 @@ def match_joint(report: Report, aligned: list[Aligned], index: int) -> JointMatc
         return None
     return JointMatch(
         report.joints[index],
-        [joint_entry(joint, each.sample.report.frames) for each, joint in known],
+        [joint_numbers(joint, each.sample.report.frames) for each, joint in known],
         [joint.name if joint else "" for _, joint in pairs],
         [None if each.same_skeleton or not joint else each.shifts[index] for each, joint in pairs],
         band([read(joint.angle, each.sample.report.frames, each.timing) for each, joint in known]),
@@ -481,25 +485,31 @@ def match_contact(report: Report, aligned: list[Aligned], index: int) -> Contact
     frames = report.frames
     return ContactMatch(
         report.contacts[index],
-        [contact_entry(contact) for _, contact in known],
+        [contact_numbers(contact) for _, contact in known],
+        entry_digits(report.unit),
         [(frames[run[0]], frames[run[-1]]) for run in index_runs(standing)],
     )
 
 
-def against(own: dict[str, Any], entries: list[dict[str, Any]], alone: bool) -> dict[str, Any]:
+def against(
+    own: dict[str, float], samples: list[dict[str, float]], alone: bool, lengths: int = 2
+) -> dict[str, Any]:
     """The numbers of the samples beside those of the clip: one of a sample that is `alone`,
     else the lowest and the highest, and the names of those the clip is out of."""
-    ranges = {}
+    lowest = {}
+    highest = {}
     outside = []
     for name, (least, share) in SLACK.items():
-        values = [entry[name] for entry in entries if name in entry]
+        values = [numbers[name] for numbers in samples if name in numbers]
         if name not in own or not values:
             continue
-        low, high = min(values), max(values)
-        ranges[name] = low if alone else [low, high]
+        low, high = lowest[name], highest[name] = min(values), max(values)
         room = max(least, share * max(abs(low), abs(high)))
         if not low - room <= own[name] <= high + room:
             outside.append(name)
+    ranges = shown(lowest, lengths)
+    if not alone:
+        ranges = {name: [low, shown(highest, lengths)[name]] for name, low in ranges.items()}
     return {"sample": ranges, **({"outside": outside} if outside else {})}
 
 
@@ -530,11 +540,11 @@ def joint_against(match: JointMatch, frames: list[float], alone: bool) -> dict[s
     if any(shift is not None for shift in match.shifts):
         shifts = [None if shift is None else rounded(shift, 1) for shift in match.shifts]
         entry["shift"] = shifts[0] if alone else shifts
-    return {**entry, **against(own, match.entries, alone)}
+    return {**entry, **against(joint_numbers(joint, frames), match.numbers, alone)}
 
 
 def contact_against(match: ContactMatch, alone: bool) -> dict[str, Any]:
-    entry = against(contact_entry(match.contact), match.entries, alone)
+    entry = against(contact_numbers(match.contact), match.numbers, alone, match.lengths)
     entry["sample"]["planted"] = [
         [rounded(first, FRAME_DIGITS), rounded(last, FRAME_DIGITS)] for first, last in match.planted
     ]
@@ -544,9 +554,10 @@ def contact_against(match: ContactMatch, alone: bool) -> dict[str, Any]:
 def cycle_against(report: Report, compared: Comparison) -> dict[str, Any]:
     assert report.cycle
     others = [aligned.sample.report for aligned in compared.aligned]
-    entries = [cycle_entry(other.cycle, bool(other.contacts)) for other in others if other.cycle]
-    own = cycle_entry(report.cycle, bool(report.contacts))
-    return against(own, entries, len(compared.aligned) == 1)
+    samples = [cycle_numbers(other.cycle, bool(other.contacts)) for other in others if other.cycle]
+    own = cycle_numbers(report.cycle, bool(report.contacts))
+    digits = entry_digits(report.unit)
+    return against(own, samples, len(compared.aligned) == 1, digits)
 
 
 def sample_entry(aligned: Aligned, report: Report) -> dict[str, Any]:

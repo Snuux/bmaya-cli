@@ -67,19 +67,21 @@ bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save walk.csv
 | `contacts` | Per contact the frames it stands (`planted`), the `share` of the time it stands, and `slide`: how far it slipped in one stance, in scene units. |
 | `cycle` | With `--loop`: length in frames and seconds, the `stride`, the `leg` length at rest and `stride_to_leg`. A clip that repeats the cycle several times gives one cycle. |
 
-A clip without a cycle or without contacts has no such fields.
+A clip without a cycle or without contacts has no such fields. All the frames you name are measured, also those outside every clip; only the step from one clip into the next is not compared.
 
 Which joints: the legs of the `--contacts` (hip, knee, ankle, and the tilt of the foot against the ground), else up to 8 joints that turn most. `--joints upperarm_r,lowerarm_r` names others; `*` and `?` work.
 
 What an angle means:
 
-- 0 is the rest pose. `rest` in the reply says where that pose comes from: `bind`, the pose the skin was bound in; `zero`, all rotate values at 0; `built`, for a skeleton that has neither, a pose made up from its bones: limbs straight down, feet flat on the ground.
+- 0 is the rest pose. `rest` in the reply says where that pose comes from: `bind`, the pose the skin was bound in; `zero`, all rotate values at 0; `built`, for a skeleton that has neither, a pose made up from its bones: limbs straight down, feet flat on the ground. With joints of several skeletons it names each of them: `bind, zero`.
 - Bending is positive: a knee or an elbow that bends, a thigh or an arm that swings forward, toes that come up, a back or a head that leans forward. For the foot against the ground, heel up is positive.
 - The angle comes from the world poses, so it is the same whichever way the local axes point, and whether keys, IK or a constraint turn the joint. Left and right read alike.
 - A joint that turns about several axes gives the part of its turn about its bending axis. The JSON file has the whole turn as well.
 - With a `built` rest pose legs read as well as with a real one, elbows less: an elbow whose arm is rolled can read up to about 15 degrees too little. A skeleton with its skin or its joint orients does not have this.
 
 A foot stands from heel strike to toe-off: the point under the ankle and the joints below it are judged together, so name the ankle joint and the toe joint is taken along. `slide` follows the point the foot stands on, so rolling over the toe is no slip, and for a cycle in place the treadmill speed is taken off. The frame a foot lands in is not counted. `foot_slide` names the slips that get further than 2 % of `size`; its `slide` counts the frames of the issue only.
+
+The ground is where a foot comes to rest, so a walk up stairs or a slope through the world has the same stances as one on a flat floor. A leg that is over the other one from the first frame to the last does not stand. In a fall, where both feet are in the air all the time, their lowest place passes for the ground: leave `--contacts` out.
 
 `--save FILE.csv` writes a row per frame. The column names carry the unit: `calf_l_deg`, `calf_l_deg_s`, `foot_l_ground_deg`, `foot_l_height_cm`, `foot_l_slide_cm`, `foot_l_planted` (1 or 0), `phase` (0 to 1 from the landing of the first contact). `--save FILE.json` writes the whole report, with the legs seen from the side and the issues. Neither needs Maya or bmaya to read.
 

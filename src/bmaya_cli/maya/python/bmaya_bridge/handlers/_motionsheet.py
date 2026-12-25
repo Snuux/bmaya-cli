@@ -153,10 +153,8 @@ def draw_footer(board: Board, report: Report, compared: Comparison | None) -> No
     seconds = (report.frames[-1] - report.frames[0]) / report.fps
     facts: list[tuple[str, list[str]]] = [(f"length {text_number(seconds)} s", [])]
     if report.cycle:
-        cycle = {
-            name: text_number(value)
-            for name, value in motionreport.cycle_entry(report.cycle, bool(report.contacts)).items()
-        }
+        entry = motionreport.cycle_entry(report.cycle, bool(report.contacts), report.unit)
+        cycle = {name: text_number(value) for name, value in entry.items()}
         length = f"cycle {cycle['frames']} frames, {cycle['seconds']} s"
         facts = [(length, ["frames", "seconds"])]
         if "leg" in cycle:
@@ -533,10 +531,10 @@ def draw_contact_table(
     heads = ["Contact", "on the ground", "frames", f"slide, {report.unit}"]
     rows = []
     for contact in report.contacts:
-        entry = motionreport.contact_entry(contact)
+        entry = motionreport.contact_entry(contact, report.unit)
         stands = [frame_range(first, last) for first, last in entry["planted"]]
         frames = ", ".join(stands) if len(stands) <= 2 else f"{len(stands)} times"
-        slide = fixed(entry["slide"], 2)
+        slide = fixed(entry["slide"], motionreport.entry_digits(report.unit))
         rows.append([board.short(contact.name), f"{entry['share']:.0%}", frames, slide])
     beside = contacts_beside(compared) if compared else None
     draw_table(board, rect, heads, [96.0, 118.0, 76.0], rows, beside)

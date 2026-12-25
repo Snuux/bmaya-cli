@@ -349,10 +349,79 @@ def check_motion_picks_and_saves() -> str:
     cmds.currentUnit(linear="m")
     metres = call("get_motion", names="hips", loop=True, contacts="foot_l,foot_r")
     cmds.currentUnit(linear="cm")
-    assert metres["cycle"]["leg"] == 0.8 and metres["unit"] == "m", metres["cycle"]
+    assert metres["cycle"]["leg"] == 0.8002 and metres["unit"] == "m", metres["cycle"]
     expect_error("get_motion", "--frames A:B", names="hips", frames="0:24:6", joints="calf_l")
     expect_error("get_motion", "bmaya scene", names="hips", joints="nobody")
     return f"csv with {len(rows[0])} columns, json, metres"
+
+
+def check_motion_says_when_a_file_cannot_be_written() -> str:
+    build_skeleton()
+    key_walk()
+    folder = WORK_DIR / "held"
+    folder.mkdir()
+    for name in ("walk.csv", "walk.json"):
+        target = folder / name
+        target.write_text("before", encoding="utf-8")
+        with open(target, encoding="utf-8"):
+            path = str(target).replace("\\", "/")
+            expect_error("get_motion", "another program", names="hips", save=path)
+        assert target.read_text(encoding="utf-8") == "before"
+    inside = str(folder / "walk.csv" / "deeper.json").replace("\\", "/")
+    expect_error("get_motion", "Cannot write", names="hips", save=inside)
+    left = sorted(path.name for path in folder.iterdir())
+    assert left == ["walk.csv", "walk.json"], left
+    return "a file held open keeps what it had and leaves nothing beside it"
+
+
+def check_motion_rest_of_every_skeleton() -> str:
+    build_skeleton()
+    mesh = cmds.polyCube(width=30, height=120, depth=10)[0]
+    cmds.move(0, 60, 0, mesh)
+    cmds.skinCluster("hips", "thigh_l", "calf_l", mesh, toSelectedBones=True)
+    key_walk()
+    door = cmds.group(empty=True, name="door", parent=cmds.group(empty=True, name="frame"))
+    cmds.setKeyframe(door, attribute="rotateY", time=0, value=0)
+    cmds.setKeyframe(door, attribute="rotateY", time=10, value=-90)
+    asked = {"names": "hips", "frames": "0:24"}
+    rests = {
+        joints: call("get_motion", joints=joints, **asked)["joints"]["rest"]
+        for joints in ("calf_l", "door", "calf_l,door", "door,calf_l")
+    }
+    assert rests.pop("calf_l") == "bind" and rests.pop("door") == "zero", rests
+    assert set(rests.values()) == {"bind, zero"}, rests
+    return "a knee and a door say both poses they count from"
+
+
+def check_motion_measures_the_whole_range() -> str:
+    build_skeleton()
+    key_walk()
+    asked = {"loop": True, "contacts": "foot_l,foot_r"}
+    plain = saved("whole.json", **asked)
+    added = call("edit_clip", name="part", add="6:12")
+    assert added["range"] == [6, 12], added
+    parted = saved("parted.json", **asked)
+    for name in ("joints", "contacts", "cycle"):
+        assert parted[name] == plain[name], name
+    return "a clip over a part of the range changes no number"
+
+
+def check_motion_in_metres() -> str:
+    build_skeleton()
+    key_walk()
+    asked = {"names": "hips", "loop": True, "contacts": "foot_l,foot_r"}
+    cm = call("get_motion", **asked)
+    cmds.currentUnit(linear="m")
+    metres = call("get_motion", **asked)
+    cmds.currentUnit(linear="cm")
+    for foot in ("foot_l", "foot_r"):
+        for name in ("slide", "lowest"):
+            here, there = metres["contacts"][foot][name], cm["contacts"][foot][name]
+            assert abs(100.0 * here - there) < 0.011, (foot, name, here, there)
+    assert abs(100.0 * metres["cycle"]["leg"] - cm["cycle"]["leg"]) < 0.011, metres["cycle"]
+    walked = [report["nodes"]["items"][0]["path"] for report in (metres, cm)]
+    assert abs(100.0 * walked[0] - walked[1]) < 0.011, walked
+    return f"a slide of {metres['contacts']['foot_l']['slide']} m is not rounded away"
 
 
 def row_after(words: list[str], name: str, head: str) -> list[str]:
@@ -441,6 +510,10 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("motion rest from the skin", check_motion_rest_from_the_skin),
     ("motion without cycle or contacts", check_motion_without_cycle_or_contacts),
     ("motion picks and saves", check_motion_picks_and_saves),
+    ("motion file held open", check_motion_says_when_a_file_cannot_be_written),
+    ("motion rest of every skeleton", check_motion_rest_of_every_skeleton),
+    ("motion whole range", check_motion_measures_the_whole_range),
+    ("motion in metres", check_motion_in_metres),
     ("motion sheet says the same", check_motion_sheet_says_the_same),
     ("motion sheet refuses", check_motion_sheet_refuses),
 ]

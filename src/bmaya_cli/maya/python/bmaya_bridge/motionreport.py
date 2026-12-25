@@ -9,12 +9,23 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
-from bmaya_bridge.skeleton import rounded
+from bmaya_bridge.skeleton import CM_PER_UNIT, length_digits, rounded
 
 FORMAT = "bmaya-motion"
 VERSION = 2
 CURVE_DIGITS = 4
 FRAME_DIGITS = 3
+DIGITS = {
+    "min": 1,
+    "max": 1,
+    "peak_speed": 0,
+    "peak_at": FRAME_DIGITS,
+    "share": 2,
+    "frames": FRAME_DIGITS,
+    "seconds": 3,
+    "stride_to_leg": 2,
+}
+"""Decimals of the numbers of an entry; the others are lengths."""
 
 Quat = tuple[float, float, float, float]
 Vec = tuple[float, float, float]
@@ -89,7 +100,8 @@ class Cycle(NamedTuple):
 
 
 class Report(NamedTuple):
-    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+    """`rest` says which pose the angles count from: "bind", "zero" or "built", or several of
+    them, as in "bind, zero", when the joints are on more than one skeleton."""
 
     scene: str
     clip: str
@@ -105,20 +117,33 @@ class Report(NamedTuple):
     issues: list[dict[str, Any]]
 
 
+def entry_digits(unit: str) -> int:
+    """Decimals an entry shows of a length."""
+    return length_digits(CM_PER_UNIT[unit])
+
+
+def curve_digits(unit: str) -> int:
+    """Decimals of a curve of lengths: two more than an entry shows."""
+    return entry_digits(unit) + 2
+
+
+def rounds(values: list[float], digits: int) -> list[float]:
+    return [round(value, digits) for value in values]
+
+
 def settled(report: Report) -> Report:
     """The report with its curves rounded once, so that the reply, the sheet and the saved files
     all count from the same numbers."""
-
-    def rounds(values: list[float]) -> list[float]:
-        return [round(value, CURVE_DIGITS) for value in values]
-
+    fine = curve_digits(report.unit)
     return report._replace(
         joints=[
-            joint._replace(angle=rounds(joint.angle), speed=rounds(joint.speed))
+            joint._replace(
+                angle=rounds(joint.angle, CURVE_DIGITS), speed=rounds(joint.speed, CURVE_DIGITS)
+            )
             for joint in report.joints
         ],
         contacts=[
-            contact._replace(height=rounds(contact.height), slide=rounds(contact.slide))
+            contact._replace(height=rounds(contact.height, fine), slide=rounds(contact.slide, fine))
             for contact in report.contacts
         ],
     )
@@ -139,41 +164,56 @@ def in_unit(report: Report, unit: str, factor: float) -> Report:
     return report._replace(unit=unit, contacts=contacts, cycle=cycle)
 
 
-def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
+def joint_numbers(joint: Joint, frames: list[float]) -> dict[str, float]:
     fastest = max(range(len(frames)), key=lambda index: abs(joint.speed[index]))
     return {
-        "name": joint.name,
-        "against": "ground" if joint.kind == "ground" else joint.parent or "world",
-        "min": rounded(min(joint.angle), 1),
-        "max": rounded(max(joint.angle), 1),
-        "peak_speed": rounded(abs(joint.speed[fastest]), 0),
-        "peak_at": rounded(frames[fastest], FRAME_DIGITS),
+        "min": min(joint.angle),
+        "max": max(joint.angle),
+        "peak_speed": abs(joint.speed[fastest]),
+        "peak_at": frames[fastest],
     }
 
 
-def contact_entry(contact: Contact) -> dict[str, Any]:
+def contact_numbers(contact: Contact) -> dict[str, float]:
+    return {"share": contact.share, "slide": max(contact.slide)}
+
+
+def cycle_numbers(cycle: Cycle, stands: bool) -> dict[str, float]:
+    """The numbers of a cycle; `stands` says that something in it touches the ground."""
+    numbers = {"frames": cycle.frames, "seconds": cycle.seconds}
+    if cycle.stride or stands:
+        numbers["stride"] = cycle.stride
+    if cycle.leg:
+        numbers["leg"] = cycle.leg
+        numbers["stride_to_leg"] = cycle.stride / cycle.leg
+    return numbers
+
+
+def shown(numbers: dict[str, float], lengths: int) -> dict[str, Any]:
+    """The numbers as they go out; `lengths` is how many decimals a length has."""
+    return {name: rounded(value, DIGITS.get(name, lengths)) for name, value in numbers.items()}
+
+
+def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
+    return {
+        "name": joint.name,
+        "against": "ground" if joint.kind == "ground" else joint.parent or "world",
+        **shown(joint_numbers(joint, frames), 2),
+    }
+
+
+def contact_entry(contact: Contact, unit: str) -> dict[str, Any]:
     return {
         "planted": [
             [rounded(first, FRAME_DIGITS), rounded(last, FRAME_DIGITS)]
             for first, last in contact.planted
         ],
-        "share": rounded(contact.share, 2),
-        "slide": rounded(max(contact.slide), 2),
+        **shown(contact_numbers(contact), entry_digits(unit)),
     }
 
 
-def cycle_entry(cycle: Cycle, stands: bool) -> dict[str, Any]:
-    """The numbers of a cycle; `stands` says that something in it touches the ground."""
-    entry = {
-        "frames": rounded(cycle.frames, FRAME_DIGITS),
-        "seconds": rounded(cycle.seconds, 3),
-    }
-    if cycle.stride or stands:
-        entry["stride"] = rounded(cycle.stride, 2)
-    if cycle.leg:
-        entry["leg"] = rounded(cycle.leg, 2)
-        entry["stride_to_leg"] = rounded(cycle.stride / cycle.leg, 2)
-    return entry
+def cycle_entry(cycle: Cycle, stands: bool, unit: str) -> dict[str, Any]:
+    return shown(cycle_numbers(cycle, stands), entry_digits(unit))
 
 
 def to_dict(report: Report) -> dict[str, Any]:
@@ -195,23 +235,26 @@ def table(report: Report) -> list[list[str | float]]:
     """A header and one row per frame, each column with its unit in its name."""
     columns: dict[str, list[float]] = {
         "frame": report.frames,
-        "time_s": [(at - report.frames[0]) / report.fps for at in report.frames],
+        "time_s": rounds(
+            [(at - report.frames[0]) / report.fps for at in report.frames], CURVE_DIGITS
+        ),
     }
     if report.cycle:
-        columns["phase"] = report.cycle.phase
+        columns["phase"] = rounds(report.cycle.phase, CURVE_DIGITS)
+    fine = curve_digits(report.unit)
     for joint in report.joints:
         name = column(joint.name) + ("_ground" if joint.kind == "ground" else "")
-        columns[f"{name}_deg"] = joint.angle
-        columns[f"{name}_deg_s"] = joint.speed
+        columns[f"{name}_deg"] = rounds(joint.angle, CURVE_DIGITS)
+        columns[f"{name}_deg_s"] = rounds(joint.speed, CURVE_DIGITS)
     for contact in report.contacts:
         name = column(contact.name)
-        columns[f"{name}_height_{report.unit}"] = contact.height
-        columns[f"{name}_slide_{report.unit}"] = contact.slide
+        columns[f"{name}_height_{report.unit}"] = rounds(contact.height, fine)
+        columns[f"{name}_slide_{report.unit}"] = rounds(contact.slide, fine)
         columns[f"{name}_planted"] = [
             int(any(first <= at <= last for first, last in contact.planted)) for at in report.frames
         ]
     rows = zip(*columns.values(), strict=True)
-    return [list(columns), *([round(value, CURVE_DIGITS) for value in row] for row in rows)]
+    return [list(columns), *(list(row) for row in rows)]
 
 
 def from_dict(data: dict[str, Any]) -> Report:

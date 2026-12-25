@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing, rnd, unit_per_cm
+from bmaya_bridge.handlers._common import listing, rnd, unit_per_cm, written
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -22,6 +22,7 @@ from bmaya_bridge.jointmotion import (
     default_joints,
     joint_angles,
     limb,
+    read_rig,
     stands,
 )
 from bmaya_bridge.motioncheck import Setup, Track, Vec, reference_size
@@ -236,20 +237,22 @@ def measure(
 
     picked = asked
     if not picked:
-        legs = [path for path in contacts if len(limb(legged, rest, path)) > 1]
+        rig = read_rig(legged, rest, setup.up, contacts)
+        legs = [path for path in contacts if len(limb(rig, path)) > 1]
         known = [path for path in candidates if path in skeleton]
-        picked = default_joints(skeleton, rest, legs, known)
+        picked = default_joints(skeleton, rig, legs, known)
 
     joints = []
     bodies = []
-    counted_from = ZERO
+    counted_from: list[str] = []
     for (nodes, places, standing), source in zip(parts, sources, strict=True):
         here = [path for path in picked if path in nodes and skeleton[path] is nodes[path]]
         if not here:
             continue
         joints += joint_angles(nodes, places, here, standing, setup, loop)
         bodies.append(Body(nodes, places, here, standing))
-        counted_from = source
+        if source not in counted_from:
+            counted_from.append(source)
     ground = gait.measure(legged, rest, contacts, setup, loop)
 
     scene = cmds.file(query=True, sceneName=True, shortName=True)
@@ -263,7 +266,7 @@ def measure(
         setup.fps,
         setup.frames,
         loop,
-        counted_from,
+        ", ".join(counted_from) or ZERO,
         joints,
         ground.contacts,
         ground.cycle,
@@ -276,6 +279,7 @@ def summary(measured: Measured) -> dict[str, Any]:
     """What the reply says of the report: `joints`, `contacts` by name, `cycle`; each only when
     there is something to say."""
     report = measured.report
+    digits = motionreport.entry_digits(report.unit)
     out: dict[str, Any] = {}
     if report.joints:
         entries = [motionreport.joint_entry(joint, report.frames) for joint in report.joints]
@@ -283,27 +287,22 @@ def summary(measured: Measured) -> dict[str, Any]:
     if report.contacts:
         out["contacts"] = {
             contact.name: {
-                "lowest": rnd(min(contact.height), 2),
-                **motionreport.contact_entry(contact),
+                "lowest": rnd(min(contact.height), digits),
+                **motionreport.contact_entry(contact, report.unit),
             }
             for contact in report.contacts
         }
         speed = length(measured.belt) * unit_per_cm() * report.fps
-        out["contacts"]["treadmill_speed"] = rnd(speed, 2)
+        out["contacts"]["treadmill_speed"] = rnd(speed, digits)
     if report.cycle:
-        out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts))
+        out["cycle"] = motionreport.cycle_entry(report.cycle, bool(report.contacts), report.unit)
     return out
 
 
 def save(report: Report, path: str) -> dict[str, Any]:
-    folder = os.path.dirname(path)
-    if folder:
-        os.makedirs(folder, exist_ok=True)
-    partial = path + ".partial"
-    with open(partial, "w", encoding="utf-8", newline="") as handle:
+    with written(path) as handle:
         if path.lower().endswith(".csv"):
             csv.writer(handle, lineterminator="\n").writerows(motionreport.table(report))
         else:
             json.dump(motionreport.to_dict(report), handle, separators=(",", ":"))
-    os.replace(partial, path)
     return {"path": path, "size": os.path.getsize(path), "frames": len(report.frames)}

@@ -2738,6 +2738,9 @@ def check_save_skin_weights() -> str:
         assert data["mesh"] == "arm_r" and len(data["weights"]) == 156, sorted(data)
         assert worst_gap(data["weights"], skin_rows("arm_r")) < 1e-6
         expect_error("save_skin_weights", "no skin", name="skin_plain", path=str(target))
+        with open(target, encoding="utf-8"):
+            expect_error("save_skin_weights", "another program", name="arm_r", path=str(target))
+        assert not Path(str(target) + ".partial").exists()
     finally:
         cmds.delete(made)
     return f"{saved['size']} bytes, rows match the cluster to 1e-6"

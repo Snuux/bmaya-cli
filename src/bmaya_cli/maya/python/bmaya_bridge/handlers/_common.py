@@ -1,14 +1,16 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 from collections.abc import Iterable, Iterator
-from typing import Any
+from typing import Any, TextIO
 
 import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.skeleton import CM_PER_UNIT
 
 FPS_BY_UNIT = {
     "game": 15.0,
@@ -18,18 +20,6 @@ FPS_BY_UNIT = {
     "show": 48.0,
     "palf": 50.0,
     "ntscf": 60.0,
-}
-
-
-CM_PER_UNIT = {
-    "mm": 0.1,
-    "cm": 1.0,
-    "m": 100.0,
-    "km": 100000.0,
-    "in": 2.54,
-    "ft": 30.48,
-    "yd": 91.44,
-    "mi": 160934.4,
 }
 
 
@@ -78,6 +68,28 @@ def source_of(plug: str) -> str:
         plug, source=True, destination=False, plugs=True, skipConversionNodes=True
     )
     return found[0] if found else ""
+
+
+@contextlib.contextmanager
+def written(path: str) -> Iterator[TextIO]:
+    """A text file to write to that takes the place of the one at `path` only when it is whole."""
+    partial = path + ".partial"
+    folder = os.path.dirname(path)
+    try:
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+        with open(partial, "w", encoding="utf-8", newline="") as handle:
+            yield handle
+        os.replace(partial, path)
+    except OSError as exc:
+        raise BridgeError(
+            f"Cannot write {path}: {exc.strerror}.",
+            hint="The file may be open in another program or its folder may be read-only. "
+            "Close it, or name another file.",
+        ) from exc
+    finally:
+        if os.path.exists(partial):
+            os.remove(partial)
 
 
 def text_param(params: dict[str, Any], key: str) -> str:

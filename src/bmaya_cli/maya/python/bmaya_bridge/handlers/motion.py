@@ -283,7 +283,7 @@ def world_values(
     for path in nodes:
         positions = tracks[path].positions
         table[tracks[path].name] = {
-            axis: [motioncheck.rnd(positions[i][index] * unit) for i in picked]
+            axis: [motioncheck.in_scene(positions[i][index], unit) for i in picked]
             for index, axis in enumerate("xyz")
         }
     return {"frames": framespec.as_spec([frames[i] for i in picked]), "nodes": table}
@@ -404,7 +404,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
             "fps": frame(fps()),
             "unit": cmds.currentUnit(query=True, linear=True),
             "up": "z" if setup.up == 2 else "y",
-            "size": motioncheck.rnd(size * unit),
+            "size": motioncheck.in_scene(size, unit),
             "limits": motioncheck.limits(size, unit),
         }
     )
