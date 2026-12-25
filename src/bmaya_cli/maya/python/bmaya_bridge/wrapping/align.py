@@ -42,15 +42,41 @@ class Similarity:
         r = self.rotation.T
         return Similarity(1.0 / self.scale, r, -(r @ self.offset) / self.scale)
 
+    def after(self, first: Similarity) -> Similarity:
+        """`first`, and then this one."""
+        return Similarity(
+            self.scale * first.scale,
+            self.rotation @ first.rotation,
+            self.apply(first.offset[None])[0],
+        )
+
+
+@dataclass(frozen=True)
+class Other:
+    """One more place on the target where the base fits about as well: its middle there, in the
+    frame the target came in, how big the base is there and how badly it fits (0 to 1)."""
+
+    centre: NDArray[np.float64]
+    scale: float
+    misfit: float
+
 
 @dataclass(frozen=True)
 class Fit:
-    """How the target was placed, how well it sits, and whether its facing is in doubt."""
+    """How the target was placed, how well it sits, and whether its place is in doubt."""
 
     transform: Similarity
     score: float
     ambiguous_facing: bool
     flipped: Similarity
+    how: str = "standing"
+    """standing: sized to the base's height and stood on its floor; part: found by its shape, the
+    size free; points: by the set points; given: left where it was."""
+    misfit: float | None = None
+    """How far base and target are off each other as placed, 0 to 1 (`partplace.Measured`)."""
+    clear: float | None = None
+    """How many times worse the next best place for a part fits."""
+    others: tuple[Other, ...] = ()
 
 
 def axis_rotations() -> list[Matrix]:
@@ -65,21 +91,31 @@ def axis_rotations() -> list[Matrix]:
     return out
 
 
-def umeyama(source: Points, target: Points, with_scale: bool = True) -> Similarity:
-    """Least-squares similarity taking `source` points onto `target` points."""
+def umeyama(
+    source: Points,
+    target: Points,
+    with_scale: bool = True,
+    weights: NDArray[np.float64] | None = None,
+) -> Similarity:
+    """Least-squares similarity taking `source` points onto `target` points; `weights` say how
+    much each pair counts."""
     if len(source) < 3:
         raise ValueError("at least three point pairs are needed")
-    mu_s = source.mean(axis=0)
-    mu_t = target.mean(axis=0)
+    share = np.full(len(source), 1.0) if weights is None else weights
+    share = share / share.sum()
+    # einsum, never @: placing calls this from a thread pool, see `partplace.Finder.seats`
+    mu_s = np.einsum("i,ij->j", share, source)
+    mu_t = np.einsum("i,ij->j", share, target)
     s = source - mu_s
     t = target - mu_t
-    u, sigma, vt = np.linalg.svd(t.T @ s / len(source))
-    d = np.eye(3)
+    u, sigma, vt = np.linalg.svd(np.einsum("i,ij,ik->jk", share, t, s))
+    side = np.ones(3)
     if np.linalg.det(u) * np.linalg.det(vt) < 0:
-        d[2, 2] = -1
-    rotation = u @ d @ vt
-    scale = float(np.trace(np.diag(sigma) @ d) / (s**2).sum() * len(source)) if with_scale else 1.0
-    return Similarity(scale, rotation, mu_t - scale * rotation @ mu_s)
+        side[2] = -1.0
+    rotation = np.einsum("ij,j,jk->ik", u, side, vt)
+    spread = float(np.einsum("i,ij,ij->", share, s, s))
+    scale = float((sigma * side).sum() / spread) if with_scale else 1.0
+    return Similarity(scale, rotation, mu_t - scale * np.einsum("ij,j->i", rotation, mu_s))
 
 
 class AsideTarget(ValueError):

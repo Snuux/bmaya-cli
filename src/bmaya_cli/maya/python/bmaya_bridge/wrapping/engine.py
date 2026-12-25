@@ -20,6 +20,7 @@ from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.lines import Line
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.partplace import placed
 from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.surface import Surface, prepare_target
@@ -36,14 +37,29 @@ class Placement:
     fit: Fit
 
     def summary(self) -> dict[str, Any]:
-        t = self.fit.transform
-        return {
+        fit, t = self.fit, self.fit.transform
+        out: dict[str, Any] = {
             "scale": round(t.scale, 6),
             "rotation": np.round(t.rotation, 6).tolist(),
             "offset": np.round(t.offset, 6).tolist(),
-            "score": round(self.fit.score, 6),
-            "ambiguous_facing": self.fit.ambiguous_facing,
+            "score": round(fit.score, 6),
+            "ambiguous_facing": fit.ambiguous_facing,
+            "how": fit.how,
         }
+        if fit.misfit is not None:
+            out["misfit"] = round(fit.misfit, 3)
+        if fit.clear is not None:
+            out["clear"] = round(fit.clear, 2)
+        if fit.others:
+            out["candidates"] = [
+                {
+                    "centre": np.round(other.centre, 4).tolist(),
+                    "scale": round(1.0 / other.scale, 6),
+                    "misfit": round(other.misfit, 3),
+                }
+                for other in fit.others
+            ]
+        return out
 
 
 @dataclass
@@ -76,25 +92,34 @@ def place(
     marks: Marks | None = None,
     target_marks: Points | None = None,
     transform: Similarity | None = None,
+    onto: NDArray[np.bool_] | None = None,
 ) -> Placement:
     """Clean the target and bring it into the base's frame.
 
-    By default the target is turned upright, sized to `scale` times the base
-    height and stood on the base's floor. `flip` takes the other facing when
-    the report says front and back fit alike. `transform` skips the search
-    and uses the given placement as is.
+    A whole figure is turned upright, sized to `scale` times the base height and stood on the
+    base's floor. A part of a model (a head, a hand) finds its own place on the target instead,
+    the size free, and `scale` then makes the target bigger about the middle of the base. `flip`
+    takes the other facing when the report says front and back fit alike. `transform` skips the
+    search and uses the given placement as is. `onto` names the vertices of the target that take
+    part; the rest is left out for good.
     """
+    if onto is not None:
+        named = onto[target.triangles].all(axis=1)
+        if not named.any():
+            raise ValueError("--onto names no whole face of the target")
+        target = Mesh(target.points, target.triangles[named])
     ready = prepare_target(target)
     if transform is not None:
         check_near(base, ready.moved(transform.apply(ready.points)))
-        chosen = Fit(transform, 0.0, False, transform)
+        chosen = Fit(transform, 0.0, False, transform, "given")
     else:
         base_marks = marks.on(base.points) if marks is not None else None
         chosen = fit(
             base, ready, up=up, scale=scale, base_marks=base_marks, target_marks=target_marks
         )
+        chosen = placed(base, ready, chosen, up, scale, flip, base_marks, target_marks)
         if flip:
-            chosen = Fit(chosen.flipped, chosen.score, chosen.ambiguous_facing, chosen.transform)
+            chosen = replace(chosen, transform=chosen.flipped, flipped=chosen.transform)
     return Placement(ready.moved(chosen.transform.apply(ready.points)), chosen)
 
 
@@ -123,6 +148,7 @@ def run(
     transform: Similarity | None = None,
     progress: Progress | None = None,
     morph: bool = False,
+    onto: NDArray[np.bool_] | None = None,
 ) -> Result:
     """Place the target, lay the base onto it and measure the result.
 
@@ -137,7 +163,7 @@ def run(
     """
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
-    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform)
+    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform, onto)
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)

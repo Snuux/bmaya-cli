@@ -934,6 +934,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "flip": args.flip,
         "in_place": args.in_place,
         "morph": args.morph,
+        "onto": args.onto,
         "region": args.region,
         "hold": args.hold,
         "free": args.free,
@@ -994,6 +995,7 @@ def wrap_points(args: argparse.Namespace) -> int:
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
+        "onto": args.onto,
         "image": bool(args.output),
         "max_size": args.size,
     }

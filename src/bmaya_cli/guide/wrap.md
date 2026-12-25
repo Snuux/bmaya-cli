@@ -50,6 +50,15 @@ bmaya wrap hand scan_hand -o check.png
 
 The fingertips are found by themselves; `found` names them. A finger in the wrong place: `--add hands -o pairs.png`, move the pair, wrap again.
 
+**A head, a hand or a foot onto a whole figure**
+
+```bash
+bmaya wrap hand scan -o check.png
+bmaya wrap hand scan --onto "scan.f[2000:5200]" -o check.png    # you know where: faces of TARGET, or a set of them
+```
+
+BASE finds its place, turn and size by its shape; `fit.how` says `part`. When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose.
+
 **Clothes or hair onto another shape of the same thing** (a skirt onto a sculpted skirt, a hair cap onto a hair lump)
 
 ```bash
@@ -71,15 +80,18 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 
 1. TARGET is placed first, BASE never moves. TARGET is turned upright, sized to BASE's height (times `--scale`), stood on BASE's floor and slid onto it. `fit` in the result gives the scale, rotation and offset used. A body that should be taller or shorter than BASE: `--scale 1.1`. A TARGET that already stands where it should (made from BASE, a scan aligned in Maya): `--in-place`.
 2. When front and back fit about as well, `fit.ambiguous_facing` is true and `hint` says so: look at the sheet, and if BASE faces the wrong way, run again with `--flip`.
-3. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`; the target's name takes letters, digits and _), or numbers only (`--keep none`). Each run is one undo step.
-4. The new mesh stands at BASE, in BASE's size: TARGET was moved to BASE for the wrap and is still where it was in the scene (`target_moved`). `--on-target` puts the new mesh onto TARGET instead. Only its transform differs: its points stay in BASE's frame, so it still fits BASE as a blend shape.
+3. A BASE that is a part of a model (a head, a hand, a foot, a sleeve) finds its own place instead: its turn, its size and where it lies on TARGET, which may be the same part alone or a whole figure. Nothing asks for it: an open border of BASE where it was cut off its model, with no border of TARGET to meet it, says it is a part. `fit.how` tells how TARGET was placed: `standing` (the height and floor rule of step 1), `part`, `points` (three or more set points that span BASE place a part by themselves) or `given` (`--in-place`). `fit.misfit` is how far the two are off each other as placed, 0 to 1, and `fit.clear` how many times worse the next best place fits. With a part, `--scale` makes TARGET bigger about the middle of BASE.
+4. `--onto ITEMS` names the part of TARGET to wrap onto: faces, vertices, a set of them, as for `--region`. The rest of TARGET takes no part in the placing, in the wrap or in the numbers. Use it when you know where the part is: it is faster and cannot land elsewhere.
+5. When BASE fits several places about alike (a hand on a figure with two hands alike, two heads), `fit.candidates` lists them, the one taken first: `centre` in world space, `vertex` (the nearest vertex of TARGET), `scale`, `misfit`. The hint says so. Look at the sheet; if it is the wrong one, name the right part with `--onto`, or set one point there (`--add NAME=...`, `--set NAME=vtx:ID`): a place that a set point does not agree with is left out. A mirrored fit is never taken: a left hand goes onto the left hand.
+6. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`; the target's name takes letters, digits and _), or numbers only (`--keep none`). Each run is one undo step.
+7. The new mesh stands at BASE, in BASE's size: TARGET was moved to BASE for the wrap and is still where it was in the scene (`target_moved`). `--on-target` puts the new mesh onto TARGET instead. Only its transform differs: its points stay in BASE's frame, so it still fits BASE as a blend shape.
 
 ## Reading the result
 
 Distances are in percent of BASE's bounding box diagonal, so the numbers mean the same at any scene scale (on a 183 cm body 1% is about 2 cm).
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
-- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
+- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. For a part of a model on a bigger TARGET (a hand on a whole figure) only the part's own piece of TARGET counts. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
 - `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few at fingertips and toes are common; dozens mean a bad fit.
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
 - `quality.jump_p95`: how many times a face differs in size from its neighbor, again against BASE. Above 1.3 the mesh reads as patches: `uneven`.
