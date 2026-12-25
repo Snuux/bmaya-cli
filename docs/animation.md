@@ -83,6 +83,25 @@ A foot stands from heel strike to toe-off: the point under the ankle and the joi
 
 `--save FILE.csv` writes a row per frame. The column names carry the unit: `calf_l_deg`, `calf_l_deg_s`, `foot_l_ground_deg`, `foot_l_height_cm`, `foot_l_slide_cm`, `foot_l_planted` (1 or 0), `phase` (0 to 1 from the landing of the first contact). `--save FILE.json` writes the whole report, with the legs seen from the side and the issues. Neither needs Maya or bmaya to read.
 
+### One sheet
+
+```bash
+bmaya motion root --clip walk --loop --contacts foot_l,foot_r -o walk.png
+```
+
+`-o FILE.png` draws the motion on one sheet, 1920 x 1080 or `--size N` wide (1280 to 3840), and adds `path`, `width` and `height` to the reply. The numbers on the sheet are the numbers of the reply and of `--save`.
+
+| On the sheet | Shows |
+|---|---|
+| Joint angles | A chart per joint, up to 8 (`--joints` picks them). |
+| On the ground | With `--contacts`: when each foot stands. |
+| Angular speed | All the joints together, the fastest in red. |
+| Issues | Each one numbered and told, its number on the charts at its frame and on the leg. |
+| Tables | Smallest and largest angle, peak speed and its frame; the share of time a foot stands and how far it slips. |
+| Leg trail | With `--contacts`: the leg from the side at even times, dark while the foot stands. |
+
+With `--loop` the charts go over the phase of the cycle, from 0 where the first contact lands, with the frames in a row above. Without it they go over the frames. What a clip does not have is left out and the rest takes its place. A clip in which no joint turns has nothing to draw: `-o` then fails and says what to name.
+
 ## Rigs
 
 `bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets.
@@ -96,6 +115,8 @@ A foot stands from heel strike to toe-off: the point under the ankle and the joi
 ## Preview for people
 
 `bmaya playblast walk.gif --clip walk --camera side --fit hero` renders every frame and joins them into a GIF or an MP4 with ffmpeg when it is on PATH; without it, or with a folder as the output, the PNG frames are kept. The frames are sent to Maya in chunks that each finish well within the 50-second reply limit, so a long range does not time out. A frame takes about 0.2 to 0.4 seconds.
+
+An agent cannot watch the result, so `next` in the reply is the `bmaya motion ... -o` call that draws the same frames on [one sheet](#one-sheet).
 
 ## Limits
 

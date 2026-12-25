@@ -9,8 +9,12 @@ from __future__ import annotations
 import re
 from typing import Any, NamedTuple
 
+from bmaya_bridge.skeleton import rounded
+
 FORMAT = "bmaya-motion"
 VERSION = 1
+CURVE_DIGITS = 4
+FRAME_DIGITS = 3
 
 Quat = tuple[float, float, float, float]
 Vec = tuple[float, float, float]
@@ -82,6 +86,62 @@ class Report(NamedTuple):
     issues: list[dict[str, Any]]
 
 
+def settled(report: Report) -> Report:
+    """The report with its curves rounded once, so that the reply, the sheet and the saved files
+    all count from the same numbers."""
+
+    def rounds(values: list[float]) -> list[float]:
+        return [round(value, CURVE_DIGITS) for value in values]
+
+    return report._replace(
+        joints=[
+            joint._replace(angle=rounds(joint.angle), speed=rounds(joint.speed))
+            for joint in report.joints
+        ],
+        contacts=[
+            contact._replace(height=rounds(contact.height), slide=rounds(contact.slide))
+            for contact in report.contacts
+        ],
+    )
+
+
+def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
+    fastest = max(range(len(frames)), key=lambda index: abs(joint.speed[index]))
+    return {
+        "name": joint.name,
+        "against": "ground" if joint.kind == "ground" else joint.parent or "world",
+        "min": rounded(min(joint.angle), 1),
+        "max": rounded(max(joint.angle), 1),
+        "peak_speed": rounded(abs(joint.speed[fastest]), 0),
+        "peak_at": rounded(frames[fastest], FRAME_DIGITS),
+    }
+
+
+def contact_entry(contact: Contact) -> dict[str, Any]:
+    return {
+        "planted": [
+            [rounded(first, FRAME_DIGITS), rounded(last, FRAME_DIGITS)]
+            for first, last in contact.planted
+        ],
+        "share": rounded(contact.share, 2),
+        "slide": rounded(max(contact.slide), 2),
+    }
+
+
+def cycle_entry(cycle: Cycle, stands: bool) -> dict[str, Any]:
+    """The numbers of a cycle; `stands` says that something in it touches the ground."""
+    entry = {
+        "frames": rounded(cycle.frames, FRAME_DIGITS),
+        "seconds": rounded(cycle.seconds, 3),
+    }
+    if cycle.stride or stands:
+        entry["stride"] = rounded(cycle.stride, 2)
+    if cycle.leg:
+        entry["leg"] = rounded(cycle.leg, 2)
+        entry["stride_to_leg"] = rounded(cycle.stride / cycle.leg, 2)
+    return entry
+
+
 def to_dict(report: Report) -> dict[str, Any]:
     data = report._asdict()
     data["joints"] = [joint._asdict() for joint in report.joints]
@@ -117,7 +177,7 @@ def table(report: Report) -> list[list[str | float]]:
             int(any(first <= at <= last for first, last in contact.planted)) for at in report.frames
         ]
     rows = zip(*columns.values(), strict=True)
-    return [list(columns), *([round(value, 4) for value in row] for row in rows)]
+    return [list(columns), *([round(value, CURVE_DIGITS) for value in row] for row in rows)]
 
 
 def from_dict(data: dict[str, Any]) -> Report:

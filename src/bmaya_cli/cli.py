@@ -723,8 +723,10 @@ def build_parser() -> argparse.ArgumentParser:
         "time, so a long range never times out. A frame takes about 0.2-0.4 s, so run long\n"
         "ranges in the background. --camera, --size, --aspect, --light, --trail, --fit and\n"
         "--only work as in `bmaya shot`.\n\n"
-        "A preview is for people. To judge motion yourself use `bmaya motion` and\n"
-        "`bmaya shot --frames`, which you can read.",
+        "A preview is for people. To judge motion yourself read it: `bmaya motion NAME -o\n"
+        "motion.png` draws the angles of the joints, the steps and every pop, slide and bad\n"
+        "seam at its frame on one sheet, and `bmaya shot --frames` shows the poses. The\n"
+        "reply's `next` holds the call for the same frames.",
         examples(
             "bmaya playblast walk.gif --clip zombie_walk --camera side --fit zombie",
             "bmaya playblast out/attack.mp4 --frames 3380:3416 --light soft --size 960",
@@ -1505,7 +1507,7 @@ def build_parser() -> argparse.ArgumentParser:
     motion = add(
         "motion",
         "cmd_motion",
-        "check motion, and measure it: joint angles, foot contacts, stride",
+        "check motion, measure it and draw it on one sheet: joints, feet, issues",
         "Samples the world position and rotation of nodes on every frame, the way playback\n"
         "shows them (IK, constraints, expressions), and reports per node the path length,\n"
         "height range and peak speed, plus problems with their measurements:\n"
@@ -1535,9 +1537,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--values adds the world position of each node per frame; --attrs lists those\n"
         "attributes instead. Both keep to 3000 numbers by taking every Nth frame.\n"
         "--save FILE.json writes the whole report, FILE.csv one row per frame, for work\n"
-        "outside Maya; the reply stays short.",
+        "outside Maya; the reply stays short.\n"
+        "-o FILE.png draws the same numbers on one sheet: the angle of each joint over the\n"
+        "frames (the phase of the cycle with --loop), when each foot stands, angular speed,\n"
+        "the path of the legs, a table, and the issues numbered on the charts at their\n"
+        "frames. It draws 8 joints; --joints picks which.",
         examples(
-            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r",
+            "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
             "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
             "bmaya motion hand_r spine_02 --frames 0:48",
             'bmaya motion "*_ctrl" --frames 20000:20960:2',
@@ -1546,6 +1552,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     motion.add_argument("names", nargs="*", help="nodes to check; * and ? work")
+    motion.add_argument(
+        "-o", "--output", default="", metavar="FILE", help="draw the motion on one sheet, a PNG"
+    )
+    motion.add_argument(
+        "--size", type=int, default=0, help="with -o: width of the sheet (default 1920)"
+    )
     add_frames(motion, "frames to sample (default: the playback range)")
     motion.add_argument(
         "--loop", action="store_true", help="the frames are a cycle: compare the first and last"

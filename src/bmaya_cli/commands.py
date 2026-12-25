@@ -207,6 +207,8 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
             missing.append("--fit")
         if (params.get("frames") or params.get("clip")) and "rows" not in result:
             missing.append("--frames/--clip")
+    if command == "get_motion" and params["image"] and "path" not in result:
+        missing.append("-o")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
         missing.remove("--zone")
     if missing:
@@ -998,6 +1000,8 @@ def cmd_transfer(args: argparse.Namespace) -> int:
 
 
 def cmd_motion(args: argparse.Namespace) -> int:
+    if args.size and not args.output:
+        raise usage("--size goes with -o.", "bmaya motion root --clip walk -o walk.png --size 2880")
     if args.save and Path(args.save).suffix.lower() not in (".json", ".csv"):
         raise usage(
             "--save writes .json or .csv.",
@@ -1014,8 +1018,10 @@ def cmd_motion(args: argparse.Namespace) -> int:
         "attrs": args.attrs,
         "joints": args.joints,
         "save": absolute(args.save) if args.save else "",
+        "image": bool(args.output),
+        "max_size": args.size,
     }
-    return forward(args, "get_motion", params)
+    return forward_image(args, "get_motion", params)
 
 
 def cmd_file(args: argparse.Namespace) -> int:

@@ -67,7 +67,7 @@ class Board:
         self.use_font(size, False)
         metrics = self.painter.fontMetrics()
         modes = self.core.Qt
-        for mode in (modes.ElideRight, modes.ElideMiddle, modes.ElideLeft):
+        for mode in (modes.ElideMiddle, modes.ElideRight, modes.ElideLeft):
             cut = [metrics.elidedText(name, mode, int(room)) for name in names]
             if len(set(cut)) == len(set(names)):
                 return cut

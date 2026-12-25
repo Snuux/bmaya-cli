@@ -9,6 +9,7 @@ from test_commands import Output, one_maya, run
 
 from bmaya_cli import commands, playblast
 from bmaya_cli.cli import main
+from bmaya_cli.sessions import quoted
 
 PNG = b"\x89PNG\r\n\x1a\n fake"
 
@@ -76,6 +77,8 @@ def test_chunks_grow_from_the_first_call_and_ffmpeg_joins_them(
     assert render.calls[0]["fit"] == "zombie" and render.calls[0]["clip"] == "walk"
     assert out["path"] == target.resolve().as_posix() and out["format"] == "gif"
     assert (out["frames"], out["fps"], out["calls"], out["clip"]) == (40, 30, 3, "walk")
+    sheet = (tmp_path / "out" / "walk_motion.png").resolve().as_posix()
+    assert f"`bmaya motion zombie --clip walk -o {quoted(sheet)}`" in out["next"]
     command = ran[0]
     assert command[command.index("-framerate") + 1] == "30"
     assert "palettegen" in command[command.index("-vf") + 1]
@@ -129,8 +132,10 @@ def test_a_folder_gets_png_frames_and_old_ones_are_cleared(
     folder = tmp_path / "frames"
     folder.mkdir()
     (folder / "frame_00007.png").write_bytes(PNG)
-    code, out, _ = run(capsys, "playblast", str(folder), "--size", "960x540")
+    argv = ["--size", "960x540", "--frames", "0:2", "--fit", "hero one, |hat"]
+    code, out, _ = run(capsys, "playblast", str(folder), *argv)
     assert code == 0 and out["format"] == "png"
+    assert '`bmaya motion "hero one" "|hat" --frames=0:2 -o ' in out["next"]
     assert (render.calls[0]["max_size"], render.calls[0]["aspect"]) == (960, "960:540")
     assert sorted(path.name for path in folder.glob("frame_*.png")) == [
         "frame_00000.png",

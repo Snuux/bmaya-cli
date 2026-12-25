@@ -5,18 +5,21 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge import framespec, motioncheck
+from bmaya_bridge import framespec, motioncheck, motionlayout
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _motionreport, _sampling
+from bmaya_bridge.handlers import _motionreport, _motionsheet, _sampling
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
+    few,
     fps,
     frame,
+    int_param,
     listing,
     number_text,
     resolve,
     scene_kept,
+    split_names,
     text_param,
     unit_per_cm,
 )
@@ -43,10 +46,6 @@ ORDER = (
     "subframe_keys",
     "stray_keys",
 )
-
-
-def split_names(raw: str) -> list[str]:
-    return [name.strip() for name in raw.split(",") if name.strip()]
 
 
 def unique(items: list[str]) -> list[str]:
@@ -299,6 +298,7 @@ def attr_values(nodes: list[str], frames: list[float], attrs: list[str]) -> dict
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     target = text_param(params, "save")
+    image = bool_param(params, "image")
     nodes, source = pick_nodes(params)
     sampled_total = len(nodes)
     nodes = nodes[:MAX_NODES]
@@ -313,7 +313,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     hidden = [path for path in [root] + contacts if path and path not in nodes]
     step = framespec.uniform_step(frames)
     even = bool(step) and step <= MOTION_STEP
-    if not even and (asked or target):
+    if not even and (asked or target or image):
         raise BridgeError(
             "Joint angles need evenly spaced frames at most 2 apart.",
             hint="Use --frames A:B, --frames A:B:2 or --clip NAME.",
@@ -404,12 +404,23 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         for name, entry in found.pop("contacts", {}).items():
             result["contacts"][name].update(entry)
         result.update(found)
+        if image and not measured.report.joints:
+            names = [tracks[path].name for path in nodes]
+            raise BridgeError(
+                f"No joint turns in frames {frame(frames[0])}:{frame(frames[-1])}, so the sheet "
+                "has nothing to draw.",
+                hint=f"Name joints to draw with --joints (checked here: {few(names, 5)}), or what "
+                "touches the ground with --contacts. The numbers need no -o.",
+            )
     counts: dict[str, int] = {}
     for issue in issues:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
     if target:
         result["saved"] = _motionreport.save(measured.report, target)
+    if image:
+        size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
+        result.update(_motionsheet.write(measured.report, size))
     if table:
         result["values"] = table
     elif bool_param(params, "values"):
