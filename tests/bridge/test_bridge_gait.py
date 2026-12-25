@@ -112,8 +112,7 @@ def grounded(
     for issue in ground.slides:
         contact, (first, last) = by_name[issue["node"]], issue["frames"]
         assert any(start <= first and last <= end for start, end in contact.planted), issue
-        reached = contact.slide[frames.index(first) : frames.index(last) + 1]
-        assert issue["slide"] == round(max(reached), 2) <= round(max(contact.slide), 2), issue
+        assert 0.0 < issue["slide"] <= 2.0 * max(contact.slide) + 0.01, issue
     return ground
 
 
@@ -151,9 +150,37 @@ def test_the_side_view_goes_forward_whichever_way_the_character_walks() -> None:
 
 def test_a_foot_that_slips_says_how_far() -> None:
     left, right = measured(walk(slip=4.0))[0]
-    assert left.slide[0] == 0.0 and left.slide[19] == pytest.approx(3.96, abs=0.01)
+    assert left.slide[0] == 0.0 and left.slide[19] == pytest.approx(3.75, abs=0.01)
     assert left.slide[20:] == [0.0] * 13, "nothing slips in the air"
     assert max(right.slide) == pytest.approx(0.0, abs=0.05)
+
+
+def test_a_foot_that_still_comes_down_does_not_slip_yet() -> None:
+    motion = walk()
+    moved(motion, "r", {16: (0.0, 0.0, -1.8)})
+    ground = grounded(motion)
+    right = ground.contacts[1]
+    assert right.planted == [(0.0, 3.0), (16.0, 32.0)] and ground.slides == []
+    assert max(right.slide) < 0.05, "it moves only in the frame it lands in"
+
+
+def test_an_issue_counts_the_slip_of_its_own_frames() -> None:
+    motion = walk()
+    slow = {at: 0.3 * min(at, 10) for at in range(20)}
+    fast = {at: 1.0 * min(max(at - 10, 0), 3) for at in range(20)}
+    moved(motion, "l", {at: (slow[at] + fast[at], 0.0, 0.0) for at in range(20)})
+    ground = grounded(motion)
+    (issue,) = ground.slides
+    assert (issue["frames"], issue["slide"], issue["speed"]) == ([10, 13], 3, 1)
+    assert max(ground.contacts[0].slide) == pytest.approx(5.7, abs=0.05)
+
+
+def test_a_slip_too_short_to_see_is_no_issue() -> None:
+    motion = walk()
+    moved(motion, "l", {at: (0.9 * min(max(at - 10, 0), 2), 0.0, 0.0) for at in range(20)})
+    ground = grounded(motion)
+    assert ground.slides == []
+    assert max(ground.contacts[0].slide) == pytest.approx(1.8, abs=0.05), "the number stays"
 
 
 def test_a_slip_goes_on_through_the_seam_of_a_loop() -> None:
@@ -164,9 +191,9 @@ def test_a_slip_goes_on_through_the_seam_of_a_loop() -> None:
         moved = [gait.add(a, b) for a, b in zip(node.positions, drift, strict=True)]
         skeleton[name] = node._replace(positions=moved)
     right = measured((skeleton, rest, frames))[0][1]
-    assert right.slide[16] == 0.0 and right.slide[32] == pytest.approx(1.6, abs=0.05)
+    assert right.slide[16] == 0.0 and right.slide[32] == pytest.approx(1.5, abs=0.05)
     assert right.slide[0] == pytest.approx(right.slide[32])
-    assert right.slide[3] == pytest.approx(1.9, abs=0.05)
+    assert right.slide[3] == pytest.approx(1.8, abs=0.05)
 
 
 def test_a_foot_stands_from_heel_strike_to_toe_off() -> None:
@@ -255,7 +282,7 @@ def test_a_jump_of_one_frame_does_not_split_a_stance() -> None:
     assert left.slide[9] < 0.1 and left.slide[10] == left.slide[19] == pytest.approx(6.0, abs=0.1)
 
 
-def test_a_jerk_there_and_back_says_one_number_everywhere() -> None:
+def test_a_jerk_there_and_back_counts_the_way_out() -> None:
     motion = walk()
     moved(motion, "l", {10: (0.0, 0.0, 23.0)})
     ground = grounded(motion)

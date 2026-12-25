@@ -79,7 +79,7 @@ What an angle means:
 - A joint that turns about several axes gives the part of its turn about its bending axis. The JSON file has the whole turn as well.
 - With a `built` rest pose legs read as well as with a real one, elbows less: an elbow whose arm is rolled can read up to about 15 degrees too little. A skeleton with its skin or its joint orients does not have this.
 
-A foot stands from heel strike to toe-off: the point under the ankle and the joints below it are judged together, so name the ankle joint and the toe joint is taken along. `slide` follows the point the foot stands on, so rolling over the toe is no slip, and for a cycle in place the treadmill speed is taken off.
+A foot stands from heel strike to toe-off: the point under the ankle and the joints below it are judged together, so name the ankle joint and the toe joint is taken along. `slide` follows the point the foot stands on, so rolling over the toe is no slip, and for a cycle in place the treadmill speed is taken off. The frame a foot lands in is not counted. `foot_slide` names the slips that get further than 2 % of `size`; its `slide` counts the frames of the issue only.
 
 `--save FILE.csv` writes a row per frame. The column names carry the unit: `calf_l_deg`, `calf_l_deg_s`, `foot_l_ground_deg`, `foot_l_height_cm`, `foot_l_slide_cm`, `foot_l_planted` (1 or 0), `phase` (0 to 1 from the landing of the first contact). `--save FILE.json` writes the whole report, with the legs seen from the side and the issues. Neither needs Maya or bmaya to read.
 
