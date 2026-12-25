@@ -197,6 +197,7 @@ ECHOES = (
     ("namespace", "namespace", "--namespace"),
     ("joints", "joints", "--joints"),
     ("save", "saved", "--save"),
+    ("at", "at", "--at"),
 )
 
 
@@ -1002,6 +1003,11 @@ def cmd_transfer(args: argparse.Namespace) -> int:
 def cmd_motion(args: argparse.Namespace) -> int:
     if args.size and not args.output:
         raise usage("--size goes with -o.", "bmaya motion root --clip walk -o walk.png --size 2880")
+    if args.shown_at and not args.output:
+        raise usage(
+            "--at goes with -o: it picks the frame the sheet shows the character in.",
+            "bmaya motion root --clip walk -o walk.png --at 12",
+        )
     if args.save and Path(args.save).suffix.lower() not in (".json", ".csv"):
         raise usage(
             "--save writes .json or .csv.",
@@ -1019,6 +1025,7 @@ def cmd_motion(args: argparse.Namespace) -> int:
         "joints": args.joints,
         "save": absolute(args.save) if args.save else "",
         "image": bool(args.output),
+        "at": args.shown_at,
         "max_size": args.size,
     }
     return forward_image(args, "get_motion", params)

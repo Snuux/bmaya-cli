@@ -418,11 +418,11 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     for issue in issues:
         counts[issue["type"]] = counts.get(issue["type"], 0) + 1
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
+    shown = _motionstage.frame_index(measured.report, text_param(params, "at")) if image else 0
     if target:
         result["saved"] = _motionreport.save(measured.report, target)
     if image:
         size = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-        shown = _motionstage.frame_index(measured.report, text_param(params, "at"))
         picture = _motionstage.drawn(measured, ground, shown, size)
         result.update({"at": frame(frames[shown]), **_motionsheet.write(picture)})
     if table:

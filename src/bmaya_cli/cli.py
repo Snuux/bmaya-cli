@@ -1541,10 +1541,13 @@ def build_parser() -> argparse.ArgumentParser:
         "-o FILE.png draws the same numbers on one sheet: the angle of each joint over the\n"
         "frames (the phase of the cycle with --loop), when each foot stands, angular speed,\n"
         "the path of the legs, a table, and the issues numbered on the charts at their\n"
-        "frames. It draws 8 joints; --joints picks which.",
+        "frames. It draws 8 joints; --joints picks which. In the middle stands the character\n"
+        "with its bones, a line from each chart to its joint with the angle there, at one\n"
+        "frame that is marked on the charts too: --at FRAME, else where the first issue\n"
+        "begins, else the first frame. `at` in the reply names it.",
         examples(
             "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
-            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
+            "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r -o hit.png --at 12",
             "bmaya motion hand_r spine_02 --frames 0:48",
             'bmaya motion "*_ctrl" --frames 20000:20960:2',
             "bmaya motion hand_r --clip zombie_walk --values",
@@ -1557,6 +1560,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     motion.add_argument(
         "--size", type=int, default=0, help="with -o: width of the sheet (default 1920)"
+    )
+    motion.add_argument(
+        "--at",
+        dest="shown_at",
+        default="",
+        metavar="FRAME",
+        help="with -o: the frame to show the character at (default: where the first issue "
+        "begins, else the first one)",
     )
     add_frames(motion, "frames to sample (default: the playback range)")
     motion.add_argument(
