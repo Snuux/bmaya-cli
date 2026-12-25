@@ -13,27 +13,30 @@ import scipy.sparse as sp
 import scipy.sparse.linalg as spla
 from numpy.typing import NDArray
 
+from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.mesh import Points
 from bmaya_bridge.wrapping.net import Net
 
 ACROSS_WEIGHT = 0.5
 """A diagonal of a polygon against its edges."""
-SHEAR_COST = 1.0
+SHEAR_COST = 0.25
 """What a cell pays for being more than turned and sized, against what its edges pay for not
-following it. Tried from 0 to 3: below 1 big volumes spike, above it coarse nets go patchy."""
-SMOOTH_SPAN = 0.02
-SMOOTH_EDGES = 1.5
-"""Sizes are alike over this many base diagonals, and over at least so many edges."""
+following it, once every vertex is free. At 1 round volumes stay bare and a sweater keeps turned
+faces; cheaper than this they spike."""
+SMOOTH_SPAN = 0.005
+SMOOTH_EDGES = 0.5
+"""Sizes are alike over this many base diagonals, and over at least so many edges. Four and three
+times wider, a part that has to grow beside one that does not was held back."""
 
 
 class Cells:
     """`net` in units of the base's diagonal. The matrix of the elastic energy never changes, so
-    one step is: `maps(x)`, what every cell became, then `pull(maps)`, the right-hand side."""
+    one step is: `maps(x)`, what every cell became, then `pull(maps)`, the right-hand side.
+    `shear_cost` is the price of a cell that is more than turned and sized."""
 
-    def __init__(self, net: Net) -> None:
+    def __init__(self, net: Net, shear_cost: float = SHEAR_COST) -> None:
         rest, n = net.points, len(net.points)
-        ties = net.ties()
-        pairs = np.concatenate([net.sides, net.across, ties])
+        pairs = np.concatenate([net.sides, net.across, net.ties(), through(net)])
         weight = np.ones(len(pairs))
         weight[len(net.sides) : len(net.sides) + len(net.across)] = ACROSS_WEIGHT
 
@@ -59,7 +62,7 @@ class Cells:
         self._from_maps = self._against_rest.T.tocsr()
 
         moments = self._moments(rest)
-        self._cost = SHEAR_COST * np.trace(moments, axis1=1, axis2=2)[:, None, None] / 3
+        self._cost = shear_cost * np.trace(moments, axis1=1, axis2=2)[:, None, None] / 3
         self._solve = np.linalg.inv(moments + np.maximum(self._cost, 1e-30) * np.eye(3))
         self._smoother = spla.splu(self._smoothing(net))
 

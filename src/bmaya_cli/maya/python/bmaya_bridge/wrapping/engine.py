@@ -7,18 +7,21 @@ new positions for the base vertices in that frame.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from bmaya_bridge.wrapping.align import Fit, Similarity, fit
+from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, fit
 from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
+from bmaya_bridge.wrapping.landmarks import hints
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.lines import Line
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.partplace import placed
+from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.surface import Surface, prepare_target
 
@@ -34,14 +37,29 @@ class Placement:
     fit: Fit
 
     def summary(self) -> dict[str, Any]:
-        t = self.fit.transform
-        return {
+        fit, t = self.fit, self.fit.transform
+        out: dict[str, Any] = {
             "scale": round(t.scale, 6),
             "rotation": np.round(t.rotation, 6).tolist(),
             "offset": np.round(t.offset, 6).tolist(),
-            "score": round(self.fit.score, 6),
-            "ambiguous_facing": self.fit.ambiguous_facing,
+            "score": round(fit.score, 6),
+            "ambiguous_facing": fit.ambiguous_facing,
+            "how": fit.how,
         }
+        if fit.misfit is not None:
+            out["misfit"] = round(fit.misfit, 3)
+        if fit.clear is not None:
+            out["clear"] = round(fit.clear, 2)
+        if fit.others:
+            out["candidates"] = [
+                {
+                    "centre": np.round(other.centre, 4).tolist(),
+                    "scale": round(1.0 / other.scale, 6),
+                    "misfit": round(other.misfit, 3),
+                }
+                for other in fit.others
+            ]
+        return out
 
 
 @dataclass
@@ -74,25 +92,48 @@ def place(
     marks: Marks | None = None,
     target_marks: Points | None = None,
     transform: Similarity | None = None,
+    onto: NDArray[np.bool_] | None = None,
 ) -> Placement:
     """Clean the target and bring it into the base's frame.
 
-    By default the target is turned upright, sized to `scale` times the base
-    height and stood on the base's floor. `flip` takes the other facing when
-    the report says front and back fit alike. `transform` skips the search
-    and uses the given placement as is.
+    A whole figure is turned upright, sized to `scale` times the base height and stood on the
+    base's floor. A part of a model (a head, a hand) finds its own place on the target instead,
+    the size free, and `scale` then makes the target bigger about the middle of the base. `flip`
+    takes the other facing when the report says front and back fit alike. `transform` skips the
+    search and uses the given placement as is. `onto` names the vertices of the target that take
+    part; the rest is left out for good.
     """
+    if onto is not None:
+        named = onto[target.triangles].all(axis=1)
+        if not named.any():
+            raise ValueError("--onto names no whole face of the target")
+        target = Mesh(target.points, target.triangles[named])
     ready = prepare_target(target)
     if transform is not None:
-        chosen = Fit(transform, 0.0, False, transform)
+        check_near(base, ready.moved(transform.apply(ready.points)))
+        chosen = Fit(transform, 0.0, False, transform, "given")
     else:
         base_marks = marks.on(base.points) if marks is not None else None
         chosen = fit(
             base, ready, up=up, scale=scale, base_marks=base_marks, target_marks=target_marks
         )
+        chosen = placed(base, ready, chosen, up, scale, flip, base_marks, target_marks)
         if flip:
-            chosen = Fit(chosen.flipped, chosen.score, chosen.ambiguous_facing, chosen.transform)
+            chosen = replace(chosen, transform=chosen.flipped, flipped=chosen.transform)
     return Placement(ready.moved(chosen.transform.apply(ready.points)), chosen)
+
+
+def check_near(base: Mesh, target: Mesh) -> None:
+    """Refuses a target that nobody will move and that no part of the base can reach."""
+    reach = REACH_BACK * REACH_FIRST * base.diagonal
+    gap = np.maximum(
+        target.points.min(axis=0) - base.points.max(axis=0),
+        base.points.min(axis=0) - target.points.max(axis=0),
+    )
+    if gap.max() > reach:
+        raise AsideTarget(
+            f"the target stands {gap.max():.4g} away from the base, too far for the base to reach"
+        )
 
 
 def run(
@@ -107,6 +148,7 @@ def run(
     transform: Similarity | None = None,
     progress: Progress | None = None,
     morph: bool = False,
+    onto: NDArray[np.bool_] | None = None,
 ) -> Result:
     """Place the target, lay the base onto it and measure the result.
 
@@ -114,11 +156,14 @@ def run(
     target's own frame; they are moved along with the target. `lines` go
     through some of these marks and do not help to place the target: the many
     vertices of a lip would outweigh the rest. `morph`: the target is the base
-    with some parts changed; what already matches stays.
+    with some parts changed; what already matches stays. Without marks and
+    without `morph` a base that is a hand alone is led by the fingertips found
+    on both meshes; the sides of fingers that the target has grown together
+    are left free.
     """
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
-    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform)
+    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform, onto)
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)
@@ -126,7 +171,11 @@ def run(
     for line in lines or []:
         assert marks is not None, "a line goes through marks"
         marks = marks.joined(*line.between(base, marks.targets, surface))
-    laid = lay(base, surface, marks, masks, morph, progress)
+    found = hints(base.mesh, placement.target) if marks is None and not morph else None
+    if found is not None and len(found.between):
+        masks = left_free(masks or Masks(), found.between, len(base.mesh.points))
+    led = None if found is None else found.marks
+    laid = lay(base, surface, marks, masks, morph, progress, hints=led)
 
     free = laid.pockets.copy()
     for part in laid.riding:
@@ -135,6 +184,10 @@ def run(
         free |= masks.free
     quality = measure(base, laid.points, surface, marks, ~free & (laid.held == 0))
     extra: dict[str, Any] = {"free_vertices": int(free.sum())}
+    if found is not None and found.names:
+        extra["found"] = found.names
+    if found is not None and found.fused:
+        extra["fused"] = found.fused
     if laid.riding:
         extra["riding"] = _named(laid.riding, laid.points)
     if laid.held.any():
@@ -142,6 +195,15 @@ def run(
         extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
     seconds = time.perf_counter() - started
     return Result(laid.points, placement, quality, seconds, extra, laid.held)
+
+
+def left_free(masks: Masks, vertices: Index, count: int) -> Masks:
+    """`masks` with these vertices free as well, and their twins when the wrap is mirrored."""
+    free = np.zeros(count, dtype=bool) if masks.free is None else masks.free.copy()
+    free[vertices] = True
+    if masks.mirror is not None:
+        free |= free[masks.mirror]
+    return replace(masks, free=free)
 
 
 def _named(parts: list[Index], points: Points) -> dict[str, Any]:

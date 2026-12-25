@@ -13,11 +13,24 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.belongs import own_part
+from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.evenness import spread_of
-from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, face_normals, sample_surface
+from bmaya_bridge.wrapping.inside import inside_out
+from bmaya_bridge.wrapping.layers import through
+from bmaya_bridge.wrapping.mesh import (
+    Mesh,
+    Points,
+    adjacency,
+    face_areas,
+    sample_surface,
+)
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.partplace import cut_ends
+from bmaya_bridge.wrapping.riding import EXTRAS, loose, twins
 from bmaya_bridge.wrapping.surface import Surface
 
 LIMITS = {
@@ -28,7 +41,10 @@ LIMITS = {
     "mark_max": 0.5,
     "uncovered": 2.0,
 }
-"""A metric above its limit is reported as a problem; so is any flipped face. One polygon in a
+"""A metric above its limit is reported as a problem; so is any flipped face. What the base does
+not reach is `uncovered`, or `coarse` where its vertices lie on the target and only the polygons
+between them do not: relief finer than the net, which no point can mend. `parts` says the base is
+made of separate parts and the target has no part for most of them. One polygon in a
 hundred may be a strip three times as long as wide, in an armpit or behind an ear; neighbors that
 differ in size by more than a third read as patches."""
 
@@ -41,11 +57,16 @@ than a neighbor, and is plainly spoiled at the other two."""
 GAP = 1.0
 """A spot of the target farther than this from the wrapped base is uncovered (percent)."""
 
-COVER_SAMPLES = 20000
+ON_IT = 0.5
+"""A vertex lies on the target when it is nearer than this share of `GAP`."""
+MANY_PARTS = 3
+"""So many separate parts beside the biggest, making up more of the mesh than `riding.EXTRAS`, are
+the model itself: without a part of the target for each of most of them the target does not fit."""
 
-ON_TARGET = 0.3
-"""A face lies on the target when its middle is this close, as a share of its own edges."""
-FACING_CANDIDATES = 64
+COVER_SAMPLES = 20000
+OWN = 0.15
+"""What a part of a model has to cover lies within this share of its diagonal of it, wrapped: the
+strip `belongs` keeps past a cut end is 0.1."""
 
 
 @dataclass
@@ -61,6 +82,36 @@ class Quality:
     @property
     def ok(self) -> bool:
         return not self.problems
+
+
+def _off_the_edge(wrapped: Surface, target: Surface) -> tuple[NDArray[np.int64], Points]:
+    """The vertices of the open borders that have their own border on the target, and how far each
+    is from it. A hem that stops short lies on the target all the same."""
+    borders = Borders(rims(wrapped), target)
+    borders.pair(wrapped.mesh.points)
+    return borders.off(wrapped.mesh.points)
+
+
+def _to_cover(wrapped: Surface, target: Surface) -> Mesh:
+    """What of the target the wrapped base has to cover: all of it, but for a part of a model that
+    ends in a cut where the target goes on (a hand on a whole figure) only its own part."""
+    mesh = wrapped.mesh
+    open_borders = rims(wrapped)
+    cut = cut_ends(mesh, open_borders)
+    borders = Borders([rim for rim, long in zip(open_borders, cut) if long], target)  # noqa: B905
+    borders.pair(mesh.points)
+    ends = borders.unpaired()
+    if not len(ends):
+        return target.mesh
+
+    whole = target.mesh
+    apart, _ = cKDTree(mesh.points).query(whole.points, distance_upper_bound=OWN * mesh.diagonal)
+    near = np.isfinite(apart)[whole.triangles].any(axis=1)
+    if not near.any():
+        return whole
+    beside = Surface(Mesh(whole.points, whole.triangles[near]))
+    own = own_part(mesh, ends, beside, OWN * mesh.diagonal)
+    return Mesh(whole.points, beside.mesh.triangles[own])
 
 
 def measure(
@@ -80,7 +131,8 @@ def measure(
     distance = surface.closest(result).distances / unit
     far = checked & (distance > LIMITS["distance_max"])
 
-    flipped = _flipped(mesh, wrapped, surface, checked)
+    flipped = inside_out(mesh, wrapped, surface, checked)
+    flipped &= ~_inner_side(base, flipped)
     flipped_vertices = np.zeros(len(result), dtype=bool)
     flipped_vertices[mesh.triangles[flipped].ravel()] = True
 
@@ -101,20 +153,32 @@ def measure(
         metrics["mark_max"] = round(float(residual.max()), 4)
         for i in np.flatnonzero(residual > LIMITS["mark_max"]):
             vertex = int(marks.corners[i][marks.weights[i].argmax()])
-            problems.append({"kind": "mark", "vertex": vertex, "off": round(float(residual[i]), 3)})
+            off = round(float(residual[i]), 3)
+            problems.append({"kind": "mark", "mark": int(i), "vertex": vertex, "off": off})
 
     # Every base vertex can lie on the target while the base slides around a bulge and leaves
     # it bare, so also measure from the target to the base.
-    samples, _, _ = sample_surface(surface.mesh, COVER_SAMPLES)
     back = Surface(wrapped)
+    samples, _, _ = sample_surface(_to_cover(back, surface), COVER_SAMPLES)
     reached = back.closest(samples)
+    short = np.zeros(len(result), dtype=bool)
+    edge, from_edge = _off_the_edge(back, surface)
+    short[edge] = checked[edge] & (from_edge / unit > GAP)
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)
     metrics["uncovered"] = round(100.0 * float(bare.sum()) / max(int(counted.sum()), 1), 2)
-    uncovered = np.zeros(len(result), dtype=bool)
-    uncovered[mesh.triangles[reached.triangles[bare]].ravel()] = True
+    # bare under a polygon whose corners all lie on the target, no deeper than the polygon is
+    # wide: relief finer than the net
+    corners = mesh.triangles[reached.triangles]
+    at = result[corners]
+    wide = np.linalg.norm(at - np.roll(at, -1, axis=1), axis=2).mean(axis=1)
+    fine = bare & (distance[corners].max(axis=1) < ON_IT * GAP) & (reached.distances < wide)
+    uncovered, coarse = np.zeros(len(result), dtype=bool), np.zeros(len(result), dtype=bool)
+    uncovered[corners[bare & ~fine].ravel()] = True
+    coarse[corners[fine].ravel()] = True
     if metrics["uncovered"] <= LIMITS["uncovered"]:
         uncovered[:] = False
+        coarse[:] = False
 
     if metrics["distance_p95"] > LIMITS["distance_p95"]:
         problems.append({"kind": "loose", "distance_p95": metrics["distance_p95"]})
@@ -123,17 +187,37 @@ def measure(
     uneven = checked & (jump > UNEVEN) & (metrics["jump_p95"] > LIMITS["jump_p95"])
     for kind, mask, badness in (
         ("far", far, distance),
+        ("edge", short, distance),
         ("uncovered", uncovered, distance),
+        ("coarse", coarse, distance),
         ("flipped", flipped_vertices, distance),
         ("skewed", skewed, shear),
         ("uneven", uneven, jump),
     ):
         problems.extend(_spots(kind, mask, wrapped, badness, spots))
+    problems.extend(_unmatched_parts(mesh, surface.mesh))
     spoiled = np.maximum(
         np.log(shear / CALM) / np.log(SKEWED / CALM), np.log(jump / CALM) / np.log(UNEVEN / CALM)
     )
     shown = np.where(checked, distance, 0.0)
     return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0))
+
+
+def _unmatched_parts(mesh: Mesh, target: Mesh) -> list[dict[str, Any]]:
+    """A base made of separate parts on a target that is not: locks of hair on a scan where
+    they are one lump. Each part could only be laid as a piece of one skin."""
+    parts = loose(mesh)
+    if len(parts) < MANY_PARTS:
+        return []
+    apart = np.zeros(len(mesh.points), dtype=bool)
+    apart[np.concatenate(parts)] = True
+    area = face_areas(mesh)
+    if area[apart[mesh.triangles[:, 0]]].sum() < EXTRAS * area.sum():
+        return []
+    matched = sum(own is not None for own in twins(mesh, parts, target))
+    if 2 * matched > len(parts):
+        return []
+    return [{"kind": "parts", "parts": len(parts), "matched": matched}]
 
 
 def _worst_around(base: Net, values: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -143,28 +227,20 @@ def _worst_around(base: Net, values: NDArray[np.float64]) -> NDArray[np.float64]
     return out
 
 
-def _flipped(
-    base: Mesh, wrapped: Mesh, surface: Surface, pulled: NDArray[np.bool_]
-) -> NDArray[np.bool_]:
-    """The faces that are inside out.
-
-    A face lying on the target faces the way the target does there: the side of a big bulge
-    rightly looks elsewhere than the flat skin it grew from. Every other face is compared with
-    its own direction on the base: the edge of a lid turns into the eye socket beside the target.
-    """
-    after = face_normals(wrapped)
-    out = np.asarray(np.einsum("ij,ij->i", face_normals(base), after) < 0)
-
-    corners = wrapped.points[wrapped.triangles]
-    middles = corners.mean(axis=1)
-    size = np.linalg.norm(corners - np.roll(corners, -1, axis=1), axis=2).mean(axis=1)
-    near = ON_TARGET * size
-    ask = np.flatnonzero(pulled[base.triangles].all(axis=1) & (size > 0))
-    away = surface.closest(middles[ask]).distances
-    ask, away = ask[away <= near[ask]], away[away <= near[ask]]
-    same = surface.closest(middles[ask], FACING_CANDIDATES, facing=after[ask]).distances
-    out[ask] = same > np.maximum(2 * away, near[ask])
-    return out
+def _inner_side(base: Net, flipped: NDArray[np.bool_]) -> NDArray[np.bool_]:
+    """The flipped faces that are the inner side of thin cloth whose outer side lies right: a
+    target that has the outer side only has nothing that looks their way."""
+    triangles = base.mesh.triangles
+    wrong = np.zeros(len(base.points), dtype=bool)
+    wrong[triangles[flipped].ravel()] = True
+    inner = np.zeros(len(base.points), dtype=bool)
+    first, second = through(base).T
+    inner[first[~wrong[second]]] = True
+    inner[second[~wrong[first]]] = True
+    fold = np.ones(len(base.points), dtype=bool)
+    fold[first] = fold[second] = False
+    corners = inner[triangles]
+    return np.asarray(corners.any(axis=1) & (corners | fold[triangles]).all(axis=1))
 
 
 def _spots(

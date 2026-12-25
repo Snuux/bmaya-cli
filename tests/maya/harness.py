@@ -19,6 +19,10 @@ WORK_DIR = Path(tempfile.mkdtemp(prefix="bmaya-check-"))
 sys.path[:0] = [str(REPO / "src"), str(BRIDGE_PATH)]
 sys.path.append(str(REPO / "tests"))
 
+from bmaya_bridge import power  # noqa: E402
+
+power.full_speed()
+
 
 def call(command: str, **params: object) -> dict[str, Any]:
     from bmaya_bridge.handlers import COMMANDS, NO_UNDO_CHUNK

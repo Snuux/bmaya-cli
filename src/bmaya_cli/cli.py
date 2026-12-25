@@ -1824,11 +1824,18 @@ def build_parser() -> argparse.ArgumentParser:
         "Bends BASE onto the surface of TARGET, like ZWrap: BASE keeps its vertex order, UVs\n"
         "and topology; TARGET can be any mesh, a triangle soup from a generator included.\n"
         "TARGET is first turned upright, sized to the height of BASE (times --scale) and stood\n"
-        "on its floor; --in-place takes it where it stands. The result is a copy of BASE\n"
+        "on its floor; --in-place takes it where it stands. A BASE that is a part of a model (a\n"
+        "head, a hand) finds its own place, turn and size on TARGET instead, also when TARGET\n"
+        "is a whole figure; fit.how says which it was (standing, part, points, given). --onto\n"
+        "names the part of TARGET to wrap onto: the rest takes no part at all. When BASE fits\n"
+        "several places alike (two hands), fit.candidates lists them and the hint asks for\n"
+        "--onto or a point. The result is a copy of BASE\n"
         "(--keep mesh), a target on BASE's blend shape in front of its skin (--keep shape), or\n"
         "numbers only (--keep none). It reports the fit, the distance to TARGET in percent of\n"
         "BASE's size, flipped and stretched spots, and what to look at; -o draws BASE wrapped,\n"
-        "colored by distance, with the spots numbered. One undo step (bmaya guide wrap).\n\n"
+        "colored by distance, with the spots numbered. `fixes` in the reply says what to do\n"
+        "about each kind of problem. The new mesh stands at BASE, in BASE's size; --on-target\n"
+        "puts it onto TARGET. One undo step (bmaya guide wrap).\n\n"
         "Points pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
         "or any point option, edits the pairs instead of wrapping: --add puts a point on BASE,\n"
         "a wrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
@@ -1838,6 +1845,20 @@ def build_parser() -> argparse.ArgumentParser:
         "of BASE for --add, of TARGET as numbered in the scene for --set), or X,Y,Z in BASE's\n"
         "object space. -o draws the pairs (or --show overview). The pairs\n"
         "are kept on both meshes in the scene.\n\n"
+        "--add body and --add hands find the points from the shape, on both meshes: crown,\n"
+        "wrist_l, elbow_l, shoulder_l, hip_l, knee_l, ankle_l, heel_l, toe_l; thumb_tip_l,\n"
+        "index_tip_l, the skin between fingers as index_web_l, wrist_thumb_l (a hand alone has\n"
+        "no _l). Fingertips and crown are sure, joints and feet come in to_check. Fingers\n"
+        "that TARGET has grown together are named in `fused` and get no landing. When BASE\n"
+        "and TARGET are each a hand alone, a wrap\n"
+        "with no set points is led by the fingertips it finds and names them in `found`.\n\n"
+        "--add face finds nose_tip, nose_root, chin, ear_top_l, ear_lobe_l, and where the mesh\n"
+        "has the opening eye_inner_l, eye_outer_l, lid_top_l, lid_bottom_l, mouth_l (a corner),\n"
+        "lip_top, lip_bottom, with the lines lid_upper_l, lid_lower_l, lip_upper, lip_lower.\n"
+        "An eye is found as a hole, a pocket behind the lids or an eyeball of its own between\n"
+        "them; a sculpted eye and a shut mouth have no rim to find and are not named. Places\n"
+        "TARGET does not show come in `unseen` and get no landing. A pair whose two faces\n"
+        "differ (an eye open on one, shut on the other) comes in to_check.\n\n"
         "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"
         "lids. --line NAME=A,B,C goes along the edges of BASE through points A, B and C; on\n"
         "TARGET it is the smooth curve through their landings, and the vertices between them\n"
@@ -1861,9 +1882,14 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wrap body tripo_heavy -o check.png",
             "bmaya wrap body tripo_heavy --keep shape --name heavy",
             "bmaya wrap body scan --in-place",
+            "bmaya wrap hand scan -o hand.png                # a part finds its place on a figure",
+            'bmaya wrap hand scan --onto "scan.f[2000:5200]"   # only these faces of the target',
+            "bmaya wrap body scan --on-target                # the result stands where scan does",
             "bmaya wrap body tripo_tall --scale 1.1          # 10% taller than the base",
             "bmaya wrap body tripo --points --show overview -o overview.png",
             "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
+            "bmaya wrap hand scan_hand --add hands -o pairs.png   # the points found by shape",
+            "bmaya wrap head scan_head --add face -o pairs.png   # eyes, lips, nose, ears, lines",
             "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
             "bmaya wrap head scan --line lid_l=inner_l,top_l,outer_l --mirror -o lids.png",
             "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
@@ -1877,6 +1903,11 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument(
         "--keep", default="mesh", choices=["mesh", "shape", "none"], help="what to keep"
     )
+    wrap.add_argument(
+        "--on-target",
+        action="store_true",
+        help="the new mesh stands where TARGET does, in its size",
+    )
     wrap.add_argument("--name", default="", help="name of the new mesh or blend shape target")
     wrap.add_argument(
         "--scale", type=float, default=0.0, help="TARGET height as a share of BASE's (default 1)"
@@ -1885,6 +1916,13 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("--in-place", action="store_true", help="do not move TARGET")
     wrap.add_argument(
         "--morph", action="store_true", help="TARGET is BASE with a few spots changed"
+    )
+    wrap.add_argument(
+        "--onto",
+        action="append",
+        default=[],
+        metavar="A,B",
+        help="the only part of TARGET that counts",
     )
     wrap.add_argument(
         "--region", action="append", default=[], metavar="A,B", help="only this changes"
@@ -1908,7 +1946,11 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("--size", type=int, default=0, help="longest side of the -o sheet")
     wrap.add_argument("--points", action="store_true", help="list and draw the point pairs")
     wrap.add_argument(
-        "--add", action="append", default=[], metavar="NAME=SPEC", help="a point on BASE (repeat)"
+        "--add",
+        action="append",
+        default=[],
+        metavar="NAME=SPEC",
+        help="a point on BASE, or body, hands (repeat)",
     )
     wrap.add_argument(
         "--set", action="append", default=[], metavar="NAME=SPEC", help="where NAME lands (repeat)"

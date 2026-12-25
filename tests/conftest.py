@@ -1,6 +1,9 @@
 from pathlib import Path
 
 import pytest
+from bmaya_bridge import power
+
+power.full_speed()
 
 
 @pytest.fixture(autouse=True)

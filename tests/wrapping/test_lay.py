@@ -5,11 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping.asked import Marks, Masks
-from bmaya_bridge.wrapping.borders import Borders, rims
+from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.lay import lay
+from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
 from bmaya_bridge.wrapping.net import Net
@@ -18,7 +19,7 @@ from bmaya_bridge.wrapping.still import settled
 from bmaya_bridge.wrapping.surface import Surface
 from scipy.spatial import cKDTree
 
-from wrapping.stand_shapes import split, tube
+from wrapping.stand_shapes import lining_alone, split, tube
 
 
 def sheet(count: int = 12) -> Net:
@@ -226,6 +227,50 @@ def test_a_sample_of_the_part_that_stays_pulls_nothing() -> None:
     assert planes.rows.shape[0] == 0
 
 
+def test_the_net_does_not_grow_into_what_is_left_free() -> None:
+    """The back of a finger, its side bent down and left free: the lump goes on past the side."""
+    net = sheet()
+    side = net.points[:, 0] > 0.26
+    bent = net.points.copy()
+    bent[side] = np.stack([0.25 + 0 * bent[side, 0], bent[side, 1], 0.25 - bent[side, 0]], axis=1)
+    finger = Net.of(bent, net.counts, net.indices)
+    lump = Surface(sheet(24).mesh.moved(2.0 * sheet(24).points))
+
+    def pulled_aside(free: np.ndarray | None) -> bool:
+        whole = Pulls(finger, lump, ~side, everyone(finger), free=free)
+        _, _, wishes = whole.find(finger.points, REACH_FIRST)
+        return bool(np.isin(wishes.rows.nonzero()[1], np.flatnonzero(bent[:, 0] > 0.24)).any())
+
+    assert pulled_aside(None)
+    assert not pulled_aside(side)
+
+
+def layers(*heights: float) -> Mesh:
+    """Fine sheets over the unit square at these heights, all facing +z."""
+    fine = sheet(30)
+    points = np.concatenate([fine.points + [0, 0, high] for high in heights])
+    step = len(fine.points) * np.arange(len(heights))[:, None, None]
+    return Mesh.of(points, (fine.mesh.triangles + step).reshape(-1, 3))
+
+
+@pytest.mark.parametrize("heights", [(0.05, -0.1), (0.1, -0.05), (0.02, -0.03)])
+def test_between_two_layers_the_whole_sheet_takes_the_nearer(heights: tuple[float, float]) -> None:
+    net = sheet()
+    result = lay(net, Surface(layers(*heights))).points
+    nearer = min(heights, key=abs)
+    assert result[:, 2] == pytest.approx(nearer, abs=1e-6)
+
+
+def test_a_sample_of_a_layer_behind_the_chosen_one_does_not_pull() -> None:
+    net = sheet()
+    both = pulls(net, layers(0.0, -0.15))
+    _, _, planes = both.find(net.points, REACH_FIRST)
+    assert abs(planes.rows).sum() == 0
+    grown = pulls(net, layers(0.15))
+    _, _, planes = grown.find(net.points, REACH_FIRST)
+    assert np.asarray(planes.rows.sum(axis=1)).ravel() == pytest.approx(1)
+
+
 def test_a_turned_and_grown_target_is_met_without_shear() -> None:
     base = ball()
     fine = ball(40)
@@ -338,3 +383,37 @@ def test_a_vertex_at_a_sharp_rim_lies_on_its_own_surface() -> None:
     fan = np.stack([np.zeros(6, dtype=np.int64), 1 + after, 1 + (after + 1) % 6], axis=1)
     rim = Mesh.of(np.concatenate([np.zeros((1, 3)), ring]), fan)
     assert settled(rim, Surface(rim)).all()
+
+
+def test_the_two_sides_of_thin_cloth_are_tied_and_those_of_a_ball_are_not() -> None:
+    case = lining_alone()
+    cloth = Net.of(case.points, case.counts, case.indices)
+    ties = through(cloth)
+    inner = case.loose
+    assert len(ties) > 0.8 * inner.sum()
+    assert (inner[ties].sum(axis=1) == 1).all()
+    assert len(through(ball())) == 0
+
+
+def test_a_hem_is_the_fold_between_the_two_sides() -> None:
+    case = lining_alone()
+    (hem,) = hems(Surface(case.base))
+    assert len(hem) == 48
+    assert case.points[hem[:, :2], 1] == pytest.approx(case.points[:, 1].min())
+    assert hems(Surface(ball().mesh)) == []
+
+
+def test_the_inner_side_follows_an_outer_side_that_has_the_target_alone() -> None:
+    case = lining_alone()
+    cloth = Net.of(case.points, case.counts, case.indices)
+    result = lay(cloth, Surface(case.target)).points
+    inner = case.loose
+    outer = case.base.triangles[~inner[case.base.triangles].any(axis=1)]
+
+    def thick(points: Points) -> float:
+        away = Surface(Mesh.of(points, outer)).closest(points[inner]).distances
+        return float(np.median(away))
+
+    assert thick(result) < 1.5 * thick(case.points)
+    off = np.linalg.norm(result - case.answer, axis=1)[inner]
+    assert off.max() < 0.02 * case.base.diagonal
