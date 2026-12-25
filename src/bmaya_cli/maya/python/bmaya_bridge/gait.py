@@ -14,7 +14,7 @@ from statistics import median
 from typing import Any, NamedTuple
 
 from bmaya_bridge import motioncheck
-from bmaya_bridge.jointmotion import Rest, Skeleton, add, limb, rotate, side, times
+from bmaya_bridge.jointmotion import Rest, Skeleton, add, limb, read_rig, rotate, times
 from bmaya_bridge.motioncheck import Setup, Vec
 from bmaya_bridge.motionreport import Contact, Cycle, Leg
 from bmaya_bridge.skeleton import dot, length, sub
@@ -374,7 +374,8 @@ def measure(
         phase = phases(setup, setup.frames[0], whole)
         return Ground([], Cycle(whole, whole / setup.fps, stride, 0.0, phase), 0.0, [])
 
-    chains = {path: limb(skeleton, rest, path) for path in contacts}
+    rig = read_rig(skeleton, rest, setup.up, contacts)
+    chains = {path: limb(rig, path) for path in contacts}
     walk = read_walk(skeleton, rest, chains, setup)
     origin = skeleton[chains[contacts[0]][0]].positions[0]
     steps = len(setup.frames) - 1
@@ -403,7 +404,7 @@ def measure(
         found.append(
             Contact(
                 skeleton[path].name,
-                side(skeleton, rest, path, setup.up),
+                rig.sides[path],
                 [place[setup.up] * setup.unit for place in skeleton[path].positions],
                 [
                     (setup.frames[run[0]], setup.frames[run[-1] + 1])

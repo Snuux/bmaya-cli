@@ -317,7 +317,10 @@ def test_a_rig_without_side_names_tells_its_sides_by_where_they_are() -> None:
     numbers = {name: f"bone{index}" for index, name in enumerate(human())}
     named = play(human(), walk(), 25)
     numbered = play(human(), walk(), 25, rename=numbers.__getitem__)
-    assert jm.side(*numbered, "calf_r", 1) == "r" and jm.side(*numbered, "neck", 1) == ""
+    assert (
+        jm.read_rig(*numbered, 1, []).sides["calf_r"] == "r"
+        and jm.read_rig(*numbered, 1, []).sides["neck"] == ""
+    )
     one = angles(*named, LIMBS, FEET)
     other = angles(*numbered, LIMBS, FEET)
     for key, joint in one.items():
@@ -330,8 +333,8 @@ def test_names_escaped_by_fbx_tell_the_side_before_the_place_does() -> None:
         return "rig:" + name.replace("_l", "FBXASC046r").replace("_r", "FBXASC046l")
 
     skeleton, rest = play(human(), {}, 1, rename=escaped)
-    sides = [jm.side(skeleton, rest, path, 1) for path in ("thigh_l", "hand_r", "head")]
-    assert sides == ["r", "l", ""]
+    sides = jm.read_rig(skeleton, rest, 1, []).sides
+    assert [sides[path] for path in ("thigh_l", "hand_r", "head")] == ["r", "l", ""]
 
 
 def dog() -> Bones:
@@ -390,20 +393,20 @@ def test_odd_skeletons_are_measured_without_complaint() -> None:
     for bones in (alone, stacked, human()):
         moves = {name: [spin((1.0, 2.0, 3.0), 20.0 * at) for at in range(4)] for name in bones}
         skeleton, rest = play(bones, moves, 4)
-        picked = jm.default_joints(skeleton, rest, [], list(skeleton))
+        picked = jm.default_joints(skeleton, jm.read_rig(skeleton, rest, 1, []), [], list(skeleton))
         assert picked and len(picked) <= 8
         assert len(jm.joint_angles(skeleton, rest, list(skeleton), [], setup(4), True)) == len(
             bones
         )
         assert jm.stands(rest, skeleton, 1)
         assert jm.built_rest(skeleton, [], setup(4)).keys() == rest.keys()
-        assert jm.limb(skeleton, rest, picked[0])
+        assert jm.limb(jm.read_rig(skeleton, rest, 1, []), picked[0])
 
 
 def test_a_limb_runs_from_its_first_long_bone_through_the_contact_to_the_tip() -> None:
-    skeleton, rest = play(human(), {}, 1)
-    assert jm.limb(skeleton, rest, "foot_l") == ["thigh_l", "calf_l", "foot_l", "ball_l", "toe_l"]
-    assert jm.limb(skeleton, rest, "hand_r")[:4] == [
+    rig = jm.read_rig(*play(human(), {}, 1), 1, [])
+    assert jm.limb(rig, "foot_l") == ["thigh_l", "calf_l", "foot_l", "ball_l", "toe_l"]
+    assert jm.limb(rig, "hand_r")[:4] == [
         "upperarm_r",
         "forearm_r",
         "hand_r",
@@ -411,10 +414,158 @@ def test_a_limb_runs_from_its_first_long_bone_through_the_contact_to_the_tip() -
     ]
 
 
+def hung_on(bones: Bones, extra: Bones) -> Bones:
+    return {**bones, **extra}
+
+
+def both(name: str, parent: str, x: float, y: float, z: float) -> Bones:
+    return {
+        f"{name}_{side}": (f"{parent}_{side}", (sign * x, y, z))
+        for side, sign in (("l", 1.0), ("r", -1.0))
+    }
+
+
+def rolled(bones: Bones, above: str, below: str) -> Bones:
+    """With a roll joint half-way down a bone, in the chain itself."""
+    out: Bones = {}
+    for name, (parent, place) in bones.items():
+        if name[:-2] == below:
+            roll = f"{above}roll{name[-2:]}"
+            middle = jm.times(jm.add(bones[parent][1], place), 0.5)
+            out[roll] = (parent, middle)
+            parent = roll
+        out[name] = (parent, place)
+    return out
+
+
+def odd_bodies() -> dict[str, Bones]:
+    plain = human()
+    knee = {
+        **both("calf_corrective", "calf", 10.0, 52.0, 1.0),
+        **both("calf_front", "calf_corrective", 10.0, 52.0, 7.0),
+    }
+    twists = {
+        **both("thigh_turn", "thigh", 10.0, 81.0, 0.0),
+        **both("thigh_turn_end", "thigh_turn", 10.0, 55.0, 0.0),
+        **both("calf_turn", "calf", 10.0, 22.0, -1.0),
+        **both("calf_turn_end", "calf_turn", 10.0, -4.0, -2.0),
+    }
+    holster: Bones = {
+        "holster_l": ("thigh_l", (15.0, 90.0, 0.0)),
+        "pistol_l": ("holster_l", (15.0, 80.0, 0.0)),
+    }
+    tail: Bones = {
+        "tail_1": ("pelvis", (0.0, 90.0, -12.0)),
+        "tail_2": ("tail_1", (0.0, 3.0, -40.0)),
+        "tail_3": ("tail_2", (0.0, 2.0, -90.0)),
+        "tail_4": ("tail_3", (0.0, 2.0, -140.0)),
+    }
+    every = plain
+    for above, below in (
+        ("thigh", "calf"),
+        ("calf", "foot"),
+        ("upperarm", "forearm"),
+        ("forearm", "hand"),
+    ):
+        every = rolled(every, above, below)
+    short = hung_on(plain, both("thigh", "pelvis", 10.0, 78.0, 0.0))
+    short |= both("thigh_twist", "thigh", 10.0, 78.0, 0.0)
+    short |= {name: ("pelvis", short[name][1]) for name in ("thigh_l", "thigh_r")}
+    return {
+        "correctives": hung_on(plain, knee),
+        "twists with ends": hung_on(plain, twists),
+        "holster": hung_on(plain, holster),
+        "a joint far below": hung_on(plain, {"anchor": ("pelvis", (0.0, -90.0, 0.0))}),
+        "tail": hung_on(plain, tail),
+        "rolls": every,
+        "short thighs": short,
+    }
+
+
+@pytest.mark.parametrize("body", odd_bodies())
+def test_extra_joints_and_short_thighs_do_not_move_the_knee(body: str) -> None:
+    moves = {
+        "thigh_l": [toward(DOWN, FORWARD, 30.0)],
+        "calf_l": [toward(DOWN, BACK, 40.0)],
+        "upperarm_l": [toward(LEFT, DOWN, 90.0)],
+        "forearm_l": [toward(LEFT, FORWARD, 50.0)],
+    }
+    picked = ["thigh_l", "calf_l", "foot_l", "upperarm_l", "forearm_l", "hand_l", "clavicle_l"]
+    skeleton, rest = play(odd_bodies()[body], moves, 1)
+    found = angles(skeleton, rest, picked, FEET)
+    places = [found[f"{name} joint"].place for name in picked]
+    assert places == ["leg 0", "leg 1", "leg 2", "arm 0", "arm 1", "arm 2", "arm -1"]
+    bent = [found[f"{name} joint"].angle[0] for name in ("thigh_l", "calf_l", "forearm_l")]
+    assert bent == pytest.approx([30.0, 40.0, 50.0], abs=1e-6)
+    assert jm.limb(jm.read_rig(skeleton, rest, 1, FEET), "foot_l")[0] == "thigh_l"
+
+    def knee_from_built(bones: Bones) -> float:
+        moving, _ = play(bones, moves, 1)
+        built = jm.built_rest(moving, FEET, setup(1))
+        return angles(moving, built, ["calf_l"], FEET)["calf_l joint"].angle[0]
+
+    assert knee_from_built(odd_bodies()[body]) == pytest.approx(knee_from_built(human()), abs=1.0)
+
+
+def test_two_legs_that_start_at_one_point_are_two_legs() -> None:
+    bones = {
+        name: (parent, (0.0 if name[:-2] in ("thigh", "calf", "foot") else x, y, z))
+        for name, (parent, (x, y, z)) in human().items()
+    }
+    rig = jm.read_rig(*play(bones, {}, 1), 1, FEET)
+    assert [jm.limb(rig, foot)[0] for foot in FEET] == ["thigh_l", "thigh_r"]
+
+
+def test_a_skeleton_without_left_and_right_names_reads_the_same() -> None:
+    moves = {"thigh_l": [toward(DOWN, FORWARD, 30.0)], "calf_l": [toward(DOWN, BACK, 40.0)]}
+    for body in ("correctives", "tail"):
+        bones = odd_bodies()[body]
+        numbers = {name: f"joint{index}" for index, name in enumerate(bones)}
+        skeleton, rest = play(bones, moves, 1, rename=numbers.__getitem__)
+        found = angles(skeleton, rest, ["thigh_l", "calf_l"], FEET)
+        joints = [found[f"{numbers[name]} joint"] for name in ("thigh_l", "calf_l")]
+        assert [joint.angle[0] for joint in joints] == pytest.approx([30.0, 40.0], abs=1e-6), body
+        assert [joint.place for joint in joints] == ["leg 0", "leg 1"], body
+
+
+def test_a_leg_lifted_at_rest_is_still_a_leg() -> None:
+    bones = human()
+    for name in ("foot_l", "ball_l", "toe_l"):
+        x, y, z = bones[name][1]
+        bones[name] = (bones[name][0], (x, y + 40.0, z - 40.0))
+    found = angles(*play(bones, {}, 1), ["calf_l"], FEET)
+    assert found["calf_l joint"].place == "leg 1"
+
+
+def test_a_hand_among_the_contacts_stays_a_hand() -> None:
+    moves = {"forearm_l": [toward(LEFT, FORWARD, 50.0)]}
+    skeleton, rest = play(human(), moves, 1)
+    forearm = angles(skeleton, rest, ["forearm_l"], [*FEET, "hand_l"])["forearm_l joint"]
+    assert forearm.angle[0] == pytest.approx(50.0, abs=1e-6) and forearm.place == "arm 1"
+
+
+def test_a_bird_walks_on_a_short_thigh_that_goes_forward() -> None:
+    bones: Bones = {"pelvis": ("", (0.0, 50.0, 0.0)), "chest": ("pelvis", (0.0, 60.0, 25.0))}
+    bones |= {
+        name: (parent.replace("body_l", "pelvis").replace("body_r", "pelvis"), place)
+        for name, (parent, place) in {
+            **both("thigh", "body", 8.0, 48.0, 0.0),
+            **both("shin", "thigh", 8.0, 42.0, 9.0),
+            **both("hock", "shin", 8.0, 24.0, -4.0),
+            **both("foot", "hock", 8.0, 3.0, 2.0),
+            **both("toe", "foot", 8.0, 0.0, 10.0),
+        }.items()
+    }
+    names = ["thigh_l", "shin_l", "hock_l", "foot_l"]
+    found = angles(*play(bones, {}, 1), names, ["foot_l", "foot_r"])
+    assert [found[f"{name} joint"].place for name in names] == ["leg 0", "leg 1", "leg 2", "leg 3"]
+
+
 def test_default_joints_are_the_legs_of_the_contacts_or_what_turns_most() -> None:
     skeleton, rest = play(human(), walk(), 25)
     legs = ["thigh_l", "calf_l", "foot_l", "thigh_r", "calf_r", "foot_r"]
-    assert jm.default_joints(skeleton, rest, FEET, list(skeleton)) == legs
+    rig = jm.read_rig(skeleton, rest, 1, FEET)
+    assert jm.default_joints(skeleton, rig, FEET, list(skeleton)) == legs
 
     moves: Moves = {name: [toward(LEFT, UP, 0.4 * at) for at in range(2)] for name in human()}
     lively = [
@@ -430,7 +581,8 @@ def test_default_joints_are_the_legs_of_the_contacts_or_what_turns_most() -> Non
     ]
     for size, name in enumerate(lively):
         moves[name] = [toward(LEFT, UP, (10.0 + size) * at) for at in range(2)]
-    found = jm.default_joints(*play(human(), moves, 2), [], list(human()))
+    skeleton, rest = play(human(), moves, 2)
+    found = jm.default_joints(skeleton, jm.read_rig(skeleton, rest, 1, []), [], list(human()))
     assert found == lively[1:]
 
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from statistics import median
 from typing import NamedTuple
 
@@ -39,6 +40,9 @@ SIDE_GAP = 0.02
 FOOT = 0.01
 
 SHORT_LINK = 0.7
+ASIDE = 0.5
+SAME_PLACE = 0.05
+IN_LINE = 5.0
 CLEAR_BEND = 15.0
 FAINT_BEND = 1.0
 LIVELY = 1.0
@@ -69,11 +73,13 @@ Rest = dict[str, Place]
 
 class Rig(NamedTuple):
     """What a rest pose says about a skeleton. `chains` are its limbs and its trunk, each from
-    the top down, `where` the chain and the place in it of every node, `legs` the chains that
-    are legs; `known` is false when nothing shows which way the body faces."""
+    the top down, `where` the chain and the place in it of every node, `joints` the places in
+    each chain of what `limb_joints` counts, `legs` the chains that are legs; `known` is false
+    when nothing shows which way the body faces."""
 
     chains: list[list[str]]
     where: dict[str, tuple[int, int]]
+    joints: list[list[int]]
     legs: set[int]
     sides: dict[str, str]
     twins: dict[str, str]
@@ -102,6 +108,10 @@ def rotate(spin: Quat, vector: Vec) -> Vec:
     around = (spin[0], spin[1], spin[2])
     twice = times(cross(around, vector), 2.0)
     return add(add(vector, times(twice, spin[3])), cross(around, twice))
+
+
+def angle_between(a: Vec, b: Vec) -> float:
+    return math.degrees(math.atan2(length(cross(a, b)), dot(a, b)))
 
 
 def shortest(start: Vec, end: Vec, spare: Vec) -> Quat:
@@ -140,8 +150,9 @@ def bone(rest: Rest, start: str, end: str) -> Vec:
 
 def chains_of(skeleton: Skeleton, rest: Rest) -> list[list[str]]:
     """Each chain follows the child that carries a limb on, through a hand or a foot to the
-    tip of a finger, and stops at a node of the trunk, where long branches part. Twist helpers
-    and the other fingers are chains of their own."""
+    tip of a finger, and stops at a node of the trunk, where two or more long branches part. A
+    node with a twin on the other side is no trunk. Twist helpers, the other fingers and what is
+    strapped to a limb are chains of their own."""
     kids: dict[str, list[str]] = {path: [] for path in skeleton}
     for path, node in skeleton.items():
         if node.parent in kids:
@@ -153,11 +164,12 @@ def chains_of(skeleton: Skeleton, rest: Rest) -> list[list[str]]:
         reach[path] = max(spans, default=0.0)
 
     small = SMALL_BRANCH * reference_size([place.position for place in rest.values()])
+    sides, _ = named_sides(skeleton)
     onward: dict[str, str] = {}
     for path, below in kids.items():
         spans = {kid: length(bone(rest, path, kid)) + reach[kid] for kid in below}
-        branches = [kid for kid in below if kids[kid]]
-        parts = len(branches) > 1 and max(spans[kid] for kid in branches) >= small
+        branches = sorted(spans[kid] for kid in below if kids[kid])
+        parts = path not in sides and len(branches) > 1 and branches[-2] >= small
         if below and not parts:
             onward[path] = max(below, key=lambda kid: spans[kid])
 
@@ -174,13 +186,38 @@ def chains_of(skeleton: Skeleton, rest: Rest) -> list[list[str]]:
     return chains
 
 
-def limb_top(chain: list[str], rest: Rest) -> int:
-    """Where the long bones of a limb begin: after a clavicle, a short link before them."""
-    if len(chain) < 3:
-        return 0
-    first = length(bone(rest, chain[0], chain[1]))
-    second = length(bone(rest, chain[1], chain[2]))
-    return 1 if first < SHORT_LINK * second else 0
+def middle_joint(chain: list[str], start: int, end: int, rest: Rest) -> int | None:
+    """The place of the elbow or the knee between two places of a chain: the joint nearest to
+    half of the length."""
+    along = [0.0]
+    for index in range(start, end):
+        along.append(along[-1] + length(bone(rest, chain[index], chain[index + 1])))
+    half = along[-1] / 2.0
+    between = range(start + 1, end)
+    return min(between, key=lambda index: abs(along[index - start] - half), default=None)
+
+
+def limb_joints(chain: list[str], end: int, rest: Rest, left: Vec) -> list[int]:
+    """The places in a chain of the joints of a limb, from the shoulder or the hip on: without
+    the clavicle above it, and without a roll joint, which lies on a straight bone between two
+    others. `end` is the place of the wrist or the ankle."""
+    top = 0
+    middle = middle_joint(chain, 1, end, rest)
+    if middle is not None:
+        link = bone(rest, chain[0], chain[1])
+        upper = length(bone(rest, chain[1], chain[middle]))
+        # A thigh can be as short, but it goes down or forward.
+        aside = abs(dot(link, left)) >= ASIDE * length(link)
+        if length(link) < (SHORT_LINK if aside else SAME_PLACE) * upper:
+            top = 1
+
+    kept = {top, middle_joint(chain, top, end, rest), *range(end, len(chain))}
+    for index in range(top + 1, end):
+        inward = bone(rest, chain[index - 1], chain[index])
+        outward = bone(rest, chain[index], chain[index + 1])
+        if angle_between(inward, outward) >= IN_LINE:
+            kept.add(index)
+    return [index for index in range(top, len(chain)) if index in kept]
 
 
 def unescaped(name: str) -> str:
@@ -207,7 +244,8 @@ def named_sides(skeleton: Skeleton) -> tuple[dict[str, str], dict[str, str]]:
 def read_rig(skeleton: Skeleton, rest: Rest, up: int, contacts: list[str]) -> Rig:
     """Forward comes from the feet as they lie on the ground, else from left and right twins,
     else it is the way Maya's front view faces and the body is not known. A leg is a chain
-    that comes down to the ground or holds a contact."""
+    that comes down to the ground, or whose twin does; when none does, one with a contact. Feet
+    come in pairs: a tail on the floor is none."""
     chains = chains_of(skeleton, rest)
     where = {
         path: (number, index)
@@ -218,17 +256,24 @@ def read_rig(skeleton: Skeleton, rest: Rest, up: int, contacts: list[str]) -> Ri
     size = reference_size([place.position for place in rest.values()])
     low = min(heights) + LOW * (max(heights) - min(heights))
 
-    legs = set()
-    feet = NOWHERE
+    held = {where[contact][0] for contact in contacts}
+    ankles = {}
     for number, chain in enumerate(chains):
-        down = [path for path in chain if rest[path].position[up] < low]
-        reaches = bool(down) and down[-1] == chain[-1] and down[0] != chain[0]
-        if reaches or any(contact in chain for contact in contacts):
-            legs.add(number)
-        if reaches:
-            feet = add(feet, horizontal(bone(rest, down[0], chain[-1]), up))
+        down = [index for index, path in enumerate(chain) if rest[path].position[up] < low]
+        if down and down[-1] == len(chain) - 1 and down[0] > 0:
+            ankles[number] = down[0]
 
     sides, twins = named_sides(skeleton)
+    legs = {*ankles, *(where[twins[path]][0] for path in twins if where[path][0] in ankles)}
+    if sides:
+        paired = {number for number in ankles if chains[number][0] in sides}
+    else:
+        paired = ankles.keys() & held or set(ankles)
+    feet = NOWHERE
+    for number in paired:
+        chain = chains[number]
+        feet = add(feet, horizontal(bone(rest, chain[ankles[number]], chain[-1]), up))
+
     across = NOWHERE
     for path, twin in twins.items():
         if sides[path] == "l":
@@ -252,20 +297,25 @@ def read_rig(skeleton: Skeleton, rest: Rest, up: int, contacts: list[str]) -> Ri
             if abs(offset) > SIDE_GAP * size:
                 sides[path] = "l" if offset > 0.0 else "r"
     whole = {path: sides.get(path, "") for path in skeleton}
-    return Rig(chains, where, legs, whole, twins, up_axis, forward, left, known)
+
+    # A hand is where fingers part.
+    fingers = Counter(skeleton[chain[0]].parent for chain in chains if len(chain) > 1)
+    joints = []
+    for number, chain in enumerate(chains):
+        ends = [index for index, path in enumerate(chain) if path in contacts]
+        if number in ankles:
+            ends.append(ankles[number])
+        ends += [index for index, path in enumerate(chain) if fingers[path] > 1][-1:]
+        ends.append(len(chain) - 1)
+        joints.append(limb_joints(chain, ends[0], rest, left))
+    return Rig(chains, where, joints, legs or held, whole, twins, up_axis, forward, left, known)
 
 
-def side(skeleton: Skeleton, rest: Rest, path: str, up: int) -> str:
-    """ "l", "r" or "": by the names when they come in pairs, else by the place across the
-    body."""
-    return read_rig(skeleton, rest, up, []).sides[path]
-
-
-def limb(skeleton: Skeleton, rest: Rest, contact: str) -> list[str]:
+def limb(rig: Rig, contact: str) -> list[str]:
     """The chain a contact is part of, from the top of the limb to its tip."""
-    chain = next(chain for chain in chains_of(skeleton, rest) if contact in chain)
-    top = limb_top(chain, rest)
-    return chain[top:] if chain.index(contact) >= top else chain
+    number, index = rig.where[contact]
+    top = rig.joints[number][0]
+    return rig.chains[number][top if index >= top else 0 :]
 
 
 def local_turns(skeleton: Skeleton, path: str) -> list[Quat]:
@@ -277,14 +327,14 @@ def local_turns(skeleton: Skeleton, path: str) -> list[Quat]:
 
 
 def default_joints(
-    skeleton: Skeleton, rest: Rest, contacts: list[str], candidates: list[str]
+    skeleton: Skeleton, rig: Rig, contacts: list[str], candidates: list[str]
 ) -> list[str]:
     """The joints worth a curve: the legs down to their contacts, or without contacts the
     candidates that turn most in the clip."""
     if contacts:
         found: list[str] = []
         for contact in contacts:
-            chain = limb(skeleton, rest, contact)
+            chain = limb(rig, contact)
             found += [path for path in chain[: chain.index(contact) + 1] if path not in found]
         return found
 
@@ -375,14 +425,16 @@ def built_rest(skeleton: Skeleton, contacts: list[str], setup: Setup) -> Rest:
 
     straight: dict[str, str] = {}
     flat: dict[str, Quat] = {}
-    for chain in rig.chains:
+    for chain, joints in zip(rig.chains, rig.joints, strict=True):
         above = skeleton[chain[0]].parent
         if not rig.sides[chain[0]] or rig.sides.get(above) != "":
             continue
-        top = limb_top(chain, first)
+        top = joints[0]
         ends = [index for index in range(top, len(chain)) if chain[index] in contacts]
-        stop = min(ends[0], top + 2) if ends else top + 2
-        for index in range(top, min(stop, len(chain) - 1)):
+        stop = joints[:3][-1]
+        if ends:
+            stop = min(ends[0], stop)
+        for index in range(top, stop):
             straight[chain[index]] = chain[index + 1]
 
         turns = skeleton[above].rotations
@@ -433,8 +485,7 @@ def rest_bend(rig: Rig, skeleton: Skeleton, rest: Rest, path: str) -> tuple[Vec,
         return NOWHERE, 0.0
     inward = unit(bone(rest, above, path))
     outward = unit(bone(rest, path, chain[index + 1]))
-    bent = cross(inward, outward)
-    return unit(bent), math.degrees(math.atan2(length(bent), dot(inward, outward)))
+    return unit(cross(inward, outward)), angle_between(inward, outward)
 
 
 def shared_axis(turns: list[Quat]) -> Vec:
@@ -471,12 +522,12 @@ def flexion(
     if index + 1 == len(chain):
         return right, STILL
     hung = shortest(times(rig.up, -1.0), unit(bone(rest, path, chain[index + 1])), rig.forward)
-    top = limb_top(chain, rest)
-    if index == top and not rig.sides.get(skeleton[chain[0]].parent, ""):
+    joints = rig.joints[number]
+    if index == joints[0] and not rig.sides.get(skeleton[chain[0]].parent, ""):
         return right, hung
-    if bend >= CLEAR_BEND and index > top:
+    if bend >= CLEAR_BEND and index > joints[0]:
         return axis, STILL
-    knee = number in rig.legs and index == top + 1
+    knee = number in rig.legs and joints[1:2] == [index]
     return rotate(hung, rig.left if knee else right), STILL
 
 
@@ -524,15 +575,20 @@ def flexed(turns: list[Quat], axis: Vec, hung: Quat = STILL) -> list[float]:
     return unwrapped([about(multiply(spin, hung), axis) - zero for spin in turns])
 
 
-def limb_place(rig: Rig, skeleton: Skeleton, rest: Rest, path: str) -> str:
-    """Which joint of an arm or a leg this is, counted from the shoulder or the hip."""
+def limb_place(rig: Rig, skeleton: Skeleton, path: str) -> str:
+    """Which joint of an arm or a leg this is, counted from the shoulder or the hip; "" for a
+    roll joint too."""
     number, index = rig.where[path]
     chain = rig.chains[number]
     above = skeleton[chain[0]].parent
     if len(chain) < 3 or not rig.sides[path] or rig.sides.get(above):
         return ""
+    joints = rig.joints[number]
+    if index > joints[0] and index not in joints:
+        return ""
     limb_name = "leg" if number in rig.legs else "arm"
-    return f"{limb_name} {index - limb_top(chain, rest)}"
+    at = joints.index(index) if index in joints else index - joints[0]
+    return f"{limb_name} {at}"
 
 
 def fixed_bone(skeleton: Skeleton, rest: Rest, start: str, end: str) -> Vec | None:
@@ -580,7 +636,7 @@ def joint_angles(
         turns = steady(turns)
 
         side_of = rig.sides[path]
-        place = limb_place(rig, skeleton, rest, path)
+        place = limb_place(rig, skeleton, path)
         axis, hung = flexion(rig, skeleton, rest, path, turns)
         zero = zero._replace(hung=hung)
         angles = flexed(turns, axis, hung)

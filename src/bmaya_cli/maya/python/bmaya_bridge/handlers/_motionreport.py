@@ -22,6 +22,7 @@ from bmaya_bridge.jointmotion import (
     default_joints,
     joint_angles,
     limb,
+    read_rig,
     stands,
 )
 from bmaya_bridge.motioncheck import Setup, Track, reference_size
@@ -236,9 +237,10 @@ def measure(
 
     picked = asked
     if not picked:
-        legs = [path for path in contacts if len(limb(legged, rest, path)) > 1]
+        rig = read_rig(legged, rest, setup.up, contacts)
+        legs = [path for path in contacts if len(limb(rig, path)) > 1]
         known = [path for path in candidates if path in skeleton]
-        picked = default_joints(skeleton, rest, legs, known)
+        picked = default_joints(skeleton, rig, legs, known)
 
     joints = []
     bodies = []
