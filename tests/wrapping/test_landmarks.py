@@ -127,6 +127,7 @@ def test_only_a_hand_alone_leads_a_wrap_without_points() -> None:
     target = quads_to_mesh(curl(fine, (30.0, 30.0, 30.0, 30.0, 20.0)), quads)
 
     assert hints(body, body).marks is None
+    assert hints(base, body).marks is None
     led = hints(base, target)
 
     assert led.marks is not None and len(led.marks) == len(led.names) == 9

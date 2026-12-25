@@ -1765,7 +1765,7 @@ def build_parser() -> argparse.ArgumentParser:
         "index_tip_l, the skin between fingers as index_web_l, wrist_thumb_l (a hand alone has\n"
         "no _l). Fingertips and crown are sure, joints and feet come in to_check. Fingers\n"
         "that TARGET has grown together are named in `fused` and get no landing. When BASE\n"
-        "is a hand alone, a wrap\n"
+        "and TARGET are each a hand alone, a wrap\n"
         "with no set points is led by the fingertips it finds and names them in `found`.\n\n"
         "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"
         "lids. --line NAME=A,B,C goes along the edges of BASE through points A, B and C; on\n"

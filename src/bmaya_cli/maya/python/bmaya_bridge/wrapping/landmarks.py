@@ -19,7 +19,7 @@ from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
 from bmaya_bridge.wrapping.limbs import graph_of
-from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, vertex_normals
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, face_areas, vertex_normals
 from bmaya_bridge.wrapping.points import CHECK_BELOW
 from bmaya_bridge.wrapping.settle import Patch, lay_patch
 from bmaya_bridge.wrapping.surface import Surface
@@ -34,6 +34,9 @@ AGREE = 0.3
 mean way nearer to the other places or farther from them (the toes of a heavy scan). A place that
 is off by more is doubted, and by twice as much it is another place. This tells a finger from a
 stump, not a finger from the next one."""
+ALONE = 0.5
+"""A mesh is a hand alone when the hand is most of it; with a piece of the forearm it is 0.6 to
+0.8 of the skin, on an arm with a torso 0.14."""
 ROUGH = 1500
 """A body shows its head, arms and legs with so few nodes; a wrap that is not led anyway asks no
 more of it: every body of the stand reads the same with these as with all, in half the time."""
@@ -352,19 +355,24 @@ class Hints:
 
 
 def hints(base: Mesh, target: Mesh) -> Hints:
-    """The pairs a base that is a hand alone and the target both show, those that need no check.
+    """The pairs a base and a target that are each a hand alone both show, those that need no
+    check.
 
     A body is not led: on the stand a wrap led by the ends of a body or by the fingertips of its
     hands was no better on any body (the nearest skin is the right one there already), and reading
     two bodies takes seconds. A hand alone is: a rolled finger lies nearer to the palm than to
-    where its own tip was."""
+    where its own tip was. A hand that goes onto a hand with its arm and body is not led either:
+    there it was no better (err95 24 to 27 on the stand) and reading the body takes seconds."""
     nothing = Hints(None, [], [], np.empty(0, dtype=np.int64))
     if figure_of(graph_of(base, ROUGH)) is not None:
         return nothing
-    read = Reading(base)
+    read, other = Reading(base), Reading(target)
     try:
-        found = match(read, Reading(target), "hands")
+        found = match(read, other, "hands")
     except ValueError:
+        return nothing
+    hand = other.hands.hands.get("")
+    if hand is None or hand.graph.area.sum() < ALONE * face_areas(target).sum():
         return nothing
     pairs = {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
     marks = None
