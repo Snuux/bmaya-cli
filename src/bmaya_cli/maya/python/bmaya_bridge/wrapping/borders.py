@@ -14,7 +14,9 @@ from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.csgraph import connected_components
 
+from bmaya_bridge.wrapping.evenness import stretch
 from bmaya_bridge.wrapping.mesh import Index, Points
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.surface import Surface
 
 ALIKE = 2.0
@@ -30,6 +32,9 @@ FOLDED = -0.8
 """Cloth ends in a fold where its two sides look this much apart, as the cosine: 143 degrees."""
 HEM_EDGES = 8
 """A fold shorter than this many edges is a crease, not a hem."""
+CRUSHED = 0.5
+"""A border was led onto a wrong one when the polygons beside it lost more than half of their short
+side: a neck pressed into the opening of a head cut at the jaw had 0.38 left, right pairs 0.64."""
 FAR = 1e6
 
 
@@ -82,10 +87,17 @@ class Led:
 class Borders:
     """`mine` are the borders of the base that may move, as edges of the solved part. With
     `same_part` the target is this very part and nothing else, so its borders are the base's however
-    far away they are: the end of a lock twice as long."""
+    far away they are: the end of a lock twice as long. The `refused` of `mine` have no pair."""
 
-    def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
+    def __init__(
+        self,
+        mine: list[Index],
+        target: Surface,
+        same_part: bool = False,
+        refused: frozenset[int] = frozenset(),
+    ) -> None:
         self._mine = mine
+        self.refused = refused
         self._whole = same_part
         self._near = np.inf if same_part else NEAR
         self._corners = [*rims(target), *hems(target)] if mine else []
@@ -99,8 +111,26 @@ class Borders:
         face opening found a chance hole of a scan and followed it.
         """
         before = self._pairs
-        self._pairs = pairs([x[rim] for rim in self._mine], self._theirs, self._near)
+        open_ = [a for a in range(len(self._mine)) if a not in self.refused]
+        found = pairs([x[self._mine[a]] for a in open_], self._theirs, self._near)
+        self._pairs = [(open_[a], b) for a, b in found]
         return self._pairs != before
+
+    def crushed(self, net: Net, x: Points) -> frozenset[int]:
+        """The borders that have a pair, and the polygons beside them pressed flat against it.
+        Never those of the very same part: a lock three times as long is drawn thin there."""
+        if self._whole:
+            return frozenset()
+        most, least, known = stretch(net.points, x, net.counts, net.indices)
+        left = least / np.median(np.sqrt(most * least)[known])
+        starts = np.cumsum(net.counts) - net.counts
+        found = set()
+        for a, _ in self._pairs:
+            on_rim = np.isin(net.indices, self._mine[a][:, :2])
+            beside = np.logical_or.reduceat(on_rim, starts) & known
+            if beside.any() and np.median(left[beside]) < CRUSHED:
+                found.add(a)
+        return frozenset(found)
 
     def led(self) -> Index:
         """The vertices of the borders that have a counterpart."""

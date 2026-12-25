@@ -9,6 +9,7 @@ import scipy.sparse as sp
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
+from scipy.spatial.distance import cdist
 
 Points = NDArray[np.float64]
 Faces = NDArray[np.int64]
@@ -151,9 +152,10 @@ def mirror_twins(mesh: Mesh, axis: int = 0) -> tuple[Index, NDArray[np.bool_]]:
     """Pair each vertex with a twin across the plane where coordinate `axis` is 0.
 
     A vertex may pair with any vertex within MIRROR_SHARE of its shortest edge from its
-    reflection. Vertices are taken in index order and take the nearest twin not yet taken,
-    so coincident vertices still pair one to one. A vertex nearest to its own reflection
-    (one on the plane) is its own twin.
+    reflection. Vertices are taken in index order and take the nearest twin not yet taken. Of
+    coincident ones it is the one with the same neighbours: where the lips of a shut mouth touch,
+    the twin of an upper vertex is an upper one. A vertex nearest to its own reflection (one on
+    the plane) is its own twin.
     The second array says which vertices found a twin; the others are their own twin.
     """
     pts = mesh.points
@@ -168,17 +170,28 @@ def mirror_twins(mesh: Mesh, axis: int = 0) -> tuple[Index, NDArray[np.bool_]]:
     local[~np.isfinite(local)] = np.median(length) if len(length) else 0.0
     radius = np.maximum(MIRROR_SHARE * local, 1e-9 * mesh.diagonal)
     near = cKDTree(pts).query_ball_point(reflected, radius)
+    beside = adjacency(mesh)
+    around = np.split(beside.indices, beside.indptr[1:-1])
+    same = 1e-6 * mesh.diagonal
+
+    def strangers(one: int, other: int) -> int:
+        """How many neighbours of `one` have no twin among those of `other`."""
+        apart = cdist(reflected[around[one]], pts[around[other]])
+        return int((apart.min(axis=1, initial=np.inf) > radius[around[one]]).sum())
+
     twin = np.arange(n, dtype=np.int64)
     found = np.zeros(n, dtype=np.bool_)
     for i in range(n):
-        if found[i]:
+        left = [j for j in near[i] if j == i or not found[j]]
+        if found[i] or not left:
             continue
-        ranked = sorted((float(np.linalg.norm(pts[j] - reflected[i])), j != i, j) for j in near[i])
-        for _, _, j in ranked:
-            if j == i or not found[j]:
-                twin[i], twin[j] = j, i
-                found[i] = found[j] = True
-                break
+        off = np.linalg.norm(pts[left] - reflected[i], axis=1)
+        alike = [j for j, far in zip(left, off) if far <= off.min() + same]  # noqa: B905
+        if len(alike) > 1:
+            alike.sort(key=lambda j: (strangers(i, j), j != i, j))
+        j = alike[0]
+        twin[i], twin[j] = j, i
+        found[i] = found[j] = True
     return twin, found
 
 

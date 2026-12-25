@@ -9,11 +9,19 @@ from __future__ import annotations
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import linear_sum_assignment
+from scipy.optimize import linear_sum_assignment, nnls
 from scipy.spatial import cKDTree
 from scipy.spatial.distance import cdist
 
-from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, components, face_areas, weld
+from bmaya_bridge.wrapping.mesh import (
+    Index,
+    Mesh,
+    Points,
+    components,
+    face_areas,
+    mirror_twins,
+    weld,
+)
 from bmaya_bridge.wrapping.surface import Surface
 
 SMALL = 0.1
@@ -42,6 +50,16 @@ so one that is nearest for two parts goes to the one that has nothing nearer."""
 TWIN_SIZE = 3.0
 """A twin is at most so many times bigger or smaller."""
 NEIGHBOURS = 32
+ROUND = 0.07
+"""A solid part is an eyeball when it is off a ball by less than this share of its radius on
+average: eyes have 0.01, the inside of a mouth 0.13."""
+CLOSE = 0.12
+"""The lids are the skin that lies within this share of an eyeball's size of its front."""
+CLEAR = 0.01
+"""They stay in front of it by this share of its size, or by as little as they were."""
+SEAT_ROUNDS = 6
+ON_TRIANGLE = np.concatenate([np.eye(3), 0.5 * (1.0 - np.eye(3)), np.full((1, 3), 1.0 / 3.0)])
+"""Places of a triangle of the skin that are watched: a lid is a few big polygons."""
 
 
 def riders(mesh: Mesh) -> list[Index]:
@@ -62,6 +80,15 @@ def riders(mesh: Mesh) -> list[Index]:
             found.append(own)
     together = area[[label[own[0]] for own in found]].sum()
     return found if together < EXTRAS * area.sum() else []
+
+
+def mirrored(mesh: Mesh) -> tuple[Index, NDArray[np.bool_]]:
+    """`mirror_twins`, where a small separate part without twins does not count as missing them: a
+    highlight on the same side of both eyes keeps its own move."""
+    twin, found = mirror_twins(mesh)
+    for part in riders(mesh):
+        found[part] = True
+    return twin, found
 
 
 def counterparts(mesh: Mesh, parts: list[Index], target: Mesh) -> list[Index | None]:
@@ -173,7 +200,7 @@ def carry(mesh: Mesh, laid: Points, part: Index, skin: Index) -> Points:
     corners = np.repeat(face_areas(mesh), 3)
     weight *= np.bincount(mesh.triangles.ravel(), corners, minlength=len(mesh.points))[around]
     weight /= weight.sum(axis=1, keepdims=True)
-    if reach > SOLID * np.linalg.norm(np.ptp(points, axis=0)):
+    if _is_solid(points, reach):
         weight = np.broadcast_to(weight.mean(axis=0), weight.shape)
     middle, goal = weight @ before, weight @ after
     turned = np.einsum("vs,si,sj->vij", weight, after, before, optimize=True)
@@ -186,6 +213,80 @@ def carry(mesh: Mesh, laid: Points, part: Index, skin: Index) -> Points:
     size = stretch.sum(axis=1) / spread
     moved = np.einsum("vij,vj->vi", left @ right, points - middle)
     return np.asarray(goal + size[:, None] * moved)
+
+
+def _is_solid(points: Points, reach: float) -> bool:
+    return bool(reach > SOLID * np.linalg.norm(np.ptp(points, axis=0)))
+
+
+def host(mesh: Mesh, part: Index, others: list[Index], skin: Index) -> Index:
+    """The vertices `part` rides on: the skin, or a much bigger part that is nearer to it than the
+    skin is, the eyeball under a highlight."""
+    area = np.bincount(
+        mesh.triangles.ravel(), np.repeat(face_areas(mesh), 3), minlength=len(mesh.points)
+    )
+    bigger = [other for other in others if area[part].sum() < SMALL * area[other].sum()]
+    near = [cKDTree(mesh.points[on]).query(mesh.points[part])[0].max() for on in [skin, *bigger]]
+    return [skin, *bigger][int(np.argmin(near))]
+
+
+def seated(mesh: Mesh, laid: Points, part: Index, skin: NDArray[np.bool_]) -> Points:
+    """`laid[part]`, and an eyeball there moved and shrunk as little as keeps its front behind the
+    lids: laid onto flatter ones, they end up behind it."""
+    points, now = mesh.points[part], laid[part]
+    size = np.linalg.norm(np.ptp(points, axis=0))
+    middle, radius, off = _ball(points)
+    reach = cKDTree(mesh.points[skin]).query(points)[0].max()
+    if off > ROUND or not _is_solid(points, reach):
+        return now
+
+    covers = mesh.triangles[skin[mesh.triangles[:, 0]]]
+    places = np.einsum("kc,tcd->tkd", ON_TRIANGLE, mesh.points[covers]).reshape(-1, 3)
+    before = np.linalg.norm(places - middle, axis=1) - radius
+    lids = np.abs(before) < CLOSE * size
+    lids &= cKDTree(points).query(places)[0] < 2.0 * CLOSE * size
+    if not lids.any():
+        return now
+    after = np.einsum("kc,tcd->tkd", ON_TRIANGLE, laid[covers]).reshape(-1, 3)[lids]
+    least = np.minimum(before[lids], CLEAR * size)
+    grown = np.linalg.norm(np.ptp(now, axis=0)) / size
+    middle, radius, _ = _ball(now)
+
+    for _ in range(SEAT_ROUNDS):
+        away = after - middle
+        distance = np.linalg.norm(away, axis=1)
+        missing = grown * least - (distance - radius)
+        if missing.max() < 1e-3 * radius:
+            break
+        ways = np.column_stack([away / distance[:, None], np.ones(len(away))])
+        step = _least_step(-ways, missing)
+        now = middle + step[:3] + (1.0 + step[3] / radius) * (now - middle)
+        middle, radius = middle + step[:3], radius + step[3]
+    return now
+
+
+def _ball(points: Points) -> tuple[Points, float, float]:
+    """The ball nearest to the points: its middle, its radius, and how far they are off it on
+    average, as a share of the radius."""
+    start, size = points.mean(axis=0), np.linalg.norm(np.ptp(points, axis=0))
+    seen = (points - start) / size
+    rows = np.column_stack([2.0 * seen, np.ones(len(seen))])
+    found, *_ = np.linalg.lstsq(rows, (seen**2).sum(axis=1), rcond=None)
+    radius = float(np.sqrt(found[3] + found[:3] @ found[:3]))
+    off = np.abs(np.linalg.norm(seen - found[:3], axis=1) / radius - 1.0).mean()
+    return start + size * found[:3], radius * size, float(off)
+
+
+def _least_step(ways: Points, least: NDArray[np.float64]) -> NDArray[np.float64]:
+    """The shortest x with `ways @ x >= least` (Lawson and Hanson's least distance programming)."""
+    goal = np.zeros(ways.shape[1] + 1)
+    goal[-1] = 1.0
+    unit = max(float(np.abs(least).max()), 1e-30)
+    matrix = np.vstack([ways.T, least / unit])
+    share, _ = nnls(matrix, goal)
+    off = matrix @ share - goal
+    assert off[-1] < 0, "a smaller ball farther back always keeps its distance"
+    return np.asarray(-off[:-1] / off[-1] * unit)
 
 
 def apart(
