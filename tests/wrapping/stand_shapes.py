@@ -90,20 +90,15 @@ TORSO = np.array([0.17, 0.6, 0.11])
 
 
 @dataclass(frozen=True)
-class Sac:
-    """A ball on a neck, hanging from the front of the torso; lengths in meters."""
+class Profile:
+    """Half the outline of a ball on a neck, lengths in meters."""
 
-    x: float
-    y: float
     patch: float
-    """Radius of the piece of skin the sac is made of."""
+    """How far from the middle the skin goes that the volume is made of."""
     neck: float
     ball: float
     lift: float
     """How far the neck stands off the skin."""
-    sag: float
-    aside: float = 0.0
-
     round_off: float = 0.02
     """The crease round the neck is averaged over this much of the curve on either side."""
 
@@ -117,22 +112,43 @@ class Sac:
         height = self.ball * (np.cos(angle) - np.cos(back)) + (1 - rest) * self.lift
         return radius, height
 
-    def __call__(self, p: Points) -> Points:
-        """Equal steps on the skin from the middle of the patch are equal steps along the sac."""
-        u, v = p[:, 0] - self.x, p[:, 1] - self.y
-        reach = np.hypot(u, v)
-        inside = (reach < self.patch) & (p[:, 2] > 0)
-        u, v, reach = u[inside], v[inside], np.maximum(reach[inside], 1e-9)
+    def __call__(self, reach: Points) -> tuple[Points, Points, Points]:
+        """Distance from the axis, height, and the skin under it as a distance from the axis.
 
+        Equal steps on the skin from the middle of the patch are equal steps along the outline.
+        """
         back = np.pi - np.arcsin(self.neck / self.ball)
         length = self.ball * back + np.hypot(self.patch - self.neck, self.lift)
         along = reach / self.patch * length
         window = np.minimum(self.round_off, length - along)
         near = [self._curve(along + step * window) for step in np.linspace(-1, 1, 15)]
         radius, height = np.mean(near, axis=0)
-        share = height / self._curve(np.zeros(1))[1]
-
         foot = np.where(along > self.ball * back, radius, np.minimum(radius, self.neck))
+        return radius, height, foot
+
+    @property
+    def top(self) -> float:
+        return float(self._curve(np.zeros(1))[1][0])
+
+
+@dataclass(frozen=True)
+class Sac:
+    """A ball on a neck, hanging from the front of the torso; lengths in meters."""
+
+    x: float
+    y: float
+    profile: Profile
+    sag: float
+    aside: float = 0.0
+
+    def __call__(self, p: Points) -> Points:
+        u, v = p[:, 0] - self.x, p[:, 1] - self.y
+        reach = np.hypot(u, v)
+        inside = (reach < self.profile.patch) & (p[:, 2] > 0)
+        u, v, reach = u[inside], v[inside], np.maximum(reach[inside], 1e-9)
+        radius, height, foot = self.profile(reach)
+        share = height / self.profile.top
+
         skin = TORSO[2] * np.sqrt(1.0 - ((self.x + u / reach * foot) / TORSO[0]) ** 2)
         out = p.copy()
         out[inside, 0] = self.x + u / reach * radius + self.aside * share
@@ -141,18 +157,44 @@ class Sac:
         return out
 
 
-def _on_a_torso(name: str, sac: Sac) -> Case:
-    """The sac may change, the rest of the torso is held."""
+@dataclass(frozen=True)
+class Roll:
+    """A roll all the way round a tube of half the width and depth `size`, thickest in front."""
 
-    def bend(p: Points) -> Points:
-        if sac.x == 0:
-            return sac(p)
-        other = np.array([-1.0, 1.0, 1.0])
-        return np.where(p[:, :1] >= 0, sac(p), sac(p * other) * other)
+    size: tuple[float, float]
+    y: float
+    profile: Profile
+    sag: float
+    back: float
+    """How thick it is at the back, against the front."""
 
-    points, quads = tube(80, 54)
-    fine, fine_quads = tube(200, 140, shift=0.3)
-    points, fine = points * TORSO, fine * TORSO
+    def __call__(self, p: Points) -> Points:
+        reach = np.abs(p[:, 1] - self.y)
+        inside = reach < self.profile.patch
+        side = np.sign(p[inside, 1] - self.y)
+        radius, height, _ = self.profile(reach[inside])
+        share = height / self.profile.top
+
+        away = p[inside][:, [0, 2]] / np.square(self.size)
+        away /= np.linalg.norm(away, axis=1)[:, None]
+        thick = 0.5 * (1 + self.back) + 0.5 * (1 - self.back) * away[:, 1]
+        out = p.copy()
+        out[np.ix_(inside, [0, 2])] += (thick * height)[:, None] * away
+        out[inside, 1] = self.y + side * radius - self.sag * share**1.5
+        return out
+
+
+def _on_a_tube(
+    name: str,
+    size: Points,
+    cells: tuple[int, int],
+    finer: tuple[int, int],
+    bend: Callable[[Points], Points],
+) -> Case:
+    """The volume may change, the rest of the tube is held."""
+    points, quads = tube(*cells)
+    fine, fine_quads = tube(*finer, shift=0.3)
+    points, fine = points * size, fine * size
     answer = bend(points)
     keep = (answer == points).all(axis=1)
     target = split(bend(fine), fine_quads)
@@ -160,14 +202,34 @@ def _on_a_torso(name: str, sac: Sac) -> Case:
     return _case(name, "volume", points, quads, target, answer, **options)
 
 
+def _on_a_torso(name: str, bend: Callable[[Points], Points]) -> Case:
+    return _on_a_tube(name, TORSO, (80, 54), (200, 140), bend)
+
+
 def belly() -> Case:
-    sac = Sac(x=0.0, y=0.3, patch=0.13, neck=0.1, ball=0.15, lift=0.015, sag=0.07)
-    return _on_a_torso("belly", sac)
+    profile = Profile(patch=0.13, neck=0.1, ball=0.15, lift=0.015)
+    return _on_a_torso("belly", Sac(x=0.0, y=0.3, profile=profile, sag=0.07))
 
 
 def bulges() -> Case:
-    sac = Sac(x=0.08, y=0.36, patch=0.077, neck=0.06, ball=0.1, lift=0.012, sag=0.06, aside=0.03)
-    return _on_a_torso("bulges", sac)
+    profile = Profile(patch=0.077, neck=0.06, ball=0.1, lift=0.012)
+    sac = Sac(x=0.08, y=0.36, profile=profile, sag=0.06, aside=0.03)
+    other = np.array([-1.0, 1.0, 1.0])
+    return _on_a_torso("bulges", lambda p: np.where(p[:, :1] >= 0, sac(p), sac(p * other) * other))
+
+
+def waist() -> Case:
+    """A belly with sides that goes on round the back."""
+    profile = Profile(patch=0.13, neck=0.1, ball=0.13, lift=0.015)
+    roll = Roll(size=(TORSO[0], TORSO[2]), y=0.3, profile=profile, sag=0.05, back=0.5)
+    return _on_a_torso("waist", roll)
+
+
+def thigh() -> Case:
+    profile = Profile(patch=0.12, neck=0.1, ball=0.11, lift=0.01)
+    roll = Roll(size=(0.08, 0.08), y=0.24, profile=profile, sag=0.02, back=0.8)
+    size = np.array([0.08, 0.45, 0.08])
+    return _on_a_tube("thigh", size, (36, 34), (110, 100), roll)
 
 
 def _bent(
@@ -378,6 +440,8 @@ CASES: dict[str, Callable[[], Case]] = {
     for case in (
         belly,
         bulges,
+        waist,
+        thigh,
         body,
         body_pose,
         hand_of_body,
