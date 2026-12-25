@@ -17,6 +17,7 @@ BRIDGE_PATH = REPO / "src" / "bmaya_cli" / "maya" / "python"
 WORK_DIR = Path(tempfile.mkdtemp(prefix="bmaya-check-"))
 
 sys.path[:0] = [str(REPO / "src"), str(BRIDGE_PATH)]
+sys.path.append(str(REPO / "tests"))
 
 
 def call(command: str, **params: object) -> dict[str, Any]:
