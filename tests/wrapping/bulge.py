@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import numpy as np
-from bmaya_bridge.wrapping.mesh import Mesh, Points, triangulate_polygons
+from bmaya_bridge.wrapping.mesh import Points
+from bmaya_bridge.wrapping.net import Net
 
 EDGE = 0.75
 """The bulge starts this many radians from its axis; the ball beyond it does not change."""
 
 
-def ball(rings: int) -> Mesh:
+def ball(rings: int) -> Net:
     """A unit ball of quads (a cube blown up), `rings` quads along each side of the cube."""
     side = np.tan(np.linspace(-np.pi / 4, np.pi / 4, rings + 1))
     ids: dict[tuple[float, ...], int] = {}
@@ -31,8 +32,7 @@ def ball(rings: int) -> Mesh:
                 for j in range(rings):
                     quad = [grid[i, j], grid[i + 1, j], grid[i + 1, j + 1], grid[i, j + 1]]
                     quads.append([int(v) for v in (quad if sign > 0 else quad[::-1])])
-    counts = [4] * len(quads)
-    return Mesh.of(np.array(points), triangulate_polygons(counts, np.concatenate(quads)))
+    return Net.of(np.array(points), [4] * len(quads), np.concatenate(quads))
 
 
 def bulged(points: Points, size: float, edge: float = EDGE) -> Points:

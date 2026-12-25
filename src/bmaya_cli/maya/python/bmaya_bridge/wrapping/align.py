@@ -15,6 +15,7 @@ from numpy.typing import NDArray
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.mesh import Mesh, Points, sample_surface
+from bmaya_bridge.wrapping.surface import threads
 
 Matrix = NDArray[np.float64]
 
@@ -197,7 +198,7 @@ def _score(
 
 
 def _nearest(tree: cKDTree, points: Points) -> tuple[NDArray[np.float64], NDArray[np.int64]]:
-    distance, index = tree.query(points, workers=-1)
+    distance, index = tree.query(points, workers=threads(len(points)))
     return np.asarray(distance, dtype=np.float64), np.asarray(index, dtype=np.int64)
 
 

@@ -1,0 +1,314 @@
+"""The parts of the solver, each on the smallest mesh that shows its rule."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from bmaya_bridge.wrapping.asked import Marks, Masks
+from bmaya_bridge.wrapping.borders import Borders, rims
+from bmaya_bridge.wrapping.cells import Cells
+from bmaya_bridge.wrapping.evenness import spread_of
+from bmaya_bridge.wrapping.facing import Facing
+from bmaya_bridge.wrapping.lay import lay
+from bmaya_bridge.wrapping.levels import fields
+from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
+from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.pulls import REACH_FIRST, Pulls, barycentric
+from bmaya_bridge.wrapping.still import settled
+from bmaya_bridge.wrapping.surface import Surface
+from scipy.spatial import cKDTree
+
+from wrapping.stand_shapes import split, tube
+
+
+def sheet(count: int = 12) -> Net:
+    """A flat unit square of quads in the plane z = 0, facing +z, around the origin."""
+    line = np.linspace(-0.5, 0.5, count + 1)
+    x, y = np.meshgrid(line, line, indexing="ij")
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    corner = (np.arange(count)[:, None] * (count + 1) + np.arange(count)).ravel()
+    quads = np.stack([corner, corner + count + 1, corner + count + 2, corner + 1], axis=1)
+    return Net.of(points, np.full(len(quads), 4), quads.ravel())
+
+
+def ball(rings: int = 16) -> Net:
+    grid, quads = tube(2 * rings, rings)
+    high = np.pi * (0.06 + 0.88 * grid[:, 1])
+    points = np.stack([np.sin(high) * grid[:, 0], -np.cos(high), np.sin(high) * grid[:, 2]], axis=1)
+    return Net.of(points, np.full(len(quads), 4), np.asarray(quads).ravel())
+
+
+def test_a_target_without_changes_gives_the_base_back() -> None:
+    net = ball(8)
+    assert np.array_equal(lay(net, Surface(net.mesh), morph=True).points, net.points)
+
+
+def turned(points: Points, degrees: float) -> Points:
+    c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
+    return points @ np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def spread(net: Net, result: Points) -> dict[str, float]:
+    whole = np.ones(len(net.points), dtype=bool)
+    return spread_of(net.points, result, net.counts, net.indices).numbers(whole)
+
+
+def everyone(net: Net) -> np.ndarray:
+    return np.ones(len(net.points), dtype=bool)
+
+
+def pulls(net: Net, target: Mesh) -> Pulls:
+    return Pulls(net, Surface(target), everyone(net), everyone(net))
+
+
+def test_a_turned_and_grown_shape_is_at_rest() -> None:
+    net = ball()
+    cells = Cells(net)
+    x = 1.7 * turned(net.points, 80) + [3, 1, 2]
+    left = cells.matrix @ x - cells.pull(cells.maps(x))
+    assert np.abs(left).max() < 1e-12
+
+
+def test_a_stretched_shape_is_not_at_rest() -> None:
+    net = ball()
+    cells = Cells(net)
+    x = net.points * [2, 1, 1]
+    left = cells.matrix @ x - cells.pull(cells.maps(x))
+    assert np.abs(left).max() > 1e-6
+
+
+def test_the_first_corner_of_a_quad_does_not_matter() -> None:
+    net = ball()
+    other = Net(net.points, net.counts, np.roll(net.indices.reshape(-1, 4), 1, axis=1).ravel())
+    apart = Cells(net).matrix - Cells(other).matrix
+    assert abs(apart).max() < 1e-15
+
+
+def test_fields_move_everything_together_and_nothing_kept() -> None:
+    net = sheet()
+    movable = net.points[:, 0] > -0.2
+    whole = fields(net, everyone(net), 24, 1.0)
+    assert np.asarray(whole.sum(axis=1)).ravel() == pytest.approx(1)
+    part = np.asarray(fields(net, movable, 24, 0.7).sum(axis=1)).ravel()
+    assert part[~movable] == pytest.approx(0)
+    assert part[net.points[:, 0] > 0.45] == pytest.approx(1)
+
+
+def test_barycentric_weights_give_the_point_back() -> None:
+    rng = np.random.default_rng(0)
+    corners = rng.normal(size=(50, 3, 3))
+    weights = rng.dirichlet([1, 1, 1], 50)
+    points = np.einsum("nk,nkj->nj", weights, corners)
+    assert barycentric(points, corners) == pytest.approx(weights)
+
+
+def test_the_other_side_of_a_thin_part_does_not_pull() -> None:
+    """Under a sheet lies the back of a plate, nearer than its front."""
+    net = sheet()
+    front, back = net.points - [0, 0, 0.05], net.points - [0, 0, 0.02]
+    quads = net.indices.reshape(-1, 4)
+    n = len(net.points)
+    plate = split(np.concatenate([front, back]), np.concatenate([quads, quads[:, ::-1] + n]))
+    sure, planes, _ = pulls(net, plate).find(net.points, REACH_FIRST)
+    assert sure[len(sure) // 2] == 1
+    assert planes.to[sure > 0.5, 2] == pytest.approx(-0.05)
+    only_back = split(back, quads[:, ::-1])
+    sure, _, _ = pulls(net, only_back).find(net.points, REACH_FIRST)
+    assert sure.max() == 0
+
+
+def test_a_limit_of_distance_leaves_out_only_what_is_farther() -> None:
+    fine, coarse = ball(24).mesh, sheet(2).mesh
+    parts = Mesh(
+        np.concatenate([fine.points, 4.0 * coarse.points + [0.0, 0.0, 1.5]]),
+        np.concatenate([fine.triangles, coarse.triangles + len(fine.points)]),
+    )
+    facing = Facing(Surface(parts), REACH_FIRST)
+    points = np.random.default_rng(0).uniform(-2.0, 2.5, (4000, 3))
+    looks = np.tile([0.0, 0.0, 1.0], (len(points), 1))
+    every, near = facing.closest(points, looks), facing.closest(points, looks, 0.3)
+    close = every.distances <= 0.3
+    assert 100 < close.sum() < 3000
+    assert np.array_equal(near.triangles[close], every.triangles[close])
+    assert np.array_equal(near.distances[close], every.distances[close])
+    assert np.isinf(near.distances).sum() > 1000
+
+
+def test_past_the_rim_the_target_lets_go() -> None:
+    """The target ends in the middle of the sheet: what hangs over is not dragged back to it."""
+    net = sheet(24)
+    half = Mesh.of(net.points - [0, 0, 0.01], net.mesh.triangles)
+    inside = (half.points[half.triangles][:, :, 0] <= 1e-9).all(axis=1)
+    sure, planes, _ = pulls(net, Mesh(half.points, half.triangles[inside])).find(net.points, 0.15)
+    over = net.points[:, 0] > 1e-6
+    assert sure[~over].min() > 0.99
+    assert sure[net.points[:, 0] > 0.1].max() < 0.2
+    assert (planes.across[over & (sure > 0)] == 0).all()
+
+
+def test_a_cut_part_does_not_grow_over_the_rest_of_the_target() -> None:
+    """A hand laid on a whole body: the target goes on past the cut, the hand does not."""
+    net, fine = sheet(), sheet(60)
+    larger = split(fine.points * 3 + [0, 0, 0.05], fine.indices.reshape(-1, 4))
+    result = lay(net, Surface(larger)).points
+    assert np.abs(result - net.points - [0, 0, 0.05]).max() < 0.01
+
+
+@pytest.mark.parametrize("wide, high", [(1.2, 1.4), (0.8, 0.9)])
+def test_a_border_lands_on_the_border_of_the_target(wide: float, high: float) -> None:
+    """A hem longer than the base's, and a neck cut shorter than it."""
+    net, fine = sheet(), sheet(40)
+    other = split(fine.points * [wide, high, 1] + [0, 0, 0.05], fine.indices.reshape(-1, 4))
+    result = lay(net, Surface(other)).points
+    x, y = np.abs(net.points[:, :2].T)
+    assert np.abs(result[x == 0.5, 0]) == pytest.approx(0.5 * wide, abs=0.02)
+    assert np.abs(result[y == 0.5, 1]) == pytest.approx(0.5 * high, abs=0.02)
+    assert spread(net, result)["jump95"] < 1.1
+
+
+def test_a_border_is_sure_of_its_place_however_far_the_target_ends() -> None:
+    net, fine = sheet(), sheet(40)
+    shorter = Surface(fine.mesh.moved(fine.points * 0.7))
+    borders = Borders(rims(Surface(net.mesh)), shorter)
+    borders.pair(net.points)
+    whole = everyone(net)
+    found = Pulls(net, shorter, whole, whole, borders=borders).find(net.points, REACH_FIRST)
+    sure, front, _ = found
+    out = np.abs(net.points[:, :2]).max(axis=1)
+    assert (sure[out == 0.5] == 1).all()
+    # the base ends on that border too, so the rows inside it do not hang past it either
+    assert (sure[out > 0.36] == 1).all() and (front.across[out > 0.36] == 1).all()
+
+
+def test_a_border_does_not_follow_a_chance_hole() -> None:
+    net, fine = sheet(), sheet(60)
+    corners = fine.indices.reshape(-1, 4)
+    middles = 3 * fine.points[corners].mean(axis=1)
+    hole = (np.abs(middles[:, 0] - 1.0) < 0.4) & (np.abs(middles[:, 1]) < 0.5)
+    holed = split(fine.points * 3 + [0, 0, 0.05], corners[~hole])
+    result = lay(net, Surface(holed)).points
+    inside = net.points[:, 0] < 0.4
+    assert np.abs(result - net.points - [0, 0, 0.05])[inside].max() < 0.01
+
+
+def test_a_plain_border_does_not_follow_a_rolled_one() -> None:
+    """Two sleeves; the end of the target's goes back down inside it, its other end is plain."""
+    grid, quads = tube(16, 20)
+    plain = Net.of(grid * [0.3, 1, 0.3], np.full(len(quads), 4), np.asarray(quads).ravel())
+    high = 1.15 * grid[:, 1]
+    inside = high > 1
+    wide = np.where(inside, 0.28, 0.3)
+    points = np.stack([wide * grid[:, 0], np.where(inside, 2 - high, high), wide * grid[:, 2]], 1)
+    borders = Borders(rims(Surface(plain.mesh)), Surface(split(points, quads)))
+    borders.pair(plain.points)
+    led = borders.find(plain.points).vertices
+    assert len(led) == 16
+    assert (plain.points[led, 1] == 0).all()
+
+
+def test_a_covered_sample_does_not_pull_and_a_far_one_does() -> None:
+    net = sheet()
+    edge = net.shortest[0]
+    near = pulls(net, net.mesh.moved(net.points + [0, 0, 0.4 * edge]))
+    _, _, planes = near.find(net.points, REACH_FIRST)
+    assert abs(planes.rows).sum() == 0
+    far = pulls(net, net.mesh.moved(net.points + [0, 0, 1.2 * edge]))
+    _, _, planes = far.find(net.points, REACH_FIRST)
+    assert np.asarray(planes.rows.sum(axis=1)).ravel() == pytest.approx(1)
+
+
+def test_a_sample_of_the_part_that_stays_pulls_nothing() -> None:
+    net = sheet()
+    target = net.mesh.moved(net.points + [0, 0, 0.1])
+    still = Surface(net.mesh.moved(net.points + [0, 0, 0.12]))
+    everything = everyone(net)
+    _, _, planes = Pulls(net, Surface(target), everything, everything, still).find(net.points, 0.15)
+    assert planes.rows.shape[0] == 0
+
+
+def test_a_turned_and_grown_target_is_met_without_shear() -> None:
+    base = ball()
+    fine = ball(40)
+    target = split(1.4 * turned(fine.points, 25), fine.indices.reshape(-1, 4))
+    got = spread(base, lay(base, Surface(target)).points)
+    assert got["shear99"] < 1.05
+    assert got["jump95"] < 1.02
+
+
+def test_kept_vertices_do_not_move_and_marks_are_met() -> None:
+    base = ball()
+    fine = ball(40)
+    target = Surface(split(1.2 * fine.points, fine.indices.reshape(-1, 4)))
+    keep = base.points[:, 1] < -0.5
+    result = lay(base, target, masks=Masks(keep=keep)).points
+    assert np.array_equal(result[keep], base.points[keep])
+    assert np.linalg.norm(result[base.points[:, 1] > 0.3], axis=1) == pytest.approx(1.2, abs=0.01)
+
+    vertex = int(base.points[:, 2].argmax())
+    place = 1.2 * turned(base.points[vertex][None], 20)
+    result = lay(base, target, Marks.at_vertices([vertex], place)).points
+    assert np.linalg.norm(result[vertex] - place) < 0.03
+
+
+def test_a_lock_over_the_target_does_not_pull_the_net_off() -> None:
+    """A lock of hair lies an edge above a forehead: the net stays on the skin and stays even."""
+    net, fine = sheet(20), sheet(50)
+    skin = fine.indices.reshape(-1, 4)
+    middles = fine.points[skin].mean(axis=1)
+    lock = skin[(np.abs(middles[:, 0]) < 0.04) & (np.abs(middles[:, 1]) < 0.25)]
+    points = np.concatenate([fine.points, fine.points + [0, 0, 0.05]])
+    target = split(points, np.concatenate([skin, lock + len(fine.points)]))
+    result = lay(net, Surface(target)).points
+    assert np.abs(result[:, 2]).max() < 1e-6
+    assert spread(net, result)["shear99"] < 1.1
+
+
+def across(result: Points) -> float:
+    """The farthest a vertex is from the mirror image of the result."""
+    return float(cKDTree(result).query(result * [-1, 1, 1])[0].max())
+
+
+def test_a_symmetric_job_comes_out_symmetric() -> None:
+    base, fine = ball(), ball(40)
+    target = Surface(split(fine.points * [1.3, 1.1, 1.0], fine.indices.reshape(-1, 4)))
+    assert across(lay(base, target).points) < 1e-9
+
+
+@pytest.mark.parametrize("morph", [False, True])
+def test_marks_alike_on_both_sides_keep_the_symmetry(morph: bool) -> None:
+    base = ball()
+    target = Surface(split(base.points, base.indices.reshape(-1, 4)))
+    left = int(np.argmin(np.linalg.norm(base.points - [0.6, 0.2, 0.77], axis=1)))
+    right = int(np.argmin(np.linalg.norm(base.points - base.points[left] * [-1, 1, 1], axis=1)))
+    there = turned(base.points[[left]], 12)
+    both = Marks.at_vertices([left, right], np.concatenate([there, there * [-1, 1, 1]]))
+    assert across(lay(base, target, both, morph=morph).points) < 1e-9
+
+    masks = Masks(mirror=mirror_twins(base.mesh)[0])
+    assert across(lay(base, target, Marks.at_vertices([left], there), masks, morph).points) < 1e-9
+    assert across(lay(base, target, Marks.at_vertices([left], there), morph=morph).points) > 0.02
+
+
+def test_a_crooked_tooth_does_not_switch_the_symmetry_off() -> None:
+    base, fine = ball(), ball(40)
+    target = Surface(split(fine.points * [1.3, 1.1, 1.0], fine.indices.reshape(-1, 4)))
+    n = len(base.points)
+    tooth = np.array([[0.1, 0, 0], [0.2, 0, 0], [0.2, 0.1, 0]])
+    crooked = Net(
+        np.concatenate([base.points, tooth]),
+        np.append(base.counts, 3),
+        np.append(base.indices, [n, n + 1, n + 2]),
+    )
+    result = lay(crooked, target).points
+    assert across(result[:n]) < 1e-9
+    assert (result[n:, 0] > 1.1 * tooth[:, 0]).all()
+
+
+def test_a_vertex_at_a_sharp_rim_lies_on_its_own_surface() -> None:
+    turn = np.radians(60.0 * np.arange(6))
+    ring = np.stack([np.cos(turn), np.sin(turn), np.zeros(6)], axis=1)
+    ring[5] = 0.05 * ring[5] - [0.0, 0.0, 0.2]
+    after = np.arange(6)
+    fan = np.stack([np.zeros(6, dtype=np.int64), 1 + after, 1 + (after + 1) % 6], axis=1)
+    rim = Mesh.of(np.concatenate([np.zeros((1, 3)), ring]), fan)
+    assert settled(rim, Surface(rim)).all()

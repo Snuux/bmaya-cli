@@ -4,13 +4,19 @@ title: Сажать голову с другими пропорциями без
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:21Z'
+updated_date: '2026-12-24T23:46:45Z'
+field_updated_at:
+  content: '2026-12-24T23:46:45.392Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
   - TASK-43
   - TASK-45
   - TASK-46
+  - TASK-58
+  - TASK-59
+  - TASK-61
 decisions:
   - decision-2
 priority: high

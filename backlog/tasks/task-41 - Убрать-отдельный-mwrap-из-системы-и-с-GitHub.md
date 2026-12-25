@@ -4,9 +4,9 @@ title: Убрать отдельный mwrap из системы и с GitHub
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:05:41Z'
-updated_date: '2026-12-24T21:05:56Z'
+updated_date: '2026-12-25T03:34:40Z'
 field_updated_at:
-  content: '2026-12-24T21:05:56.815Z'
+  content: '2026-12-25T03:34:40.918Z'
 labels:
   - wrap
 milestone: m-4
@@ -23,6 +23,8 @@ workflow_history:
     status: To Do
   - at: '2026-12-24T21:05:56Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-24T21:59:50Z'
+    checked: {ac: [6]}
 ---
 
 ## Description
@@ -38,13 +40,19 @@ workflow_history:
 - [x] #3 Копия всей истории git mwrap сохранена на диске и открывается
 - [ ] #4 Папка модуля, mwrap.mod и поставленный руками scipy убраны, `bmaya wrap` после этого работает в новой Maya
 - [ ] #5 Репозиторий Snuux/mwrap удалён с GitHub после отдельного «да» владельца прямо перед удалением
-- [ ] #6 В bmaya не осталось ссылок на удалённый репозиторий
+- [x] #6 В bmaya не осталось ссылок на удалённый репозиторий
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 25.12.2026: сделано только безопасное, ничего не удалено. Версия 0.22.0 с обёрткой внутри влита и установлена. refs скопирована целиком в notes/mwrap/refs: 2479 файлов, 1 204 964 608 байт, список и размеры совпали. История mwrap лежит в notes/mwrap/mwrap.bundle, проверена клонированием. Туда же скопирована папка bench: её в git не было. Осталось после ответа владельца: убрать модуль, mwrap.mod и старую папку, удалить репозиторий.
+
+25.12.2026, после «да» владельца: папка scripts/mwrap и файл modules/mwrap.mod отправлены в Корзину. Перед этим refs и bench сверены с копией в notes/mwrap пофайлово, mwrap.bundle склонирован, коммит тот же. В новой Maya без старого модуля `bmaya wrap` отвечает.
+Репозиторий на GitHub ещё стоит: у входа gh нет права delete_repo, его даёт только сам владелец в браузере (gh auth refresh -h github.com -s delete_repo).
+Ссылок на Snuux/mwrap в файлах bmaya нет, только в истории задач.
+
+25.12.2026: scipy, поставленный руками, убран в Корзину по ответу Q2. bmaya doctor видит свой scipy, bmaya wrap в новой Maya после этого отработал. Остался репозиторий на GitHub.
 <!-- SECTION:NOTES:END -->
 
 ## Questions & answers
@@ -55,4 +63,18 @@ workflow_history:
 Asked 2026-12-24T21:05:56Z by @claude
 
 > Удалить старый mwrap: папку и репозиторий на GitHub? Советую да, но после вашей проверки новой обёртки. Уйдут Documents/maya/scripts/mwrap, modules/mwrap.mod и репозиторий Snuux/mwrap. Репозиторий GitHub вернуть нельзя, но вся история, refs и bench уже лежат в notes/mwrap. Пока ответа нет, старый mwrap стоит рядом и новой команде не мешает.
+
+Answered 2026-12-24T21:54:10Z
+
+> Да (25.12.2026): удалить папку Documents/maya/scripts/mwrap, файл modules/mwrap.mod и репозиторий Snuux/mwrap на GitHub.
+
+### Q2
+
+Asked 2026-12-24T21:59:51Z by @claude
+
+> Удалить и scipy, поставленный руками 8 декабря? Он лежит в Documents/maya/2027/scripts/site-packages, 135 МБ. В вашем «да» его не было, поэтому не тронут. bmaya держит свой scipy отдельно, `wrap` он не нужен. Советую удалить: лишняя копия видна всем скриптам Maya и скроет ошибку установки. Если какие-то ваши скрипты внутри Maya берут scipy отсюда, лучше оставить.
+
+Answered 2026-12-24T23:55:40Z
+
+> Да, как рекомендовано: удалить scipy, поставленный руками (25.12.2026).
 <!-- SECTION:QUESTIONS:END -->

@@ -1760,29 +1760,34 @@ def build_parser() -> argparse.ArgumentParser:
         "of BASE for --add, of TARGET as numbered in the scene for --set), or X,Y,Z in BASE's\n"
         "object space. -o draws the pairs (or --show overview). The pairs\n"
         "are kept on both meshes in the scene.\n\n"
+        "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"
+        "lids. --line NAME=A,B,C goes along the edges of BASE through points A, B and C; on\n"
+        "TARGET it is the smooth curve through their landings, and the vertices between them\n"
+        "keep their spacing. It works once all its points are set.\n\n"
         "Masks: --region names the only part of BASE that changes, --hold a part that stays\n"
         "(vertices, edges, faces, a set of them, or a mesh; commas between them, or repeat the\n"
-        "option); the change fades out over --feather percent of BASE's diagonal along the\n"
-        "surface (default 3, about 6 cm on a body). Held vertices come back exactly and are\n"
-        "drawn grey. --free names a part of BASE that is not pulled to TARGET: it follows the\n"
-        "surface around it, stretching with it, so TARGET's own detail there is not pressed\n"
-        "into it (an ear, a nostril).\n\n"
-        "Where a part of BASE grows a lot (a belly, a chest), closest points leave its top bare.\n"
-        "With --morph, --region or --hold such a part is spread evenly over the new volume\n"
-        "instead; `layout` in the reply says which way was taken, and why not evenly.\n"
-        "--layout even asks for it or fails with the reason, --layout nearest forbids it.\n\n"
-        "--symmetry changes left and right as one, so a symmetric BASE gives a symmetric result;\n"
+        "option). Held vertices come back exactly and are drawn grey. Where TARGET runs off the\n"
+        "border of the held part by more than one edge, the step is spread over --feather\n"
+        "percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).\n"
+        "--free names a part of BASE that is not pulled to TARGET: it follows the surface\n"
+        "around it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
+        "The faces keep their shape as far as TARGET allows: a part that grows a lot (a belly, a\n"
+        "chest) gets bigger faces, not longer ones. An open border of BASE (a neck cut, a hem)\n"
+        "goes onto the border of TARGET that matches it.\n\n"
+        "A symmetric BASE on a symmetric TARGET comes out symmetric by itself. --symmetry asks\n"
+        "for it on any TARGET: left and right change as one;\n"
         "BASE and the masks must be symmetric about BASE's own X axis (BASE to within a\n"
         "quarter of an edge), and a set point with a side needs its twin set, or it fails\n"
         "and says what is not.",
         examples(
             "bmaya wrap body tripo_heavy -o check.png",
             "bmaya wrap body tripo_heavy --keep shape --name heavy",
-            "bmaya wrap body scan --in-place --preset fine",
+            "bmaya wrap body scan --in-place",
             "bmaya wrap body tripo_tall --scale 1.1          # 10% taller than the base",
             "bmaya wrap body tripo --points --show overview -o overview.png",
             "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
             "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
+            "bmaya wrap head scan --line lid_l=inner_l,top_l,outer_l --mirror -o lids.png",
             "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
             "bmaya wrap body body_fat --in-place --morph --keep shape --name fat",
             'bmaya wrap body scan --free "body.f[10:40],body.f[52]" --free nostril_faces',
@@ -1791,9 +1796,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     wrap.add_argument("base", help="the mesh whose topology is kept")
     wrap.add_argument("target", help="the shape to wrap onto")
-    wrap.add_argument(
-        "--preset", default="normal", choices=["fast", "normal", "fine"], help="speed or detail"
-    )
     wrap.add_argument(
         "--keep", default="mesh", choices=["mesh", "shape", "none"], help="what to keep"
     )
@@ -1823,12 +1825,6 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument(
         "--feather", type=float, default=None, metavar="PCT", help="fade width, percent of BASE"
     )
-    wrap.add_argument(
-        "--layout",
-        default="auto",
-        choices=["auto", "even", "nearest"],
-        help="spread a grown part evenly, or follow closest points",
-    )
     wrap.add_argument("-o", "--output", default="", metavar="FILE", help="draw the result")
     wrap.add_argument("--views", default="", metavar="A,B", help="views for -o, as in bmaya views")
     wrap.add_argument("--size", type=int, default=0, help="longest side of the -o sheet")
@@ -1840,17 +1836,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--set", action="append", default=[], metavar="NAME=SPEC", help="where NAME lands (repeat)"
     )
     wrap.add_argument(
-        "--remove", action="append", default=[], metavar="A,B", help="points to delete (repeat)"
+        "--line",
+        action="append",
+        default=[],
+        metavar="NAME=A,B,C",
+        help="a row of edges through points of BASE (repeat)",
+    )
+    wrap.add_argument(
+        "--remove", action="append", default=[], metavar="A,B", help="points and lines to delete"
     )
     wrap.add_argument(
         "--accept", action="append", default=[], metavar="A,B", help="proposals to keep, or all"
     )
-    wrap.add_argument("--mirror", action="store_true", help="add the _l/_r twin of each point")
+    wrap.add_argument(
+        "--mirror", action="store_true", help="add the _l/_r twin of each point and line"
+    )
     wrap.add_argument("--propose", action="store_true", help="propose every unset point again")
     wrap.add_argument(
         "--show", default="", choices=["", "pairs", "overview"], help="what -o draws with points"
     )
-    wrap.add_argument("--only", default="", metavar="A,B", help="pairs to draw")
+    wrap.add_argument("--only", default="", metavar="A,B", help="pairs and lines to draw")
 
     transfer = add(
         "transfer",

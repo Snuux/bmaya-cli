@@ -1,15 +1,16 @@
-"""The sheets of `bmaya wrap`: the wrapped mesh colored by distance, and the point pairs."""
+"""The sheets of `bmaya wrap`: the wrapped mesh colored by its condition, and the point pairs."""
 
 from __future__ import annotations
 
-import math
+from dataclasses import dataclass
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from maya import cmds
+from numpy.typing import NDArray
 
-from bmaya_bridge import skinweights, softrender
+from bmaya_bridge import softrender
 from bmaya_bridge.handlers import _images, _sampling, _state, viewport
 from bmaya_bridge.handlers._common import (
     hex_color,
@@ -21,6 +22,7 @@ from bmaya_bridge.handlers._common import (
     unit_per_cm,
 )
 from bmaya_bridge.handlers._qt import qt_core, qt_gui
+from bmaya_bridge.handlers._rows import Box
 from bmaya_bridge.handlers._wrapscene import to_world
 from bmaya_bridge.handlers.mesh import single_mesh
 from bmaya_bridge.projection import View, project
@@ -28,13 +30,27 @@ from bmaya_bridge.projection import View, project
 if TYPE_CHECKING:
     from bmaya_bridge.wrapping.align import Similarity
     from bmaya_bridge.wrapping.engine import Placement, Result
-    from bmaya_bridge.wrapping.mesh import Mesh, Points
+    from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
     from bmaya_bridge.wrapping.points import Frame
 
-HEAT_FULL = 1.0
-"""Distance, in percent of the base diagonal, drawn fully red on the sheet."""
+OFF_FROM, OFF_FULL = 0.25, 1.0
+"""Where a vertex starts to show as off the target and where fully, in percent of the diagonal."""
+CHANGED = 0.05
+"""Vertices that moved more than this share of the largest move are the changed part."""
+LOCAL = 0.6
+"""A changed part longer than this share of the mesh is the whole mesh."""
+CLOSE = 0.1
+"""Half the size of the box around the worst spot, as a share of the mesh."""
+LOOKED_AT = 200
+"""How many vertices are enough to tell from where a spot is seen."""
+FACING = 0.3
+"""A view that meets the surface at a sharper angle (cosine) shows nothing of it."""
 SAME_SPOT = 0.02
 """Problems closer than this share of the diagonal get one label on the sheet."""
+CALM_COLOR = (225, 228, 232)
+UNEVEN_COLOR = (250, 190, 70)
+SPOILED_COLOR = (215, 40, 40)
+OFF_COLOR = (130, 60, 200)
 HELD_COLOR = (150, 150, 150)
 PROBLEM_COLOR = (200, 30, 30)
 BASE_COLOR = (40, 120, 255)
@@ -48,7 +64,20 @@ POINT_LEGEND = (
     ("proposed, check it", CHECK_COLOR),
 )
 PAIRS_PER_SHEET = 8
+LINE_MARGIN = 1.4
+"""How much of a mesh is drawn around a line, against its own size."""
 OVERVIEW_VIEWS = ("front", "right", "back")
+
+
+@dataclass(frozen=True)
+class Trace:
+    """A line as it runs on the base and on the placed target, both in the base's frame."""
+
+    name: str
+    view: str
+    through: list[str]
+    base: Points
+    target: Points
 
 
 def add_spot(spots: list[tuple[Any, str]], where: Any, text: str, near: float) -> None:  # noqa: ANN401
@@ -60,43 +89,33 @@ def add_spot(spots: list[tuple[Any, str]], where: Any, text: str, near: float) -
     spots.append((where, text))
 
 
-def draw(summary: dict[str, Any], result: Result, base: str, params: dict[str, Any]) -> None:
-    """Views of the wrapped mesh, each vertex colored by its distance to the target."""
-    from bmaya_bridge.handlers.views import get_model_views
+def draw(
+    summary: dict[str, Any], result: Result, rest: Mesh, base: str, params: dict[str, Any]
+) -> None:
+    """Views of the wrapped mesh, and under them the part that changed, or the worst spot, close.
+
+    A vertex is colored when a polygon around it lost its shape, or when it is off the target.
+    """
+    from bmaya_bridge.handlers.views import get_model_views, parse_views
 
     shape = single_mesh(summary.get("mesh") or base)
-    distances = result.quality.distances
-    paint = [skinweights.heat(math.sqrt(min(d / HEAT_FULL, 1.0))) for d in distances]
-    held = result.held if len(result.held) == len(paint) else np.zeros(len(paint))
-    for i in np.flatnonzero(held >= 1.0):
-        paint[i] = HELD_COLOR
-    unit = cmds.currentUnit(query=True, linear=True)
-    percent = float(np.linalg.norm(np.ptp(result.points, axis=0))) / 100.0 * unit_per_cm()
-    legend = [
-        {"name": "on the target", "color": hex_color(skinweights.heat(0.0))},
-        {
-            "name": f"{rnd(HEAT_FULL * percent / 4, 3)} {unit}",
-            "color": hex_color(skinweights.heat(0.5)),
-        },
-        {
-            "name": f"{rnd(HEAT_FULL * percent, 3)} {unit} or more",
-            "color": hex_color(skinweights.heat(1.0)),
-        },
-    ]
-    if held.any():
-        legend.append({"name": "held", "color": hex_color(HELD_COLOR)})
-    spots: list[tuple[Any, str]] = []
-    numbers: dict[str, list[str]] = {}
-    near = float(np.linalg.norm(np.ptp(result.points, axis=0))) * SAME_SPOT
-    for number, problem in enumerate(summary["problems"][:12], start=1):
-        if "centre" in problem:
-            where = to_world(np.asarray([problem["centre"]]), base)[0]
-            add_spot(spots, where, f"#{number}", near)
-            numbers.setdefault(problem["kind"], []).append(f"#{number}")
+    diagonal = float(np.linalg.norm(np.ptp(result.points, axis=0)))
+    paint, legend = condition(result, diagonal)
+    spots, numbers = problem_spots(summary["problems"], base, diagonal * SAME_SPOT)
     labels = [(tuple(where), text, PROBLEM_COLOR) for where, text in spots]
-    marks = [softrender.Mark([where], color, dots=True) for where, _, color in labels]
-    for kind, spots in numbers.items():
-        legend.append({"name": f"{kind}: {' '.join(spots)}", "color": hex_color(PROBLEM_COLOR)})
+    for kind, own in numbers.items():
+        legend.append({"name": f"{kind}: {' '.join(own)}", "color": hex_color(PROBLEM_COLOR)})
+
+    views = text_param(params, "views") or "front,right,back"
+    laid = rest.moved(to_world(result.points, base))
+    what, close = close_up(result, laid, to_world(rest.points, base))
+    near_labels = [label for label in labels if inside(np.array([label[0]]), close)[0]]
+    close_views = facing_views(laid, close, len(parse_views(views)))
+    common = {
+        "names": shape,
+        "style": "parts",
+        "max_size": int_param(params, "max_size", 0, 0, 4000),
+    }
     kept = summary.get("shape")
     weight = f"{kept['node']}.weight[{kept['index']}]" if kept else ""
     # the new target sits at weight 0; the sheet must show it at 1, without an undo step
@@ -104,28 +123,148 @@ def draw(summary: dict[str, Any], result: Result, base: str, params: dict[str, A
         try:
             if weight:
                 cmds.setAttr(weight, 1.0)
-            sheet = get_model_views(
-                {
-                    "names": shape,
-                    "views": text_param(params, "views") or "front,right,back",
-                    "style": "parts",
-                    "max_size": int_param(params, "max_size", 0, 0, 4000),
-                },
-                marks=marks,
-                labels=labels,
+            whole = get_model_views(
+                {**common, "views": views}, marks=dots(labels), labels=labels, paint={shape: paint}
+            )
+            near = get_model_views(
+                {**common, "views": close_views},
+                frame=close,
+                marks=dots(near_labels),
+                labels=near_labels,
                 paint={shape: paint},
                 paint_legend=legend,
             )
         finally:
             if weight:
                 cmds.setAttr(weight, 0.0)
-    for key in ("path", "width", "height", "views"):
-        summary[key] = sheet[key]
+    rows = [_images.load_opaque(sheet["path"]) for sheet in (whole, near)]
+    path = _images.new_image_path("wrap")
+    width, height = _images.compose_sheet(
+        [("", row) for row in rows],
+        1,
+        (rows[0].width(), rows[0].height()),
+        path,
+        heights=[row.height() for row in rows],
+    )
+    summary.update({"path": path, "width": width, "height": height, "views": whole["views"]})
+    summary["close_up"] = {"of": what, "views": near["views"]}
+
+
+def dots(labels: list[tuple[Any, str, softrender.Color]]) -> list[softrender.Mark]:
+    return [softrender.Mark([where], color, dots=True) for where, _, color in labels]
+
+
+def condition(
+    result: Result, diagonal: float
+) -> tuple[list[softrender.Color], list[dict[str, Any]]]:
+    """The color of every vertex, and what the colors mean."""
+    quality = result.quality
+    off = np.clip((quality.distances - OFF_FROM) / (OFF_FULL - OFF_FROM), 0.0, 1.0)
+    paint = []
+    for vertex, spoiled in enumerate(quality.spoiled):
+        away = off[vertex]
+        if result.held[vertex] >= 1.0:
+            paint.append(HELD_COLOR)
+        elif away > 0:
+            paint.append(softrender.mix(CALM_COLOR, OFF_COLOR, float(away)))
+        elif spoiled < 0.5:
+            paint.append(softrender.mix(CALM_COLOR, UNEVEN_COLOR, 2.0 * float(spoiled)))
+        else:
+            paint.append(softrender.mix(UNEVEN_COLOR, SPOILED_COLOR, 2.0 * float(spoiled) - 1.0))
+
+    unit = cmds.currentUnit(query=True, linear=True)
+    far = rnd(OFF_FULL / 100.0 * diagonal * unit_per_cm(), 3)
+    legend = [
+        {"name": "faces kept their shape", "color": hex_color(CALM_COLOR)},
+        {"name": "stretched or unlike the next", "color": hex_color(UNEVEN_COLOR)},
+        {"name": "spoiled", "color": hex_color(SPOILED_COLOR)},
+    ]
+    if off.any():
+        legend.append({"name": f"{far} {unit} off TARGET", "color": hex_color(OFF_COLOR)})
+    if result.held.any():
+        legend.append({"name": "held", "color": hex_color(HELD_COLOR)})
+    return paint, legend
+
+
+def problem_spots(
+    problems: list[dict[str, Any]], base: str, near: float
+) -> tuple[list[tuple[Any, str]], dict[str, list[str]]]:
+    """The places of the first problems in the world, and the numbers of each kind."""
+    spots: list[tuple[Any, str]] = []
+    numbers: dict[str, list[str]] = {}
+    for number, problem in enumerate(problems[:12], start=1):
+        if "centre" in problem:
+            where = to_world(np.asarray([problem["centre"]]), base)[0]
+            add_spot(spots, where, f"#{number}", near)
+            numbers.setdefault(problem["kind"], []).append(f"#{number}")
+    return spots, numbers
+
+
+def close_up(result: Result, laid: Mesh, before: Points) -> tuple[str, Box]:
+    """What to draw close and its box in the world: the part that changed when the rest of the
+    mesh stayed, else the most spoiled spot."""
+    points = laid.points
+    moved = np.linalg.norm(points - before, axis=1)
+    changed = points[moved > CHANGED * moved.max()]
+    size = float(np.ptp(points, axis=0).max())
+    if len(changed) and np.ptp(changed, axis=0).max() < LOCAL * size:
+        return "what changed", box_of(changed.min(axis=0), changed.max(axis=0))
+    worst = np.argsort(-np.maximum(result.quality.spoiled, result.quality.distances / OFF_FULL))
+    asked = worst[:LOOKED_AT]
+    in_sight = asked[np.any(list(seen(laid, asked).values()), axis=0)]
+    middle = points[in_sight[0] if len(in_sight) else worst[0]]
+    return "the worst spot", box_of(middle - CLOSE * size, middle + CLOSE * size)
+
+
+def box_of(low: Points, high: Points) -> Box:
+    return tuple(low.tolist()), tuple(high.tolist())
+
+
+def inside(points: Points, box: Box) -> NDArray[np.bool_]:
+    held: NDArray[np.bool_] = ((points >= box[0]) & (points <= box[1])).all(axis=1)
+    return held
+
+
+def facing_views(laid: Mesh, box: Box, count: int) -> str:
+    """The `count` straight views that see the most of the mesh inside the box."""
+    inner = np.flatnonzero(inside(laid.points, box))
+    asked = inner[:: max(1, len(inner) // LOOKED_AT)]
+    area = {name: int(there.sum()) for name, there in seen(laid, asked).items()}
+    return ",".join(sorted(area, key=lambda name: -area[name])[:count])
+
+
+def seen(laid: Mesh, vertices: Index) -> dict[str, NDArray[np.bool_]]:
+    """Which of the vertices every straight view sees: turned to it, with nothing in front."""
+    from bmaya_bridge.wrapping.mesh import vertex_normals
+    from bmaya_bridge.wrapping.surface import Surface
+
+    up = np.eye(3)[_sampling.up_index()]
+    right = np.array([1.0, 0.0, 0.0])
+    front = np.cross(right, up)
+    views = {
+        "front": front,
+        "back": -front,
+        "right": right,
+        "left": -right,
+        "top": up,
+        "bottom": -up,
+    }
+    surface = Surface(laid)
+    normals = vertex_normals(laid)[vertices]
+    reach = laid.diagonal
+    out = {}
+    for name, look in views.items():
+        looks = np.broadcast_to(look, normals.shape)
+        start = laid.points[vertices] + 0.02 * reach * looks
+        covered, _, _ = surface.along(start, looks, reach, steps=48, both_ways=False)
+        out[name] = (normals @ look > FACING) & ~covered
+    return out
 
 
 def plan_sheet(
     show: str,
     rows: list[dict[str, Any]],
+    traces: list[Trace],
     base_mesh: Mesh,
     placement: Placement,
     base_shape: str,
@@ -175,9 +314,33 @@ def plan_sheet(
                 tiles.append(_tile(frame, shape, base_shape, moved, title, depth, 0.1, marks, 1.12))
         return {"columns": 3, "tiles": tiles}
 
+    by_name = {row["name"]: row for row in rows}
+    drawn = [trace for trace in traces if not only or trace.name in only]
+    for trace in drawn[:PAIRS_PER_SHEET]:
+        points = [by_name[name] for name in dict.fromkeys(trace.through)]
+        ready = all(row["state"] == "set" for row in points)
+        for side, way, shape, moved, path_color in (
+            ("base", trace.base, base_shape, None, BASE_COLOR),
+            ("target", trace.target, target_shape, sim, SET_COLOR if ready else PROPOSED_COLOR),
+        ):
+            middle = 0.5 * (way.min(axis=0) + way.max(axis=0))
+            frame = crop(middle, trace.view, 1.0)
+            across = max(float(np.ptp(way @ frame.right)), float(np.ptp(way @ frame.up)))
+            frame = crop(middle, trace.view, max(LINE_MARGIN * across, 0.25 * size))
+            marks = [
+                (np.array(row[side]), row["name"], path_color if moved is None else color(row))
+                for row in points
+            ]
+            title = f"{trace.name} {side}"
+            depth = max(float(np.ptp(way @ frame.look)), size)
+            tile = _tile(frame, shape, base_shape, moved, title, depth, 0.25, marks, 1.0)
+            tile["path"] = {"at": _to_scene(way, moved, base_shape).tolist(), "color": path_color}
+            tiles.append(tile)
+
     wanted = [r for r in rows if not only or r["name"] in only]
     wanted.sort(key=lambda r: (r["state"] == "set", not r.get("check"), r.get("confidence", 1.0)))
-    for row in wanted[:PAIRS_PER_SHEET]:
+    room = max(PAIRS_PER_SHEET - len(drawn), 0)
+    for row in wanted[:room]:
         view = row["view"]
         base_frame = crop(np.array(row["base"]), view, size)
         tiles.append(
@@ -208,7 +371,14 @@ def plan_sheet(
                     1.0,
                 )
             )
-    return {"columns": 4, "tiles": tiles, "more": max(0, len(wanted) - PAIRS_PER_SHEET)}
+    more = max(0, len(drawn) - PAIRS_PER_SHEET) + max(0, len(wanted) - room)
+    return {"columns": 4, "tiles": tiles, "more": more}
+
+
+def _to_scene(points: Points, moved: Similarity | None, base_shape: str) -> Points:
+    """Points of the base's frame where they stand in the scene; `moved` placed the target."""
+    flat = np.asarray(points, dtype=np.float64).reshape(-1, 3)
+    return to_world(flat if moved is None else moved.inverse().apply(flat), base_shape)
 
 
 def surface_normal(mesh: Mesh, normals: Points, at: Points) -> Points:
@@ -242,13 +412,6 @@ def _tile(
     target were placed.
     """
     inverse = moved.inverse() if moved is not None else None
-
-    def to_scene(p: Points) -> Points:
-        q = np.asarray(p, dtype=np.float64).reshape(-1, 3)
-        if inverse is not None:
-            q = inverse.apply(q)
-        return to_world(q, base_shape)
-
     origin = to_world(np.zeros((1, 3)), base_shape)[0]
 
     def direction(v: Points) -> tuple[list[float], float]:
@@ -265,7 +428,7 @@ def _tile(
     return {
         "mesh": shape,
         "title": title,
-        "centre": to_scene(frame.center)[0].tolist(),
+        "centre": _to_scene(frame.center, moved, base_shape)[0].tolist(),
         "right": right,
         "up": up,
         "look": look,
@@ -275,7 +438,11 @@ def _tile(
         "ortho": max(frame.width, frame.height) * margin * stretch,
         "grid": grid,
         "marks": [
-            {"at": to_scene(at)[0].tolist(), "text": text, "color": list(rgb)}
+            {
+                "at": _to_scene(at, moved, base_shape)[0].tolist(),
+                "text": text,
+                "color": list(rgb),
+            }
             for at, text, rgb in marks
         ],
     }
@@ -297,7 +464,10 @@ def draw_points(summary: dict[str, Any], plan: dict[str, Any], params: dict[str,
     with scene_kept():
         for mesh, indices in by_mesh.items():
             # hiding the rest of a busy scene takes seconds; once per mesh, not per tile
-            with _state.holding(others_hidden([mesh]), None):
+            with (
+                _state.holding(viewport.shown_for(mesh), None),
+                _state.holding(others_hidden([mesh]), None),
+            ):
                 for index in indices:
                     drawn[index] = point_tile(tiles[index], tile, light, offscreen)
     images = [
@@ -408,6 +578,14 @@ def mark_tile(
                 last_y = left[1]
 
         radius = max(3.0, tile / 110)
+        if "path" in entry:
+            way = [core.QPointF(*at) for at in map(pixel, entry["path"]["at"]) if at is not None]
+            color = gui.QColor(*entry["path"]["color"])
+            painter.setPen(gui.QPen(color, 2.0))
+            painter.drawPolyline(way)
+            painter.setBrush(color)
+            for at in way:
+                painter.drawEllipse(at, 0.5 * radius, 0.5 * radius)
         spots = [(mark, pixel(mark["at"])) for mark in entry["marks"]]
         shown = [(mark, where) for mark, where in spots if where is not None]
         size = 2 * radius

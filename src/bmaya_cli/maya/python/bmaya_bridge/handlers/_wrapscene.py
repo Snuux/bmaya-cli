@@ -27,8 +27,9 @@ from bmaya_bridge.handlers.transfer import (
 )
 
 if TYPE_CHECKING:
+    from bmaya_bridge.wrapping.asked import Masks
     from bmaya_bridge.wrapping.mesh import Mesh, Points
-    from bmaya_bridge.wrapping.solver import Masks
+    from bmaya_bridge.wrapping.net import Net
 
 NEUTRAL_HINT = "`bmaya guide wrap` explains the options and the limits."
 STILL = 1e-6
@@ -50,22 +51,21 @@ def read_points(path: om.MDagPath, world: bool = False) -> Points:
     return np.array([(p.x, p.y, p.z) for p in raw], dtype=np.float64)
 
 
-def read_mesh(path: om.MDagPath, world: bool = False) -> Mesh:
-    from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons
+def read_net(path: om.MDagPath, world: bool = False) -> Net:
+    from bmaya_bridge.wrapping.net import Net
 
     counts, indices = om.MFnMesh(path).getVertices()
-    triangles = triangulate_polygons(list(counts), list(indices))
-    return Mesh.of(read_points(path, world), triangles)
+    return Net.of(read_points(path, world), list(counts), list(indices))
 
 
-def read_base(shape: str) -> Mesh:
+def read_base(shape: str) -> Net:
     """The mesh before its deformers, in object space."""
-    return read_mesh(base_path(shape))
+    return read_net(base_path(shape))
 
 
 def read_target(shape: str, base_shape: str) -> Mesh:
     """The target as it shows (deformers applied), carried into the base's object space."""
-    target = read_mesh(dag_path(shape), world=True)
+    target = read_net(dag_path(shape), world=True).mesh
     inverse = np.array(dag_path(base_shape).inclusiveMatrixInverse()).reshape(4, 4)
     return target.moved(target.points @ inverse[:3, :3] + inverse[3, :3])
 
@@ -136,9 +136,9 @@ def build_masks(
     base_name: str,
     pair: str,
 ) -> Masks | None:
+    from bmaya_bridge.wrapping.asked import FEATHER, Masks
     from bmaya_bridge.wrapping.mesh import mirror_twins
     from bmaya_bridge.wrapping.points import mirrored_name
-    from bmaya_bridge.wrapping.solver import FEATHER, Masks
 
     if not (hold or region or free or symmetry):
         return None

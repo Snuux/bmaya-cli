@@ -4,11 +4,15 @@ title: Самому ставить опорные точки на тело, ли
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:20Z'
+updated_date: '2026-12-24T23:46:43Z'
+field_updated_at:
+  content: '2026-12-24T23:46:43.807Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
   - TASK-42
+  - TASK-56
 decisions:
   - decision-2
 priority: high

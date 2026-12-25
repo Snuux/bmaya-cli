@@ -4,9 +4,12 @@ title: 'Натягивать отдельную часть модели: гол�
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:19Z'
+updated_date: '2026-12-24T23:46:42Z'
+field_updated_at:
+  content: '2026-12-24T23:46:42.343Z'
 labels:
   - wrap
-milestone: m-4
+milestone: m-5
 dependencies:
   - TASK-42
 decisions:

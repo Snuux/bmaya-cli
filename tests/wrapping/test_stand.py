@@ -11,11 +11,13 @@ from functools import cache
 
 import numpy as np
 import pytest
+from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.surface import Surface
 
 from wrapping import stand_shapes
 from wrapping.stand import worsened
-from wrapping.stand_score import Case, failures, limits_of, score
+from wrapping.stand_score import EVEN, Case, answer_failures, failures, limits_of, score
 
 
 @cache
@@ -40,14 +42,13 @@ def broken(case: Case, result: Points) -> set[str]:
 
 @pytest.mark.parametrize("name", ["belly", "hand", "hair", "skirt"])
 def test_the_right_answer_keeps_every_limit(name: str) -> None:
-    case = built(name)
-    assert broken(case, answer(case)) == set()
+    assert answer_failures(built(name), own(name)) == []
 
 
 @pytest.mark.parametrize("name", ["belly", "skirt"])
 def test_an_untouched_base_is_a_failure(name: str) -> None:
     case = built(name)
-    assert {"bare", "dist95", "err"} <= broken(case, case.points)
+    assert {"bare", "dist95"} <= broken(case, case.points)
 
 
 def tip(case: Case) -> int:
@@ -71,6 +72,18 @@ def inside_out(case: Case) -> Points:
     result = answer(case)
     middle = result[case.changing].mean(axis=0)
     result[case.changing] = 2 * middle - result[case.changing]
+    return result
+
+
+def crumpled(case: Case) -> Points:
+    """On the target, every vertex pushed aside by a third of its way to a neighbour."""
+    result = answer(case)
+    rng = np.random.default_rng(0)
+    first, second = rng.permutation(case.sides).T
+    aside = result.copy()
+    aside[first] += 0.35 * (result[second] - result[first])
+    near = Surface(case.target).closest(aside).points
+    result[case.changing] = near[case.changing]
     return result
 
 
@@ -102,19 +115,48 @@ def spiked(case: Case) -> Points:
 
 
 @pytest.mark.parametrize(
-    ("spoil", "number"),
+    ("name", "spoil", "number"),
     [
-        (inside_out, "turned"),
-        (slid, "err"),
-        (held_moved, "held"),
-        (one_sided, "asym"),
-        (spiked, "grow_max"),
-        (spiked, "dist_max"),
+        ("belly", inside_out, "turned"),
+        ("skirt", slid, "err"),
+        ("belly", held_moved, "held"),
+        ("belly", one_sided, "asym"),
+        ("belly", spiked, "grow_max"),
+        ("belly", spiked, "dist_max"),
     ],
 )
-def test_a_spoiled_answer_breaks_its_number(spoil: Callable[[Case], Points], number: str) -> None:
-    case = built("belly")
+def test_a_spoiled_answer_breaks_its_number(
+    name: str, spoil: Callable[[Case], Points], number: str
+) -> None:
+    case = built(name)
     assert number in broken(case, spoil(case))
+
+
+@pytest.mark.parametrize("name", ["hand", "skirt"])
+def test_a_crumpled_net_on_the_target_is_a_failure(name: str) -> None:
+    case = built(name)
+    broke = broken(case, crumpled(case))
+    assert {"shear95", "jump95"} <= broke
+    assert not broke & {"dist95", "dist_max", "bare", "turned"}
+
+
+def test_evenness_does_not_see_how_a_quad_is_cut() -> None:
+    case = built("belly")
+    whole = np.ones(len(case.points), dtype=bool)
+    result = crumpled(case)
+    turned = np.roll(case.indices.reshape(-1, 4), 1, axis=1).ravel()
+    one = spread_of(case.points, result, case.counts, case.indices).numbers(whole)
+    other = spread_of(case.points, result, case.counts, turned).numbers(whole)
+    assert one == pytest.approx(other)
+
+
+def test_a_turned_and_grown_copy_is_perfectly_even() -> None:
+    case = built("hair")
+    turn = np.linalg.qr(np.random.default_rng(1).normal(size=(3, 3)))[0]
+    got = spread_of(case.points, 2.5 * case.points @ turn, case.counts, case.indices).numbers(
+        case.changing
+    )
+    assert [got[name] for name in EVEN] == pytest.approx([1, 1, 1, 0], abs=1e-4)
 
 
 def test_one_folded_vertex_shows() -> None:

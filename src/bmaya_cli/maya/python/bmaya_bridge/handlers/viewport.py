@@ -393,6 +393,23 @@ def hidden_for(keep: list[str]) -> list[str]:
     return list(hide.values())
 
 
+def shown_for(node: str) -> list[tuple[str, object]]:
+    """The settings that make a hidden `node` visible: its own, its parents' and their layers'."""
+    sets: list[tuple[str, object]] = []
+    path = cmds.ls(node, long=True)[0]
+    while path:
+        if not cmds.getAttr(path + ".visibility"):
+            sets.append((path + ".visibility", True))
+        if cmds.getAttr(path + ".overrideEnabled") and not cmds.getAttr(
+            path + ".overrideVisibility"
+        ):
+            layers = cmds.listConnections(path + ".drawOverride", type="displayLayer")
+            plug = f"{layers[0]}.visibility" if layers else f"{path}.overrideVisibility"
+            sets.append((plug, True))
+        path = path.rpartition("|")[0]
+    return list(dict.fromkeys(sets))
+
+
 def view_camera() -> str:
     return camera_transform(cmds.modelPanel(model_panel(), query=True, camera=True))
 

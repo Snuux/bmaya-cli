@@ -10,8 +10,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import numpy as np
+from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.mesh import Mesh, Points
-from bmaya_bridge.wrapping.solver import Marks
 
 from wrapping.body import (
     BODY_HIGH,
@@ -156,7 +156,8 @@ def _on_a_torso(name: str, sac: Sac) -> Case:
     answer = bend(points)
     keep = (answer == points).all(axis=1)
     target = split(bend(fine), fine_quads)
-    return _case(name, "volume", points, quads, target, answer, keep=keep, symmetric=True)
+    options = {"exact": False, "keep": keep, "symmetric": True}
+    return _case(name, "volume", points, quads, target, answer, **options)
 
 
 def belly() -> Case:
