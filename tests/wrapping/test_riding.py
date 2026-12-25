@@ -132,6 +132,22 @@ def test_a_lock_grows_evenly_along_its_own_lock_and_stays_at_the_cap() -> None:
         assert steps.max() < 1.3 * steps.min()
 
 
+def test_a_lock_without_a_twin_keeps_its_shape_and_stays_at_the_cap() -> None:
+    base = with_locks(0.8, 6)
+    target = with_locks(1.6, 20, lean=0.3, turns=(0.0, 0.25, 0.5))
+    skin = len(ball(8).points)
+    alone = skin + 56 * 3 + np.arange(56)
+
+    laid = lay(base, Surface(target.mesh)).points
+
+    ends = base.sides[np.isin(base.sides, alone).all(axis=1)]
+    assert np.allclose(lengths(laid, ends), lengths(base.points, ends), rtol=0.05)
+    top = alone[base.points[alone, 1] > -0.01]
+    assert np.linalg.norm(laid[top] - base.points[top], axis=1).max() < 0.05
+    paired = skin + np.arange(56)
+    assert laid[paired, 1].min() < -1.4
+
+
 def test_locks_on_a_target_without_locks_are_reported() -> None:
     around = tuple(np.linspace(0.0, 2 * np.pi, 16, endpoint=False))
     base = with_locks(1.6, 6, turns=around)
