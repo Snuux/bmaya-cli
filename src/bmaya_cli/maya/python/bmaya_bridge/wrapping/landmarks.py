@@ -35,8 +35,9 @@ mean way nearer to the other places or farther from them (the toes of a heavy sc
 is off by more is doubted, and by twice as much it is another place. This tells a finger from a
 stump, not a finger from the next one."""
 ALONE = 0.5
-"""A mesh is a hand alone when the hand is most of it; with a piece of the forearm it is 0.6 to
-0.8 of the skin, on an arm with a torso 0.14."""
+"""A target is no more than the base is when the base has at least half as much skin: a hand on
+a piece of forearm against another has 0.8 to 1.2 of it, against the same hand on an arm with a
+torso 0.17."""
 ROUGH = 1500
 """A body shows its head, arms and legs with so few nodes; a wrap that is not led anyway asks no
 more of it: every body of the stand reads the same with these as with all, in half the time."""
@@ -364,15 +365,14 @@ def hints(base: Mesh, target: Mesh) -> Hints:
     where its own tip was. A hand that goes onto a hand with its arm and body is not led either:
     there it was no better (err95 24 to 27 on the stand) and reading the body takes seconds."""
     nothing = Hints(None, [], [], np.empty(0, dtype=np.int64))
+    if face_areas(base).sum() < ALONE * face_areas(target).sum():
+        return nothing
     if figure_of(graph_of(base, ROUGH)) is not None:
         return nothing
     read, other = Reading(base), Reading(target)
     try:
         found = match(read, other, "hands")
     except ValueError:
-        return nothing
-    hand = other.hands.hands.get("")
-    if hand is None or hand.graph.area.sum() < ALONE * face_areas(target).sum():
         return nothing
     pairs = {name: pair for name, pair in found.pairs.items() if pair.sure >= CHECK_BELOW}
     marks = None
