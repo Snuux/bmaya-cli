@@ -207,6 +207,8 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
             missing.append("--fit")
         if (params.get("frames") or params.get("clip")) and "rows" not in result:
             missing.append("--frames/--clip")
+    if command == "get_motion" and params["image"] and "path" not in result:
+        missing.append("-o")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
         missing.remove("--zone")
     if missing:

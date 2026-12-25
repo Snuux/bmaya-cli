@@ -200,6 +200,14 @@ def test_motion_draws_its_sheet_and_keeps_every_number(
     assert code == 2 and "--size goes with -o" in err
 
 
+def test_motion_says_when_an_older_bridge_draws_no_sheet(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    code, _, err = run(capsys, "motion", "root", "-o", str(tmp_path / "walk.png"))
+    assert code == 1 and "older bmaya bridge, which ignored -o" in err
+
+
 def test_anim_plot_moves_the_png_and_needs_a_name(
     home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
 ) -> None:
