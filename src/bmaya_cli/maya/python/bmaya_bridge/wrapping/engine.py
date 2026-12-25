@@ -187,8 +187,8 @@ def run(
     found = hints(base.mesh, placement.whole) if marks is None and not morph else None
     if found is not None and len(found.between):
         masks = left_free(masks or Masks(), found.between, len(base.mesh.points))
-    led, rims = (None, None) if found is None else (found.marks, found.rims)
-    laid = lay(base, whole, marks, masks, morph, progress, hints=led, rims=rims)
+    led, rims, unseen = (None,) * 3 if found is None else (found.marks, found.rims, found.unseen)
+    laid = lay(base, whole, marks, masks, morph, progress, hints=led, rims=rims, unseen=unseen)
 
     free = laid.pockets.copy()
     for part in laid.riding:

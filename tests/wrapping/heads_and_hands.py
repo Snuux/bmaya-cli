@@ -134,7 +134,9 @@ FEATURES = [
 """The tip and the root of the nose, an eye all round, the ends of an ear, the chin."""
 
 
-def head_sdf(p: Points, mouth: bool = True) -> Points:
+def head_sdf(p: Points, mouth: bool = True, shut: bool = False) -> Points:
+    """A head with a nose, ears and a chin. Its eyes are bowls with nothing in them, or `shut` and
+    smoothed over, a low mound with no edge."""
     x = np.abs(p[:, 0])
     q = np.stack([x, p[:, 1], p[:, 2]], axis=1)
     d = capsule(q, (0.0, 0.055, -0.03), (0.0, 0.05, 0.0), 0.08)
@@ -143,7 +145,10 @@ def head_sdf(p: Points, mouth: bool = True) -> Points:
     d = smin(d, capsule(q, (0.0, -0.06, -0.03), (0.0, -0.4, -0.05), 0.05), 0.03)
     d = smin(d, capsule(q, (0.0, 0.02, 0.078), (0.0, -0.012, 0.097), 0.01), 0.012)
     d = smin(d, capsule(q, (0.082, 0.03, -0.03), (0.076, -0.008, -0.02), 0.01), 0.006)
-    d = np.maximum(d, 0.017 - np.linalg.norm(q - [0.032, 0.022, 0.079], axis=1))
+    if shut:
+        d = smin(d, np.linalg.norm(q - [0.032, 0.022, 0.067], axis=1) - 0.016, 0.012)
+    else:
+        d = np.maximum(d, 0.017 - np.linalg.norm(q - [0.032, 0.022, 0.079], axis=1))
     if mouth:
         d = np.maximum(d, -_mouth_sdf(q))
     return d
