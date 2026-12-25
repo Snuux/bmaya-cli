@@ -26,7 +26,7 @@ Look at the hands, the armpits and the face. Clothes and hair on the scan are sk
 bmaya wrap head other_head -o check.png --views front,right
 ```
 
-Eyes, teeth and brows ride along by themselves. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
+Eyes, teeth and brows ride along by themselves. TARGET without the neck BASE has: `--hold` the faces of the neck, and it still fits its body. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
 
 ```bash
 bmaya wrap head other_head --add face -o pairs.png            # nose, chin, ears, eyes, lips and their lines
