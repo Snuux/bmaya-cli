@@ -353,18 +353,10 @@ def default_camera() -> str:
     return cmds.listRelatives(cameras[0], parent=True, fullPath=True)[0]
 
 
-def capture_offscreen(
-    camera_path: str,
-    aspect: tuple[int, int] | None,
-    light: str,
-    trail: Trail | None,
-    shoot: Shoot,
-) -> dict[str, Any]:
+@contextlib.contextmanager
+def offscreen_drawing(camera_path: str, light: str) -> Iterator[None]:
+    """The scene lit and the renderer set up for pictures taken without a panel."""
     prefix = new_image_path("offscreen")[: -len(".png")]
-
-    def render(at: float, path: str, size: tuple[int, int]) -> None:
-        ogs_frame(camera_path, at, path, size)
-
     with contextlib.ExitStack() as stack:
         stack.enter_context(render_settings(prefix))
         stack.enter_context(openpbr_as_lambert())
@@ -372,6 +364,20 @@ def capture_offscreen(
         stack.enter_context(renderer_output(light))
         stack.enter_context(lighting_mode(light))
         stack.enter_context(preset_lights(light, camera_path))
+        yield
+
+
+def capture_offscreen(
+    camera_path: str,
+    aspect: tuple[int, int] | None,
+    light: str,
+    trail: Trail | None,
+    shoot: Shoot,
+) -> dict[str, Any]:
+    def render(at: float, path: str, size: tuple[int, int]) -> None:
+        ogs_frame(camera_path, at, path, size)
+
+    with offscreen_drawing(camera_path, light):
         painter = TrailPainter(trail, camera_path, overscan=False) if trail else None
         result = shoot(render, aspect or render_resolution(), painter)
         return finish_trail(result, painter)
