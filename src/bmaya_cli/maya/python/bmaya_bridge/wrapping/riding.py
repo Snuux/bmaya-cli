@@ -194,23 +194,25 @@ def apart(
     """The parts that leave the solve of the skin, and the triangles of the target each has for
     itself: not the ones with a vertex in `asked`, which the caller holds or has put marks on.
 
-    Small parts beside the skin ride with it or go onto their counterpart. Any other separate part
-    with a twin on the target is laid onto that twin alone; when most have one, the target is
-    made of the same parts, and those without a twin ride instead of looking for a place on it.
+    Small parts beside the skin go onto their counterpart or ride with the skin. Any other part,
+    and a small one without a counterpart, is laid onto its twin on the target alone; when most
+    have one, the target is made of the same parts, and those without a twin ride instead of
+    looking for a place on it.
     """
     hanging = [part for part in loose(mesh) if not asked[part].any()]
-    theirs = dict(zip([part[0] for part in hanging], twins(mesh, hanging, target)))  # noqa: B905
     small = [part for part in riders(mesh) if not asked[part].any()]
-    beside = [part for part in small if theirs[part[0]] is None]
-    owned = dict(zip([part[0] for part in beside], counterparts(mesh, beside, target)))  # noqa: B905
-    taken = {own[0] for own in theirs.values() if own is not None}
-    owned = {first: None if own is None or own[0] in taken else own for first, own in owned.items()}
+    owned = dict(zip([part[0] for part in small], counterparts(mesh, small, target)))  # noqa: B905
+    taken = {own[0] for own in owned.values() if own is not None}
+    alone = [part for part in hanging if owned.get(part[0]) is None]
+    theirs = dict(zip([part[0] for part in alone], twins(mesh, alone, target)))  # noqa: B905
+    theirs = {first: own for first, own in theirs.items() if own is not None}
+    theirs = {first: own for first, own in theirs.items() if own[0] not in taken}
 
-    paired = sum(own is not None for own in theirs.values())
     parts, own_of = [], []
     for part in hanging:
-        own = theirs[part[0]] if theirs[part[0]] is not None else owned.get(part[0])
-        if own is not None or part[0] in owned or 2 * paired > len(hanging):
+        own = owned.get(part[0])
+        own = theirs.get(part[0]) if own is None else own
+        if own is not None or part[0] in owned or 2 * len(theirs) > len(alone):
             parts.append(part)
             own_of.append(own)
     return parts, own_of
