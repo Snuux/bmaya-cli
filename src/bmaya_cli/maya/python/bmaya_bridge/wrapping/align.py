@@ -103,18 +103,19 @@ def umeyama(
         raise ValueError("at least three point pairs are needed")
     share = np.full(len(source), 1.0) if weights is None else weights
     share = share / share.sum()
-    mu_s = share @ source
-    mu_t = share @ target
+    # einsum, never @: placing calls this from a thread pool, see `partplace.Finder.seats`
+    mu_s = np.einsum("i,ij->j", share, source)
+    mu_t = np.einsum("i,ij->j", share, target)
     s = source - mu_s
     t = target - mu_t
-    u, sigma, vt = np.linalg.svd(t.T @ (s * share[:, None]))
-    d = np.eye(3)
+    u, sigma, vt = np.linalg.svd(np.einsum("i,ij,ik->jk", share, t, s))
+    side = np.ones(3)
     if np.linalg.det(u) * np.linalg.det(vt) < 0:
-        d[2, 2] = -1
-    rotation = u @ d @ vt
-    spread = float(share @ (s**2).sum(axis=1))
-    scale = float(np.trace(np.diag(sigma) @ d) / spread) if with_scale else 1.0
-    return Similarity(scale, rotation, mu_t - scale * rotation @ mu_s)
+        side[2] = -1.0
+    rotation = np.einsum("ij,j,jk->ik", u, side, vt)
+    spread = float(np.einsum("i,ij,ij->", share, s, s))
+    scale = float((sigma * side).sum() / spread) if with_scale else 1.0
+    return Similarity(scale, rotation, mu_t - scale * np.einsum("ij,j->i", rotation, mu_s))
 
 
 class FlatTarget(ValueError):

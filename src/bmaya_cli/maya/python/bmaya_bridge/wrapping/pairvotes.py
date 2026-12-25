@@ -261,7 +261,7 @@ def _peaks(base: Pairs, level: Level, asking: Index, bins: Index, votes: Index) 
 def _guess(base: Level, level: Level, point: int, asking: int, turn: float, size: float) -> Guess:
     c, s = np.cos(turn), np.sin(turn)
     about_normal = np.array([[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]])
-    rotation = level.frames[asking].T @ about_normal @ base.frames[point]
+    rotation = np.einsum("ji,jk,kl->il", level.frames[asking], about_normal, base.frames[point])
     scale = level.spacing / base.spacing * float(np.exp(size))
-    offset = level.points[asking] - scale * rotation @ base.points[point]
+    offset = level.points[asking] - scale * np.einsum("ij,j->i", rotation, base.points[point])
     return Guess(scale, rotation, offset, 0)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import ast
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
-from bmaya_bridge.wrapping import engine
+from bmaya_bridge.wrapping import align, engine, pairvotes, partplace
 from bmaya_bridge.wrapping.align import Fit, Similarity, fit, umeyama
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.mesh import Mesh, face_areas, vertex_normals
@@ -22,6 +24,7 @@ AWAY = Similarity(
     1.7, Rotation.from_rotvec((0.4, -1.1, 0.3)).as_matrix(), np.array([3.0, 1.0, -2.0])
 )
 """A target is sent here before it is placed: bigger, turned and far off."""
+BLAS_PRODUCTS = {"dot", "vdot", "inner", "matmul", "tensordot"}
 
 
 def off(found: Fit, away: Similarity, right: Similarity) -> tuple[float, float, float]:
@@ -140,3 +143,39 @@ def test_a_part_does_not_have_to_cover_the_rest_of_its_target() -> None:
     found = measure(net, base.points + LEFT, Surface(two_heads()))
 
     assert found.metrics["uncovered"] < 5.0, "the other head counts as left bare"
+
+
+def test_points_that_span_a_part_place_it_by_themselves() -> None:
+    base, target = head(), sent(two_heads())
+    right = TWIN.inverse().after(Similarity(1.0, np.eye(3), -RIGHT))
+    spots = [int(base.points[:, axis].argmax()) for axis in range(3)]
+    spots += [int(base.points[:, axis].argmin()) for axis in range(2)]
+    landings = AWAY.apply(right.inverse().apply(base.points[spots]))
+
+    marks = Marks.at_vertices(spots, landings)
+    found = engine.place(base, target, marks=marks, target_marks=landings).fit
+
+    turn, size, place = off(found, AWAY, right)
+    assert found.how == "points"
+    assert turn < 5 and size < 0.05 and place < 0.03
+
+
+def test_what_runs_in_a_thread_pool_multiplies_no_matrices() -> None:
+    """The votes and the settling run in a thread pool. Matrix products of BLAS, called from
+    several threads at once, crash or hang the numpy of Maya 2027 on big arrays; einsum is not
+    BLAS."""
+    pooled: list[ast.AST] = [
+        ast.parse(Path(str(module.__file__)).read_text(encoding="utf8"))
+        for module in (pairvotes, partplace)
+    ]
+    whole = ast.parse(Path(str(align.__file__)).read_text(encoding="utf8"))
+    pooled += [
+        node for node in whole.body if isinstance(node, ast.FunctionDef) and node.name == "umeyama"
+    ]
+    assert len(pooled) == 3
+
+    for tree in pooled:
+        for node in ast.walk(tree):
+            assert not isinstance(node, ast.MatMult), "a matrix product with @"
+            named = isinstance(node, ast.Attribute) and node.attr in BLAS_PRODUCTS
+            assert not named, f"a matrix product: {ast.unparse(node)}"

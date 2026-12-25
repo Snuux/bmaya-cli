@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
 
-from bmaya_bridge.wrapping.align import Fit, Other, Similarity, spread_out, umeyama
+from bmaya_bridge.wrapping.align import Fit, Matrix, Other, Similarity, spread_out, umeyama
 from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.facing import Facing
@@ -48,7 +48,7 @@ not on the target, however far."""
 LOOKS = 0.3
 """Two places are the same side of a surface when their normals are within 72 degrees."""
 THREADS = 8
-"""Guesses settled and measured at once."""
+"""Guesses settled at once."""
 ROUGHLY = 96
 """Points of the base that say whether a guess is worth settling."""
 SETTLED = 40
@@ -197,7 +197,7 @@ def placed(
     if flip:
         half_turn = -np.eye(3)
         half_turn[up, up] = 1.0
-        turned = Similarity(1.0, half_turn, middle - half_turn @ middle)
+        turned = Similarity(1.0, half_turn, middle - _turned(middle[None], half_turn)[0])
         other_way = finder.seat_from(best.onto.after(turned.inverse()))
     alike = [seat for seat in found[1:] if _alike(seat.misfit, best.misfit)]
     named = [best, *alike] if alike else []
@@ -233,7 +233,7 @@ class Finder:
         self.fitness = Fitness(self.base)
         self.middle = base.points.mean(axis=0)
         self._areas = face_areas(target)
-        self._ends: dict[tuple[bool, int], tuple[Mask, Mask]] = {}
+        self._tree = cKDTree(target.points)
 
     @cached_property
     def _own(self) -> tuple[Level, Level, cKDTree | None]:
@@ -258,8 +258,16 @@ class Finder:
         return levels, _rim(self.target, first / 2)
 
     @cached_property
-    def _tree(self) -> cKDTree:
-        return cKDTree(self.target.points)
+    def _ends(self) -> dict[tuple[bool, int], tuple[Mask, Mask]]:
+        """Which points of the base and of the target lie at an open border, for the rough and
+        the fine reading of every level of the search."""
+        rough, fine, rim = self._own
+        levels, their_rim = self._theirs
+        ends = {}
+        for at in range(FINER, len(levels)):
+            ends[False, at] = _at_border(rim, rough), _at_border(their_rim, levels[at])
+            ends[True, at] = _at_border(rim, fine), _at_border(their_rim, levels[at - FINER])
+        return ends
 
     def measure(self, onto: Similarity) -> Measured:
         """How the base lies on the target when `onto` takes it there."""
@@ -287,6 +295,7 @@ class Finder:
 
         poses = [(pose, at) for _, pose, at in checked if agrees is None or agrees(pose)]
         poses = self._apart(poses, SETTLED)
+        assert self._ends, "read before the threads start"
         with ThreadPoolExecutor(THREADS) as pool:
             for fine, most, rounds in STAGES:
 
@@ -297,8 +306,8 @@ class Finder:
 
                 settled = sorted(pool.map(settle, poses), key=lambda entry: entry[1])
                 poses = self._apart([(pose, at) for pose, _, at in settled], most)
-            measured = pool.map(self.measure, [pose for pose, _ in poses])
-            seats = [Seat(pose, found.misfit) for (pose, _), found in zip(poses, measured)]  # noqa: B905
+        # measured one after another: it calls code that multiplies big matrices, see `_turned`
+        seats = [Seat(pose, self.measure(pose).misfit) for pose, _ in poses]
         return sorted(seats, key=lambda seat: seat.misfit)
 
     def seat_from(self, onto: Similarity) -> Seat:
@@ -316,9 +325,6 @@ class Finder:
     ) -> tuple[Similarity, float]:
         own = self._own[1 if fine else 0]
         level = self._theirs[0][at - FINER if fine else at]
-        if (fine, at) not in self._ends:
-            ends = _at_border(self._own[2], own), _at_border(self._theirs[1], level)
-            self._ends[fine, at] = ends
         return _settle(pose, own, level, self._ends[fine, at], self.base.diagonal, rounds)
 
     def apart(self, seats: list[Seat]) -> list[Seat]:
@@ -394,6 +400,12 @@ def different(
     return kept
 
 
+def _turned(points: Points, turn: Matrix) -> Points:
+    """`points @ turn.T` without BLAS: its matrix products, called from several threads at once,
+    crash or hang the numpy of Maya 2027 (2.3.5, OpenBLAS 0.3.30) on big arrays."""
+    return np.asarray(np.einsum("ij,kj->ik", points, turn))
+
+
 def _settle(
     pose: Similarity,
     base: Level,
@@ -409,7 +421,7 @@ def _settle(
     scale, turn, offset = pose.scale, pose.rotation, pose.offset
     rim, level_rim = ends
     cap = CAP * diagonal
-    moved = scale * base.points @ turn.T + offset
+    moved = scale * _turned(base.points, turn) + offset
     middle = moved.mean(axis=0)
     radius = np.linalg.norm(moved - middle, axis=1).max() + 2.0 * REACH[0] * cap * scale
     around = np.asarray(level.tree.query_ball_point(middle, radius), dtype=np.int64)
@@ -418,17 +430,20 @@ def _settle(
     cost = 1.0
     for step in range(rounds):
         reach = cap * REACH[0] * (REACH[1] / REACH[0]) ** (step / (rounds - 1))
-        moved = scale * base.points @ turn.T + offset
+        moved = scale * _turned(base.points, turn) + offset
         apart, there = level.tree.query(moved, distance_upper_bound=max(reach, cap) * scale)
         there = np.minimum(there, len(level.points) - 1)
-        looks = np.einsum("ij,ij->i", base.normals @ turn.T, level.normals[there]) > LOOKS
+        looks = np.einsum("ij,ij->i", _turned(base.normals, turn), level.normals[there]) > LOOKS
         ended = level_rim[there]
         forth = looks & (apart < reach * scale) & ~ended
 
-        brought = (level.points[around] - offset) @ turn / scale
+        brought = _turned(level.points[around] - offset, turn.T) / scale
         apart_back, here = base.tree.query(brought, distance_upper_bound=1.5 * cap)
         here = np.minimum(here, len(base.points) - 1)
-        looks_back = np.einsum("ij,ij->i", level.normals[around] @ turn, base.normals[here]) > LOOKS
+        looks_back = (
+            np.einsum("ij,ij->i", _turned(level.normals[around], turn.T), base.normals[here])
+            > LOOKS
+        )
         own = ~rim[here] & (apart_back < 1.5 * cap)
         back = looks_back & own & (apart_back < reach)
 

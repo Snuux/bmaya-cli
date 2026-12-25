@@ -6,9 +6,10 @@ A case is a base and a target that already lies on it. The target is sent away b
 placed by `engine.place`, as the command does it. Where it comes back to is compared with where
 it lay, after the same small steps that end the search (`Finder.seat_from`): a target bent or
 grown against the base has its best place a little off the one it was given in. `--wrap` also
-wraps the base onto the target as placed for the first move and holds the result to the limits of
-`stand_score`, where the case has a right answer. Private cases come from the folder of
-`stand.py`.
+wraps the base onto the target as placed for the first move, where the case has a right answer,
+and names the limits of `stand_score` the result breaks beside those a wrap from the given place
+breaks: it is said, not judged, the cases of a part break some from either place. Private cases
+come from the folder of `stand.py`.
 """
 
 from __future__ import annotations
@@ -131,15 +132,17 @@ def off(found: Similarity, right: Similarity, base: Mesh) -> tuple[float, float,
 
 
 def wrapped(job: Job, lying: Similarity) -> list[str]:
-    """What a wrap onto the target as placed breaks of the limits of its case."""
-    assert job.case is not None and job.case.answer is not None
-    target = job.case.target.moved(lying.apply(job.case.target.points))
-    marks = job.case.marks
+    """What a wrap onto the target as placed breaks of the limits of its case. The wrap is taken
+    back to where the case has its target, so its numbers are shares of the same moves: a place
+    that takes the difference in size away would leave nearly nothing to divide by."""
+    case = job.case
+    assert case is not None and case.answer is not None
+    marks = case.marks
     if marks is not None:
         marks = replace(marks, targets=lying.apply(marks.targets))
-    case = replace(job.case, target=target, answer=lying.apply(job.case.answer), marks=marks)
-    own = score(case, case.answer)
-    return failures(score(case, solve(case)), limits_of(case, own))
+    target = case.target.moved(lying.apply(case.target.points))
+    result = lying.inverse().apply(solve(replace(case, target=target, marks=marks)))
+    return failures(score(case, result), limits_of(case, score(case, case.answer)))
 
 
 def run(name: str, moves: int, wrap: bool) -> bool:
@@ -172,9 +175,6 @@ def run(name: str, moves: int, wrap: bool) -> bool:
             wrong += ["size"] if size > SIZE else []
             wrong += ["place"] if place > PLACE else []
             wrong += [f"{len(fit.others)} alike"] if fit.others else []
-        answered = work.case is not None and work.case.answer is not None
-        if wrap and number == 0 and answered and not wrong:
-            wrong += wrapped(work, lying)
         clear = "" if fit.clear is None else f"{fit.clear:5.2f}"
         print(
             f"  size {move[1]:3.1f}: {fit.how:8} turn {turn:6.2f} deg  size {100 * size:5.2f} %  "
@@ -183,6 +183,10 @@ def run(name: str, moves: int, wrap: bool) -> bool:
             flush=True,
         )
         good &= not wrong
+        if wrap and number == 0 and work.case is not None and work.case.answer is not None:
+            here = ", ".join(wrapped(work, lying)) or "nothing"
+            there = ", ".join(wrapped(work, Similarity.identity())) or "nothing"
+            print(f"  a wrap from there breaks {here}; from the given place {there}", flush=True)
     return good
 
 
@@ -191,7 +195,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("names", nargs="*", help=f"cases; without any, all: {', '.join(names)}")
     parser.add_argument("--moves", type=int, default=len(MOVES), help="how many moves of each")
-    parser.add_argument("--wrap", action="store_true", help="also wrap after the first move")
+    parser.add_argument("--wrap", action="store_true", help="say what a wrap from there breaks")
     args = parser.parse_args()
     unknown = [name for name in args.names if name not in names]
     if unknown:
