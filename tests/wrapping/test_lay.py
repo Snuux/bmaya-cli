@@ -227,6 +227,24 @@ def test_a_sample_of_the_part_that_stays_pulls_nothing() -> None:
     assert planes.rows.shape[0] == 0
 
 
+def test_the_net_does_not_grow_into_what_is_left_free() -> None:
+    """The back of a finger, its side bent down and left free: the lump goes on past the side."""
+    net = sheet()
+    side = net.points[:, 0] > 0.26
+    bent = net.points.copy()
+    bent[side] = np.stack([0.25 + 0 * bent[side, 0], bent[side, 1], 0.25 - bent[side, 0]], axis=1)
+    finger = Net.of(bent, net.counts, net.indices)
+    lump = Surface(sheet(24).mesh.moved(2.0 * sheet(24).points))
+
+    def pulled_aside(free: np.ndarray | None) -> bool:
+        whole = Pulls(finger, lump, ~side, everyone(finger), free=free)
+        _, _, wishes = whole.find(finger.points, REACH_FIRST)
+        return bool(np.isin(wishes.rows.nonzero()[1], np.flatnonzero(bent[:, 0] > 0.24)).any())
+
+    assert pulled_aside(None)
+    assert not pulled_aside(side)
+
+
 def layers(*heights: float) -> Mesh:
     """Fine sheets over the unit square at these heights, all facing +z."""
     fine = sheet(30)
