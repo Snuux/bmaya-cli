@@ -61,8 +61,7 @@ Use these instead of writing the same in `bmaya exec`.
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |
 | bind pose, build the other side | `bones ROOT --bind`, `mirror NAME_r` | bones |
 | keys, curves, skeletons | `anim [NAME]`, `anim NAME --plot` | anim |
-| judge a motion: angles, steps, pops on one sheet | `motion ROOT --clip NAME -o sheet.png` | anim |
-| clips, rig controls, a video for people | `clip`, `rig`, `playblast` | anim |
+| clips, rig controls, judging motion, a video | `clip`, `rig`, `motion -o`, `playblast` | anim |
 | write FBX or glTF for an engine | `export FILE.fbx --preset unity`, `export FILE.glb --clips` | export |
 | read a model file without Maya | `inspect FILE.fbx` | export |
 | what changed since the scene was saved | `file status` | |
