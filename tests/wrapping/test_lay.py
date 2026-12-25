@@ -7,6 +7,7 @@ import pytest
 from bmaya_bridge.wrapping.asked import Marks, Masks
 from bmaya_bridge.wrapping.borders import Borders, hems, rims
 from bmaya_bridge.wrapping.cells import Cells
+from bmaya_bridge.wrapping.corners import corners
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.facing import Facing
 from bmaya_bridge.wrapping.lay import lay
@@ -190,6 +191,27 @@ def test_a_border_does_not_follow_a_chance_hole() -> None:
     result = lay(net, Surface(holed)).points
     inside = net.points[:, 0] < 0.4
     assert np.abs(result - net.points - [0, 0, 0.05])[inside].max() < 0.01
+
+
+def test_the_corners_of_a_cloth_land_on_the_corners_of_the_other() -> None:
+    base, finer = sheet(), sheet(40)
+    skewed = finer.points.copy()
+    skewed[:, 0] += 0.12 * skewed[:, 1] * (1.0 + skewed[:, 0])
+    ends = np.array([[x, y] for x in (0, 12) for y in (0, 12)]) @ [13, 1]
+    their_ends = np.array([[x, y] for x in (0, 40) for y in (0, 40)]) @ [41, 1]
+
+    laid = lay(base, Surface(finer.mesh.moved(skewed))).points
+
+    assert np.allclose(laid[ends], skewed[their_ends], atol=0.002)
+
+
+def test_a_round_rim_of_eight_edges_has_no_corners() -> None:
+    turn = 2 * np.pi * np.arange(8) / 8
+    rim = np.stack([np.cos(turn), np.sin(turn), 0.0 * turn], axis=1)
+    ends = np.stack([np.arange(8), np.roll(np.arange(8), -1)], axis=1)
+
+    assert len(corners(ends, rim).vertices) == 0
+    assert corners(ends, rim * [2.5, 1.0, 1.0]).vertices.tolist() == [0, 4]
 
 
 def helmet(neck: float) -> Net:
