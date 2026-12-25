@@ -122,6 +122,11 @@ class Borders:
             seen.append(_middle(theirs) + grown * (x[ids] - _middle(mine)))
         return self._lead(x, ids_of, seen)
 
+    def off(self, x: Points) -> tuple[Index, NDArray[np.float64]]:
+        """The vertices of the paired borders and how far each is from the border it belongs to."""
+        led = self.find(x)
+        return led.vertices, np.linalg.norm(led.places - x[led.vertices], axis=1)
+
     def past(self, x: Points, beside: Index, corners: Index) -> Led:
         """The vertices out of `beside` past a border where the base ends too: nothing of it
         belongs there. `corners` are of the target's triangle next to each."""
