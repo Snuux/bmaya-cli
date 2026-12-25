@@ -87,7 +87,7 @@ class Borders:
     def __init__(self, mine: list[Index], target: Surface, same_part: bool = False) -> None:
         self._mine = mine
         self._near = np.inf if same_part else NEAR
-        self._corners = rims(target) if mine else []
+        self._corners = [*rims(target), *hems(target)] if mine else []
         self._theirs = [target.mesh.points[rim] for rim in self._corners]
         self._pairs: list[tuple[int, int]] = []
 

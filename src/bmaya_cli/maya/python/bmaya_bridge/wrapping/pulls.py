@@ -55,7 +55,8 @@ IN_LINE = 0.5
 place: the far wall of a cuff seen from inside, the cloth under a flap. A sample off that line is
 where the base has to grow along itself."""
 SAMPLES_PER_VERTEX = 2.0
-SAMPLES_LEAST = 2000
+SAMPLES_LEAST = 500
+"""With 2000 thirty locks of a hundred vertices each took 75 s, and 20 s with this."""
 SAMPLES_MOST = 40000
 
 
