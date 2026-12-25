@@ -174,6 +174,17 @@ def test_what_the_job_leaves_alone_may_not_slide() -> None:
     assert "rest" in broken(case, result)
 
 
+def test_skin_may_slide_between_the_features_but_no_feature_may() -> None:
+    case = built("hand_of_body")
+    assert case.spots is not None
+    edge = np.median(np.linalg.norm(np.diff(case.points[case.sides], axis=1), axis=2))
+    slid, moved = answer(case), answer(case)
+    slid[np.setdiff1d(np.arange(len(slid)), case.spots)] += 2 * edge
+    moved[case.spots[0]] += 2 * edge
+    assert "spot" not in broken(case, slid)
+    assert "spot" in broken(case, moved)
+
+
 def test_a_crease_of_the_target_is_no_fold() -> None:
     """A strip doubled back on itself is right on such a target and a fault on a flat one."""
     along, across = np.meshgrid(np.linspace(-1, 1, 21), np.linspace(0, 1, 11), indexing="ij")

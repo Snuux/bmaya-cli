@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from bmaya_bridge.wrapping.asked import Marks
-from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 
 from wrapping.body import (
     BODY_HIGH,
@@ -25,7 +25,9 @@ from wrapping.body import (
     warp,
 )
 from wrapping.heads_and_hands import (
+    FEATURES,
     FINGERS,
+    MOUTH,
     arm_sdf,
     bust_sdf,
     curl,
@@ -277,8 +279,25 @@ def body_pose() -> Case:
 def marked(case: Case, spots: Points) -> Case:
     """The same case with points: the vertices nearest to `spots`, sent to their right places."""
     assert case.answer is not None
-    ids = np.array([np.linalg.norm(case.points - spot, axis=1).argmin() for spot in spots])
+    ids = nearest(case, spots)
     return replace(case, marks=Marks.at_vertices(ids, case.answer[ids]))
+
+
+def nearest(case: Case, spots: Points) -> Index:
+    return np.array([np.linalg.norm(case.points - spot, axis=1).argmin() for spot in spots])
+
+
+def on_a_face(case: Case, features: list[tuple[float, float, float]]) -> Case:
+    """The same head: its features on both sides have to land in place, its pocket is loose."""
+    side = np.concatenate([np.array(features), np.array(features) * [-1.0, 1.0, 1.0]])
+    loose = _inside_mouth(case.points)
+    return replace(case, loose=loose, symmetric=True, spots=nearest(case, side))
+
+
+def finger_spots() -> Points:
+    """The knuckle, the middle and the tip of every finger."""
+    ends = [(np.array(knuckle), np.array(tip)) for knuckle, tip, _ in FINGERS]
+    return np.array([knuckle + t * (tip - knuckle) for knuckle, tip in ends for t in (0, 0.5, 1.1)])
 
 
 HAND = ((-0.09, -0.15, -0.045), (0.13, 0.12, 0.05))
@@ -300,8 +319,7 @@ def hand_grip() -> Case:
         return curl(p, (110.0, 95.0, 80.0, 60.0, 40.0))
 
     case = _bent("hand_grip", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
-    spots = [np.array(k) + t * (np.array(e) - k) for k, e, _ in FINGERS for t in (0.0, 0.5, 1.1)]
-    return marked(case, np.array(spots))
+    return marked(case, finger_spots())
 
 
 def hand_of_body() -> Case:
@@ -312,7 +330,8 @@ def hand_of_body() -> Case:
         return curl(p, (25.0, 20.0, 15.0, 10.0, 15.0)) * grown
 
     whole = ((-0.2, -0.95, -0.16), (0.2, 0.12, 0.16))
-    return _bent("hand_of_body", "piece", hand_sdf, HAND, (0.0045, 0.004), bend, whole, arm_sdf)
+    case = _bent("hand_of_body", "piece", hand_sdf, HAND, (0.0045, 0.004), bend, whole, arm_sdf)
+    return replace(case, spots=nearest(case, finger_spots()))
 
 
 HEAD = ((-0.12, -0.17, -0.14), (0.12, 0.17, 0.14))
@@ -329,7 +348,7 @@ def head() -> Case:
         return other_head(open_mouth(p, 0.022))
 
     case = _bent("head", "head", head_sdf, HEAD, (0.005, 0.0032), bend)
-    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+    return on_a_face(case, FEATURES + MOUTH)
 
 
 def head_shut() -> Case:
@@ -339,7 +358,7 @@ def head_shut() -> Case:
         return head_sdf(p, mouth=False)
 
     case = _bent("head_shut", "head", head_sdf, HEAD, (0.005, 0.0032), other_head, target_sdf=shut)
-    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+    return on_a_face(case, FEATURES)
 
 
 def head_of_body() -> Case:
@@ -348,7 +367,7 @@ def head_of_body() -> Case:
     case = _bent(
         "head_of_body", "piece", head_sdf, HEAD, (0.006, 0.0045), other_head, whole, bust_sdf
     )
-    return replace(case, loose=_inside_mouth(case.points), symmetric=True)
+    return on_a_face(case, FEATURES + MOUTH)
 
 
 def _cloth(t: Points, turn: Points, top: float, hem: float, length: float) -> Points:
