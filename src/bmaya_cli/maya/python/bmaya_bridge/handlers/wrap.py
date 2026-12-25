@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 KEEPS = ("mesh", "shape", "none")
 SHOWS = ("", "pairs", "overview")
-KINDS = ("body", "hands")
+KINDS = ("body", "hands", "face")
 """What `--add` finds by itself; the math has the same list, read only once scipy is there."""
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
@@ -44,7 +44,7 @@ SPEC_HINT = (
     "A spot is VIEW:U,V on the overview sheet (front, back, left, right, top, bottom; "
     "U left to right, V top to bottom, 0-1), crop:U,V inside the point's own crop, "
     "vtx:ID (of BASE for --add, of TARGET for --set), or X,Y,Z in the base's object space. "
-    "--add body and --add hands find the points themselves."
+    "--add body, --add hands and --add face find the points themselves."
 )
 LINE_HINT = (
     "A line goes along the edges of BASE through its points, in order: "
@@ -321,6 +321,13 @@ def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
         )
     else:
         grown = ""
+    unseen = summary.get("unseen")
+    if unseen:
+        grown += (
+            f"{summary['target']} shows no such place for {', '.join(unseen)}: an eye or a mouth "
+            "without an opening has none. They have no landing; --set NAME=crop:U,V gives one "
+            "by hand, --remove takes the point and its line away. "
+        )
     if check:
         return grown + (
             f"Check {', '.join(check)} on the pairs sheet: --set NAME=crop:U,V moves a target "
@@ -361,6 +368,7 @@ class PointSession:
         self.params = params
         self.fused: list[str] = []
         self.alone: list[str] = []
+        self.unseen: list[str] = []
 
     @functools.cached_property
     def reading(self) -> Reading:
@@ -420,6 +428,18 @@ class PointSession:
                 spec = parse_spec(f"vtx:{place.vertex}")
                 found: Spot = resolve(spec, self.base_mesh, None, self.size, self.notes)
                 self.pairs.base[name] = found
+            if kind == "face":
+                self.find_face_lines()
+
+    def find_face_lines(self) -> None:
+        """The lids and the lips of the base that have an opening, each as a line through its
+        points; a name that is taken keeps what it has."""
+        from bmaya_bridge.wrapping.face import LINES
+
+        for name in self.reading.seen_face.rims:
+            taken = name in self.pairs.lines or name in self.pairs.base
+            if not taken and all(point in self.pairs.base for point in LINES[name]):
+                self.pairs.lines[name] = list(LINES[name])
 
     def land_by_shape(self, placement: Placement, again: bool) -> None:
         """Landings for the points that stand where the shape of the base puts them, where the
@@ -441,9 +461,14 @@ class PointSession:
             try:
                 found = match(self.reading, other, kind)
             except ValueError:
+                if kind == "face":
+                    self.unseen += [name for name in missing if kind_of(name) == kind]
+                    self.alone += self.unseen
                 continue
             self.fused += found.fused
             self.alone += found.alone
+            if kind == "face":
+                self.unseen += [name for name in found.alone if name in missing]
             for name, pair in found.pairs.items():
                 if name not in missing or pairs.base[name].corner(self.base_mesh) != pair.base:
                     continue
@@ -706,6 +731,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
         }
         if session.fused:
             summary["fused"] = session.fused
+        if session.unseen:
+            summary["unseen"] = session.unseen
         if seconds:
             summary["seconds"] = round(seconds, 2)
         if session.notes:

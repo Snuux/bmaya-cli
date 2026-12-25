@@ -441,12 +441,19 @@ def check_wrap_grown() -> str:
     )
 
 
-def built(name: str, sdf: Callable[[np.ndarray], np.ndarray], cell: float, bend: object) -> None:
-    """A hand of the stand as a mesh in the scene, in centimetres."""
+def built(
+    name: str,
+    sdf: Callable[[np.ndarray], np.ndarray],
+    cell: float,
+    bend: object,
+    box: tuple[object, object] | None = None,
+) -> None:
+    """A shape of the stand as a mesh in the scene, in centimetres; in the box of a hand unless
+    another is given."""
     from wrapping.body import surface_nets
     from wrapping.stand_shapes import HAND
 
-    at, quads = surface_nets(sdf, cell, *(np.array(corner) for corner in HAND))
+    at, quads = surface_nets(sdf, cell, *(np.array(corner) for corner in box or HAND))
     at = 100.0 * (at if bend is None else bend(at))
     counts = [4] * len(quads)
     made = om.MFnMesh().create(
@@ -497,6 +504,57 @@ def check_wrap_finds_hands() -> str:
     return "eleven points of a hand, the doubtful wrists, a rolled finger, a mitten, a plain wrap"
 
 
+def check_wrap_finds_face() -> str:
+    tests = str(Path(__file__).resolve().parents[1])
+    if tests not in sys.path:
+        sys.path.insert(0, tests)
+    from bmaya_bridge.handlers.wrap import load_wrapping
+
+    load_wrapping()
+    from wrapping.heads_and_hands import FEATURES, head_sdf, other_head
+    from wrapping.stand_shapes import HEAD
+
+    def shut(p: np.ndarray) -> np.ndarray:
+        return head_sdf(p, mouth=False)
+
+    before = set(cmds.ls(long=True))
+    try:
+        built("found_head", head_sdf, 0.005, None, HEAD)
+        built("found_other", head_sdf, 0.004, other_head, HEAD)
+        built("found_shut", shut, 0.004, None, HEAD)
+        other = {"base": "found_head", "target": "found_other", "in_place": True}
+
+        found = call("wrap_points", **other, add=["face"], image=True, max_size=900)
+        Path(found["path"]).unlink()
+        rows = {row["name"]: row for row in found["points"]}
+        lines = {row["name"]: row for row in found["lines"]}
+        assert {"nose_tip", "chin", "ear_top_l", "ear_lobe_r", "mouth_l", "lip_top"} <= set(rows)
+        assert not [name for name in rows if name.startswith(("eye", "lid"))], sorted(rows)
+        assert sorted(lines) == ["lip_lower", "lip_upper"], lines
+        assert lines["lip_upper"]["state"] == "waits", lines["lip_upper"]
+        assert found["proposed"] == len(rows) and "nose_root" in found["to_check"], found
+        assert "nose_tip" not in found["to_check"], found["to_check"]
+        tip = np.array(rows["nose_tip"]["target"])
+        nose = 100.0 * other_head(np.array(FEATURES[:1]))[0]
+        assert np.linalg.norm(tip - nose) < 1.2, f"the nose landed at {tip}, it is at {nose}"
+
+        accepted = call("wrap_points", **other, accept="all")
+        assert [row["state"] for row in accepted["lines"]] == ["set", "set"], accepted["lines"]
+        wrapped = call("wrap_mesh", **other, keep="none")
+        assert wrapped["lines"]["used"] == ["lip_upper", "lip_lower"], wrapped["lines"]
+
+        closed = call("wrap_points", base="found_head", target="found_shut", in_place=True)
+        rows = {row["name"]: row for row in closed["points"]}
+        assert sorted(closed["unseen"]) == ["lip_bottom", "lip_top", "mouth_l", "mouth_r"], closed
+        assert rows["mouth_l"]["state"] == "missing", rows["mouth_l"]
+        assert rows["chin"]["state"] == "proposed", rows["chin"]
+        assert "shows no such place" in closed["hint"], closed["hint"]
+    finally:
+        left = [node for node in set(cmds.ls(long=True)) - before if cmds.objExists(node)]
+        cmds.delete([node for node in left if cmds.objExists(node) and "|" in node])
+    return "nose, chin, ears and a mouth with its lip lines, a wrap along them, a shut mouth unseen"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
     ("wrap as a blend shape", check_wrap_shape),
@@ -506,6 +564,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
     ("wrap points found by shape", check_wrap_finds_hands),
+    ("wrap face found by shape", check_wrap_finds_face),
     ("wrap lines", check_wrap_lines),
     ("wrap problem labels", check_wrap_labels),
     ("wrap points sheet", check_wrap_points_sheet),

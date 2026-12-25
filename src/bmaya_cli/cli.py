@@ -1767,6 +1767,13 @@ def build_parser() -> argparse.ArgumentParser:
         "that TARGET has grown together are named in `fused` and get no landing. When BASE\n"
         "and TARGET are each a hand alone, a wrap\n"
         "with no set points is led by the fingertips it finds and names them in `found`.\n\n"
+        "--add face finds nose_tip, nose_root, chin, ear_top_l, ear_lobe_l, and where the mesh\n"
+        "has the opening eye_inner_l, eye_outer_l, lid_top_l, lid_bottom_l, mouth_l (a corner),\n"
+        "lip_top, lip_bottom, with the lines lid_upper_l, lid_lower_l, lip_upper, lip_lower.\n"
+        "An eye is found as a hole, a pocket behind the lids or an eyeball of its own between\n"
+        "them; a sculpted eye and a shut mouth have no rim to find and are not named. Places\n"
+        "TARGET does not show come in `unseen` and get no landing. A pair whose two faces\n"
+        "differ (an eye open on one, shut on the other) comes in to_check.\n\n"
         "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"
         "lids. --line NAME=A,B,C goes along the edges of BASE through points A, B and C; on\n"
         "TARGET it is the smooth curve through their landings, and the vertices between them\n"
@@ -1794,6 +1801,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wrap body tripo --points --show overview -o overview.png",
             "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
             "bmaya wrap hand scan_hand --add hands -o pairs.png   # the points found by shape",
+            "bmaya wrap head scan_head --add face -o pairs.png   # eyes, lips, nose, ears, lines",
             "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
             "bmaya wrap head scan --line lid_l=inner_l,top_l,outer_l --mirror -o lids.png",
             "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
