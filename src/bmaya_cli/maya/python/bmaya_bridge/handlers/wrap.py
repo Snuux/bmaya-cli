@@ -26,6 +26,8 @@ from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 from bmaya_bridge.handlers.transfer import first_blend_shape
 
 if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
     from bmaya_bridge.wrapping.align import Similarity
     from bmaya_bridge.wrapping.engine import Placement
     from bmaya_bridge.wrapping.mesh import Mesh, Points
@@ -90,13 +92,13 @@ def base_and_target(params: dict[str, Any]) -> tuple[str, str]:
     return base, target
 
 
-def mask_items(params: dict[str, Any], key: str) -> list[str]:
-    """The parts a repeated option names, commas split, each one checked."""
+def mask_items(params: dict[str, Any], key: str, of: str = "base") -> list[str]:
+    """The parts of the mesh `of` that a repeated option names, commas split, each one checked."""
     entries = ",".join(str(entry) for entry in params.get(key) or [])
     items = [item.strip() for item in entries.split(",") if item.strip()]
-    base = text_param(params, "base")
+    mesh = text_param(params, of)
     hint = (
-        f'ITEMS are parts of {base}, "{base}.f[1:5],{base}.f[8]" (vtx, e or f), a set of them, '
+        f'ITEMS are parts of {mesh}, "{mesh}.f[1:5],{mesh}.f[8]" (vtx, e or f), a set of them, '
         "or the mesh; put commas between them or repeat the option."
     )
     for item in items:
@@ -125,6 +127,23 @@ def item_problem(item: str) -> str:
     if not cmds.polyListComponentConversion(item, toVertex=True):
         return "names no part of a mesh"
     return ""
+
+
+def target_part(params: dict[str, Any], target: str) -> NDArray[np.bool_] | None:
+    """The vertices of TARGET that --onto names, or None for all of it."""
+    items = mask_items(params, "onto", "target")
+    if not items:
+        return None
+    return _wrapscene.vertex_mask(items, target, text_param(params, "target"))
+
+
+def name_candidates(fit: dict[str, Any], target_mesh: Mesh, base: str) -> None:
+    """Each place the base fits gets the target's vertex nearest to it and a world centre."""
+    for place in fit.get("candidates", []):
+        centre = np.array(place["centre"])
+        apart = np.linalg.norm(target_mesh.points - centre, axis=1)
+        place["vertex"] = int(apart.argmin())
+        place["centre"] = np.round(_wrapscene.to_world(centre[None], base)[0], 4).tolist()
 
 
 def index_ends(found: re.Match[str]) -> tuple[int, int]:
@@ -162,6 +181,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     hold = mask_items(params, "hold")
     free = mask_items(params, "free")
     region = mask_items(params, "region")
+    onto = target_part(params, target)
     feather = params.get("feather")
     if feather is not None:
         try:
@@ -203,9 +223,13 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
             flip=bool_param(params, "flip"),
             transform=Similarity.identity() if bool_param(params, "in_place") else None,
             morph=bool_param(params, "morph"),
+            onto=onto,
         )
 
     summary = result.summary()
+    name_candidates(summary["fit"], target_mesh, base)
+    if onto is not None:
+        summary["onto"] = {"vertices": int(onto.sum())}
     if symmetry:
         summary["symmetry"] = True
     with _wrapscene.writing(NEUTRAL_HINT):
@@ -221,7 +245,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
         summary["lines"] = {"used": pairs.ready_lines(), "on_base": len(pairs.lines)}
 
     image = bool_param(params, "image")
-    summary["hint"] = next_step(summary, image)
+    summary["hint"] = next_step(summary, image, pair)
     if image:
         try:
             _wrapsheet.draw(summary, result, base_mesh, base, params)
@@ -239,12 +263,23 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
-def next_step(summary: dict[str, Any], drawn: bool) -> str:
-    facing = (
-        "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
-        if summary["fit"]["ambiguous_facing"]
-        else ""
-    )
+def place_doubt(fit: dict[str, Any], pair: str) -> str:
+    """What to do when the target could as well lie another way, or ""."""
+    places = fit.get("candidates", [])
+    if places:
+        return (
+            f"BASE fits {len(places)} places of TARGET about alike (fit.candidates: centre in "
+            "world space, the nearest vertex of TARGET, misfit; the first was taken). Say which "
+            f"one: --onto with the faces of the right part, or set a point there (bmaya wrap "
+            f"{pair} --points). "
+        )
+    if fit["ambiguous_facing"]:
+        return "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
+    return ""
+
+
+def next_step(summary: dict[str, Any], drawn: bool, pair: str) -> str:
+    facing = place_doubt(summary["fit"], pair)
     if summary["ok"]:
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
@@ -325,6 +360,8 @@ class PointSession:
         self.scale = float_param(params, "scale") or 1.0
         self.flip = bool_param(params, "flip")
         self.transform = Similarity.identity() if bool_param(params, "in_place") else None
+        self.onto = target_part(params, target)
+        self.placed: tuple[tuple[bytes, ...], Placement] | None = None
 
     def stored(self) -> str:
         return json.dumps(_wrappoints.dump(self.base_mesh, self.pairs), sort_keys=True)
@@ -408,18 +445,25 @@ class PointSession:
             _wrappoints.base_line(self.pairs, name, self.base_mesh).spans(self.base_net)
 
     def place(self) -> Placement:
+        """The target placed by the points set so far; found once for the same points."""
         from bmaya_bridge.wrapping import engine
 
         marks = _wrappoints.solver_marks(self.pairs, self.frames, self.base_mesh)
-        return engine.place(
-            self.base_mesh,
-            self.target_mesh,
-            scale=self.scale,
-            flip=self.flip,
-            marks=marks,
-            target_marks=None if marks is None else marks.targets,
-            transform=self.transform,
-        )
+        parts = () if marks is None else (marks.corners, marks.weights, marks.targets)
+        key = tuple(part.tobytes() for part in parts)
+        if self.placed is None or self.placed[0] != key:
+            placement = engine.place(
+                self.base_mesh,
+                self.target_mesh,
+                scale=self.scale,
+                flip=self.flip,
+                marks=marks,
+                target_marks=None if marks is None else marks.targets,
+                transform=self.transform,
+                onto=self.onto,
+            )
+            self.placed = (key, placement)
+        return self.placed[1]
 
     def set_landings(self, specs: dict[str, str], placement: Placement) -> Placement:
         from bmaya_bridge.wrapping.points import crop, parse_spec, resolve
@@ -465,24 +509,24 @@ class PointSession:
         asked = [n for n in open_names if again or n not in pairs.target]
         if not asked:
             return None, 0.0
+        placement = self.place()
         result = engine.run(
             self.base_net,
             self.target_mesh,
             marks=_wrappoints.solver_marks(pairs, self.frames, self.base_mesh),
             lines=_wrappoints.solver_lines(pairs, self.base_mesh),
-            scale=self.scale,
-            flip=self.flip,
-            transform=self.transform,
+            transform=placement.fit.transform,
+            onto=self.onto,
         )
-        sim = result.placement.fit.transform
-        surface = Surface(result.placement.target)
+        sim = placement.fit.transform
+        surface = Surface(placement.target)
         found, confidence = propose(
             self.base_mesh, result.points, surface, [pairs.base[n] for n in asked]
         )
         back = self.frames.base_to_target(sim.inverse().apply(found))
         for k, name in enumerate(asked):
             pairs.target[name] = _wrappoints.Landing(back[k].tolist(), False, float(confidence[k]))
-        return result.placement, result.seconds
+        return placement, result.seconds
 
     def rows(self, placement: Placement) -> list[dict[str, Any]]:
         from bmaya_bridge.wrapping.points import CHECK_BELOW
@@ -601,6 +645,7 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             "fit": placement.summary(),
             "frame": "the base's object space; the target placed beside the base",
         }
+        name_candidates(summary["fit"], session.target_mesh, base)
         if seconds:
             summary["seconds"] = round(seconds, 2)
         if session.notes:
@@ -623,7 +668,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             )
 
     placed = " --in-place" if bool_param(params, "in_place") else ""
-    summary["hint"] = points_step(summary, session.pair + placed, image)
+    doubt = place_doubt(summary["fit"], session.pair)
+    summary["hint"] = doubt + points_step(summary, session.pair + placed, image)
     if plan:
         try:
             _wrapsheet.draw_points(summary, plan, params)

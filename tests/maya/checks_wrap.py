@@ -441,12 +441,74 @@ def check_wrap_grown() -> str:
     )
 
 
+def add_mesh(name: str, mesh: object, scale: float = 100.0) -> str:
+    """A mesh of the wrap's test shapes in the scene, in centimeters."""
+    points = [om.MPoint(*(scale * point)) for point in mesh.points]  # type: ignore[attr-defined]
+    triangles = mesh.triangles  # type: ignore[attr-defined]
+    made = om.MFnMesh().create(points, [3] * len(triangles), triangles.ravel().tolist())
+    return str(cmds.rename(om.MFnDagNode(made).fullPathName(), name))
+
+
+def check_wrap_part() -> str:
+    from bmaya_bridge.handlers.wrap import load_wrapping
+
+    load_wrapping()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from wrapping.figure import CELL, HEAD_AT, figure, head, two_heads
+
+    before = set(cmds.ls(long=True))
+    try:
+        base = add_mesh("wrap_head", head())
+        rest = points(base)
+        whole = add_mesh("wrap_figure", figure(CELL))
+        cmds.xform(whole, translation=(300, 20, -50), rotation=(20, 130, -40), scale=(1.6,) * 3)
+        reply = call("wrap_mesh", base=base, target=whole, keep="none")
+        fit = reply["fit"]
+        size = 1.6 * fit["scale"]
+        assert fit["how"] == "part" and "candidates" not in fit and fit["clear"] > 1.5, fit
+        assert abs(size - 1) < 0.05, f"the head of the figure came out {size:.2f} times the base"
+        matrix = np.array(cmds.xform(whole, query=True, worldSpace=True, matrix=True)).reshape(4, 4)
+        neck = 100 * HEAD_AT.offset @ matrix[:3, :3] + matrix[3, :3]
+        landed = fit["scale"] * np.array(fit["rotation"]) @ neck + fit["offset"]
+        assert np.linalg.norm(landed) < 1.5, f"the head of the figure lies {landed} cm off the base"
+        assert reply["quality"]["distance_p95"] < 1 and np.array_equal(points(base), rest), reply
+
+        twins = add_mesh("wrap_twins", two_heads())
+        cmds.move(0, 200, 0, twins)
+        doubt = call("wrap_mesh", base=base, target=twins, keep="none")
+        places = doubt["fit"]["candidates"]
+        assert len(places) == 2 and "--onto" in doubt["hint"], doubt["fit"]
+        sides = sorted(points(twins)[place["vertex"]][0] for place in places)
+        assert sides[0] < 0 < sides[1], f"the two places are one head: {places}"
+        assert all(abs(place["centre"][1] - 200) < 20 for place in places), places
+
+        right = [f"{twins}.vtx[{v}]" for v in np.flatnonzero(points(twins)[:, 0] > 0)]
+        cmds.sets(cmds.polyListComponentConversion(right, toFace=True), name="wrap_right_head")
+        named = call("wrap_mesh", base=base, target=twins, keep="mesh", onto=["wrap_right_head"])
+        assert "candidates" not in named["fit"] and named["onto"]["vertices"] > 100, named
+        made = points(named["mesh"])
+        assert np.abs(made.mean(axis=0) - rest.mean(axis=0)).max() < 2, "the base left its place"
+        assert far_from(base, made) < 3, "the wrap is not the right head, turned a quarter"
+
+        pair = call("wrap_points", base=base, target=twins, onto=[f"{twins}.f[0:3]"])
+        assert pair["fit"]["how"] in ("part", "standing"), pair["fit"]
+        hint = f'"{twins}.f[1:5],{twins}.f[8]"'
+        for item, says in ((f"{base}.f[1]", f"Name parts of {twins}"), ("wrap_nothing", hint)):
+            expect_error("wrap_mesh", says, base=base, target=twins, onto=[item])
+        expect_error("wrap_mesh", "", base=base, target=twins, onto=[f"{twins}.vtx[3]"])
+    finally:
+        left = [node for node in set(cmds.ls(long=True)) - before if cmds.objExists(node)]
+        cmds.delete([node for node in left if cmds.objExists(node)])
+    return f"a head found on a figure at {size:.3f} of its size; two heads named, --onto takes one"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap_mesh", check_wrap_mesh),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
     ("wrap riding parts", check_wrap_riding),
     ("wrap lays a grown part evenly", check_wrap_grown),
+    ("wrap a part of a model", check_wrap_part),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
     ("wrap lines", check_wrap_lines),
