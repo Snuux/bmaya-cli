@@ -9,7 +9,7 @@ from unittest import mock
 
 import numpy as np
 from bmaya_bridge import motionlayout, motionleaders
-from bmaya_bridge.handlers import _motionstage
+from bmaya_bridge.handlers import _motionstage, _sequence, motion
 from bmaya_bridge.handlers._board import Color, Point
 from checks_motion import build_skeleton
 from checks_motionstage import WALK, add_props, green, place_of, scene_the_same, walking_body
@@ -45,7 +45,8 @@ def film(
         draw(image, stage, index)
 
     folder = WORK_DIR / name
-    with mock.patch.object(_motionstage, "draw_frame", kept):
+    unhurried = mock.patch.object(_sequence, "CHUNK_SECONDS", 600.0)
+    with unhurried, mock.patch.object(_motionstage, "draw_frame", kept):
         reply = assert_read_only(
             "get_motion", folder=str(folder), offset=offset, count=count, **{**WALK, **params}
         )
@@ -64,15 +65,14 @@ def off_the_lines(stage: _motionstage.Stage, index: int, point: np.ndarray) -> f
 
 
 def check_motionfilm_chunks() -> str:
-    """Chunks make the film one call would, and each frame of it is the sheet of that frame."""
+    """Chunks make the film one call would, and each frame of it is the sheet of that frame. Only
+    the first one measures the clip."""
     walking_body()
     add_props()
     _, whole = film("whole", 0, FRAMES, frames=CLIP, loop=False)
-    parts = [
-        picture
-        for offset, count in ((0, 5), (5, 7))
-        for picture in film("parts", offset, count, frames=CLIP, loop=False)[1]
-    ]
+    _, parts = film("parts", 0, 5, frames=CLIP, loop=False)
+    with mock.patch.object(motion, "sampled_tracks", side_effect=AssertionError("measured again")):
+        parts += film("parts", 5, 7, frames=CLIP, loop=False)[1]
     for index, (one, other) in enumerate(zip(whole, parts, strict=True)):
         assert (one == other).all(), f"frame {index} is another one in a chunk"
 
@@ -91,6 +91,12 @@ def check_motionfilm_chunks() -> str:
     for index, picture in enumerate(whole[1:], start=1):
         assert (picture[:, beside:] == whole[0][:, beside:]).all(), f"the tables jump at {index}"
         assert (picture != whole[index - 1]).any(), f"frame {index} is the one before it"
+
+    cmds.setKeyframe("calf_l", attribute="rotateZ", time=2, value=40.0)
+    _, again = film("parts", 0, 5, frames=CLIP, loop=False)
+    charts = round(motionlayout.WIDTH * 0.28)
+    changed = again[2][:, :charts] != parts[2][:, :charts]
+    assert changed.any(), "a new film in the same folder has the charts of the old one"
     return f"{FRAMES} frames alike in 1 and in 2 chunks, frame 6 is its sheet"
 
 

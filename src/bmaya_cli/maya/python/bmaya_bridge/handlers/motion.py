@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, NamedTuple
 
 from maya import cmds
 
@@ -56,6 +56,21 @@ ORDER = (
     "subframe_keys",
     "stray_keys",
 )
+
+
+class Drawn(NamedTuple):
+    """What the sheet shows, and the reply that goes with it. `folder` is that of a film."""
+
+    folder: str
+    reply: dict[str, Any]
+    measured: Measured
+    compared: Comparison | None
+    ground: float
+
+
+_film: Drawn | None = None
+"""The film that is not finished. Its next chunks only draw: measuring a long clip again would take
+the time each of them has."""
 
 
 def unique(items: list[str]) -> list[str]:
@@ -303,31 +318,41 @@ def sampled_tracks(
     }
 
 
-def pictures(
-    params: dict[str, Any],
-    measured: Measured,
-    compared: Comparison | None,
-    ground: float,
-    until: float,
-) -> dict[str, Any]:
-    """The sheet of one frame, or with a `folder` a chunk of the frames of a film."""
-    frames = measured.report.frames
-    width = int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
-    if not text_param(params, "folder"):
-        at = _motionstage.frame_index(measured.report, text_param(params, "at"))
-        with _motionstage.sheets(measured, compared, ground, [at], width) as paint:
-            return {"at": frame(frames[at]), **_motionsheet.write(paint(at))}
+def sheet(params: dict[str, Any], drawn: Drawn) -> dict[str, Any]:
+    _, _, measured, compared, ground = drawn
+    report = measured.report
+    at = _motionstage.frame_index(report, text_param(params, "at"))
+    width = sheet_width(params)
+    with _motionstage.sheets(measured, compared, ground, [at], width) as paint:
+        return {"at": frame(report.frames[at]), **_motionsheet.write(paint(at))}
 
+
+def film_chunk(params: dict[str, Any], drawn: Drawn, until: float) -> dict[str, Any]:
+    global _film
+    _, _, measured, compared, ground = drawn
+    frames = measured.report.frames
     chunk = _sequence.chunk_of(params, frames, until)
     everything = list(range(len(frames)))
+    width = sheet_width(params)
     with _motionstage.sheets(measured, compared, ground, everything, width) as paint:
-        return _sequence.write_chunk(chunk, lambda place, _: paint(place))
+        written = _sequence.write_chunk(chunk, lambda place, _: paint(place))
+    finished = written["offset"] + written["rendered"] == written["total"]
+    _film = None if finished else drawn
+    return {**drawn.reply, **written}
+
+
+def sheet_width(params: dict[str, Any]) -> int:
+    return int_param(params, "max_size", motionlayout.WIDTH, 1280, 3840)
 
 
 def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     until = _sequence.deadline()
+    folder = text_param(params, "folder")
+    if _film and _film.folder == folder and params.get("offset"):
+        return film_chunk(params, _film, until)
+
     target = text_param(params, "save")
-    image = bool_param(params, "image") or bool(text_param(params, "folder"))
+    image = bool_param(params, "image") or bool(folder)
     nodes, source = pick_nodes(params)
     sampled_total = len(nodes)
     nodes = nodes[:MAX_NODES]
@@ -458,7 +483,8 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
     result["issues"] = {**listing(issues, ISSUE_LIMIT), "counts": counts}
     if image:
         whole = measured._replace(report=report)
-        result.update(pictures(params, whole, compared, ground, until))
+        drawn = Drawn(folder, dict(result), whole, compared, ground)
+        result.update(film_chunk(params, drawn, until) if folder else sheet(params, drawn))
     if target:
         result["saved"] = _motionreport.save(report, target)
     if table:
