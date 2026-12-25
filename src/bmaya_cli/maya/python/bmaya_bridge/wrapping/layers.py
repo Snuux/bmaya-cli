@@ -29,7 +29,7 @@ def through(net: Net) -> Index:
     first, second = net.sides.T
     long = np.linalg.norm(points[first] - points[second], axis=1)
     count = np.maximum(np.bincount(net.sides.ravel(), minlength=n), 1)
-    edge = np.bincount(net.sides.ravel(), np.tile(long, 2).reshape(2, -1).T.ravel(), n) / count
+    edge = np.bincount(net.sides.ravel(), np.repeat(long, 2), n) / count
     normals = vertex_normals(net.mesh)
 
     k = min(NEIGHBOURS, n)

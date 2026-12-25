@@ -113,6 +113,7 @@ class Pulls:
         self._samples, self._normals, owner = sample_surface(near, count)
         self._shell = components(target.mesh)[target.mesh.triangles[:, 0]]
         self._shells = self._shell[close[owner]]
+        self._many_shells = bool(self._shell.min() != self._shell.max())
         self.sample_share = float(asked / count / max(self.area, 1e-30))
         self._others = np.full(count, np.inf)
         if still is not None:
@@ -195,15 +196,19 @@ class Pulls:
         lies behind it, or belongs to another shell. A sample before the place on the same shell is
         a volume that hangs over the skin it grew from.
         """
-        nearest = self._facing.closest(places, normals)
         way = self._samples[samples] - places
+        behind = np.einsum("ij,ij->i", way, normals) < 0
+        asked = np.flatnonzero(behind | self._many_shells)
+        nearest = self._facing.closest(places[asked], normals[asked])
+        way, behind = way[asked], behind[asked]
         far = np.linalg.norm(way, axis=1)
         across = self._target.normals[nearest.triangles]
         in_line = np.abs(np.einsum("ij,ij->i", way, across)) > IN_LINE * far
-        behind = np.einsum("ij,ij->i", way, normals) < 0
-        apart = self._shell[nearest.triangles] != self._shells[samples]
-        other: Mask = in_line & (far > FARTHER * nearest.distances) & (behind | apart)
-        return ~other
+        apart = self._shell[nearest.triangles] != self._shells[samples[asked]]
+        other = in_line & (far > FARTHER * nearest.distances) & (behind | apart)
+        own = np.ones(len(samples), dtype=bool)
+        own[asked[other]] = False
+        return own
 
 
 def barycentric(points: Points, corners: Points) -> Points:
