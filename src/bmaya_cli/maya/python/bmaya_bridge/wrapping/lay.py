@@ -40,6 +40,7 @@ from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
 from bmaya_bridge.wrapping.still import Mask, Values, aside, beyond, cavities, round_holes, settled
 from bmaya_bridge.wrapping.surface import Surface
+from bmaya_bridge.wrapping.turnups import turned_in
 
 NODES_FIRST = 24
 NODES_GROWTH = 4
@@ -130,6 +131,8 @@ class _Asked:
     lying: _Lying
     same_part: bool
     """The target is this very part and nothing else."""
+    ends: list[Index]
+    """Where the surface of the base ends, as edges (m, 3)."""
 
 
 @dataclass(frozen=True)
@@ -164,7 +167,8 @@ def lay(
     hints: Marks | None = None,
     rims: Rows | None = None,
 ) -> Laid:
-    """New positions for the base vertices, lying on the target, which shares their frame.
+    """New positions for the base vertices, lying on the target, which shares their frame and
+    comes without its turned-in ends (`turnups.outer`).
 
     `morph` says the target is the base with some parts changed: what already lies on it stays.
     `counterpart` says it is this very part, with its pockets: they are pulled too.
@@ -182,6 +186,10 @@ def lay(
     center = 0.5 * (base.points.min(axis=0) + base.points.max(axis=0))
     rest = Net((base.points - center) / unit, base.counts, base.indices)
     target = Surface(surface.mesh.moved((surface.mesh.points - center) / unit))
+    turned = np.empty(0, dtype=np.int64)
+    if not (morph or counterpart):
+        turned = turned_in(Surface(rest.mesh))
+    outer = Mesh(rest.points, np.delete(rest.mesh.triangles, turned, axis=0))
 
     keep = np.zeros(n, dtype=bool) if masks.keep is None else masks.keep.copy()
     if masks.mirror is None:
@@ -191,6 +199,7 @@ def lay(
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
     pockets = np.zeros(n, dtype=bool) if counterpart else cavities(_without_locks(rest.mesh, parts))
+    pockets[np.setdiff1d(rest.mesh.triangles[turned], outer.triangles)] = True
     pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
     lies = off_it = np.zeros(n, dtype=bool)
     if morph:
@@ -221,9 +230,10 @@ def lay(
         if progress is not None and not progress(stage, share, x * unit + center):
             raise Cancelled
 
+    pulled &= ~keep & ~rides
     edges = None if rims is None else rims.moved(center, 1.0 / unit)
     asked = _Asked(
-        keep, pulled & ~keep & ~rides, placed, hinted, edges, masks, off, lying, counterpart
+        keep, pulled, placed, hinted, edges, masks, off, lying, counterpart, _ends(outer)
     )
     out, rim = _skin(rest, asked, rides, target, tick)
     pockets |= rim
@@ -305,7 +315,7 @@ def _skin(
         assert asked.keep[ids[outside]].all(), "mirror needs keep to name both twins"
         twin[outside] = np.flatnonzero(outside)
         twins = Masks(mirror=twin, mirror_axis=masks.mirror_axis)
-    ends = [rim for rim in _ends(rest.mesh) if not (asked.keep | rides)[rim].any()]
+    ends = [rim for rim in asked.ends if not (asked.keep | rides)[rim].any()]
     job = _Job(
         Net(rest.points[ids], rest.counts[live], place[rest.indices[corners]]),
         asked.keep[ids],
@@ -421,11 +431,15 @@ def _solve(
         return x
 
     rough = range(len(nodes))
-    x = _between(job, cells, borders, weight) if job.same_part else rest.copy()
+    x = rest.copy()
+    if borders.far:
+        x = _between(job, cells, borders, weight, x)
     x = descend(rough, x)
     if borders.pair(x):
         # a border led to its place vertex by vertex leaves the rows next to it hanging past it
         pulls = part_at(x)
+        if borders.far:
+            x = _between(job, cells, borders, weight, x)
         x = descend(rough, x)
     if nodes:
         lying = job.lying
@@ -451,11 +465,11 @@ def _solve(
     return x, job.pulled & ~pulls.pulled
 
 
-def _between(job: _Job, cells: Cells, borders: Borders, weight: Values) -> Points:
+def _between(job: _Job, cells: Cells, borders: Borders, weight: Values, x: Points) -> Points:
     """The net stretched evenly between its borders, each at the border it goes to, before the
     target pulls: found vertex by vertex, a lock twice as long had all of its growth in the last
     rows, the others were already held by the places next to them."""
-    x = job.net.points.copy()
+    x = x.copy()
     free = np.flatnonzero(~job.keep)
     if not len(borders.find(x).vertices):
         return x

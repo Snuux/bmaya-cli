@@ -34,6 +34,7 @@ from bmaya_bridge.wrapping.lay import lay  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins  # noqa: E402
 from bmaya_bridge.wrapping.net import Net  # noqa: E402
 from bmaya_bridge.wrapping.surface import Surface  # noqa: E402
+from bmaya_bridge.wrapping.turnups import outer  # noqa: E402
 
 from wrapping.stand_score import (  # noqa: E402
     Case,
@@ -138,7 +139,7 @@ def solve(case: Case, find: bool = True) -> Points:
         led, rims = found.marks, found.rims
         if len(found.between):
             masks = left_free(masks, found.between, len(case.points))
-    surface = Surface(case.target)
+    surface = Surface(case.target) if case.morph else outer(Surface(case.target))
     return lay(net, surface, case.marks, masks, case.morph, hints=led, rims=rims).points
 
 
