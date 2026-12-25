@@ -187,7 +187,7 @@ bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check
 
 - An open border of BASE (a neck cut, a sleeve, a hem) goes onto the border of TARGET that matches it in place, length and the way the surface ends there. A border without a match stays where the surface around it puts it.
 - BASE and TARGET should be in about the same pose, or have points on the elbows, wrists and fingertips where they differ.
-- Pockets of BASE (mouth bag, eye sockets) are found by themselves and follow their neighbours instead of being pulled; `free_vertices` counts them.
+- Pockets of BASE (mouth bag, eye sockets) are found by themselves and follow their neighbours instead of being pulled; so do the lids of an eye hole that TARGET does not have. `free_vertices` counts them.
 - Small separate parts beside the skin (eyeballs, brows, teeth, a tongue) are not pulled to it. When TARGET has the same part near the same place, each goes onto its own; otherwise it rides with the skin around it and keeps its shape, and `riding` names it: `vertices`, `centre`, one `vertex` of it. A separate hand or a mesh made of locks is wrapped as usual. To pull one of these parts anyway, put a point on it.
 - BASE is one mesh. Combine parts first (in a copy), or wrap them one by one.
 - Clothes, hair and props on TARGET are wrapped onto like skin: remove them from TARGET first.
