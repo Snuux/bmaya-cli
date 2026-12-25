@@ -1760,6 +1760,12 @@ def build_parser() -> argparse.ArgumentParser:
         "of BASE for --add, of TARGET as numbered in the scene for --set), or X,Y,Z in BASE's\n"
         "object space. -o draws the pairs (or --show overview). The pairs\n"
         "are kept on both meshes in the scene.\n\n"
+        "--add body and --add hands find the points from the shape, on both meshes: crown,\n"
+        "wrist_l, elbow_l, shoulder_l, hip_l, knee_l, ankle_l, heel_l, toe_l; thumb_tip_l,\n"
+        "index_tip_l, the skin between fingers as index_web_l, wrist_thumb_l (a hand alone has\n"
+        "no _l). The ends are sure, the joints come in to_check, fingers that TARGET has grown\n"
+        "together are named in `fused` and get no landing. A wrap with no set points is led\n"
+        "by the fingertips it finds by itself and names them in `found`.\n\n"
         "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"
         "lids. --line NAME=A,B,C goes along the edges of BASE through points A, B and C; on\n"
         "TARGET it is the smooth curve through their landings, and the vertices between them\n"
@@ -1786,6 +1792,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya wrap body tripo_tall --scale 1.1          # 10% taller than the base",
             "bmaya wrap body tripo --points --show overview -o overview.png",
             "bmaya wrap body tripo --add wrist_l=front:0.86,0.48 --mirror -o pairs.png",
+            "bmaya wrap hand scan_hand --add hands -o pairs.png   # the points found by shape",
             "bmaya wrap body tripo --set wrist_r=crop:0.4,0.6 --accept all -o pairs.png",
             "bmaya wrap head scan --line lid_l=inner_l,top_l,outer_l --mirror -o lids.png",
             "bmaya wrap body bust --in-place --region chest_faces --keep shape --name bust",
@@ -1830,7 +1837,11 @@ def build_parser() -> argparse.ArgumentParser:
     wrap.add_argument("--size", type=int, default=0, help="longest side of the -o sheet")
     wrap.add_argument("--points", action="store_true", help="list and draw the point pairs")
     wrap.add_argument(
-        "--add", action="append", default=[], metavar="NAME=SPEC", help="a point on BASE (repeat)"
+        "--add",
+        action="append",
+        default=[],
+        metavar="NAME=SPEC",
+        help="a point on BASE, or body, hands (repeat)",
     )
     wrap.add_argument(
         "--set", action="append", default=[], metavar="NAME=SPEC", help="where NAME lands (repeat)"

@@ -65,6 +65,9 @@ POINT_LEGEND = (
 )
 PAIRS_PER_SHEET = 8
 LINE_MARGIN = 1.4
+WHERE_MARGIN = 1.5
+"""The tile with every pair of one side is this many times wider than its points lie apart: the
+names stand beside the points and must stay inside."""
 """How much of a mesh is drawn around a line, against its own size."""
 OVERVIEW_VIEWS = ("front", "right", "back")
 
@@ -338,6 +341,26 @@ def plan_sheet(
             tiles.append(tile)
 
     wanted = [r for r in rows if not only or r["name"] in only]
+    for suffix, group in _by_side(wanted).items():
+        landed = [row for row in group if "target" in row]
+        if len(landed) < 2:
+            continue
+        view = _widest_view(landed)
+        for side, mesh, shape, moved in (
+            ("base", base_mesh, base_shape, None),
+            ("target", placement.target, target_shape, sim),
+        ):
+            spots = np.array([row[side] for row in landed])
+            frame = crop(0.5 * (spots.min(axis=0) + spots.max(axis=0)), view, 1.0)
+            across = max(float(np.ptp(spots @ frame.right)), float(np.ptp(spots @ frame.up)))
+            frame = crop(frame.center, view, max(WHERE_MARGIN * across, 2.0 * size))
+            marks = [
+                (np.array(row[side]), row["name"], BASE_COLOR if moved is None else color(row))
+                for row in landed
+            ]
+            depth = float(np.ptp(mesh.points @ frame.look))
+            title = f"all{suffix} {side}"
+            tiles.append(_tile(frame, shape, base_shape, moved, title, depth, 0.25, marks, 1.0))
     wanted.sort(key=lambda r: (r["state"] == "set", not r.get("check"), r.get("confidence", 1.0)))
     room = max(PAIRS_PER_SHEET - len(drawn), 0)
     for row in wanted[:room]:
@@ -373,6 +396,30 @@ def plan_sheet(
             )
     more = max(0, len(drawn) - PAIRS_PER_SHEET) + max(0, len(wanted) - room)
     return {"columns": 4, "tiles": tiles, "more": more}
+
+
+def _by_side(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The rows by the side their name ends with, `_l` and `_r`; the rest under ``."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        suffix = row["name"][-2:] if row["name"][-2:] in ("_l", "_r") else ""
+        groups.setdefault(suffix, []).append(row)
+    return groups
+
+
+def _widest_view(rows: list[dict[str, Any]]) -> str:
+    """The straight view in which the base points of these rows lie farthest apart; of the two
+    that look along one axis, the one more of the points face."""
+    from bmaya_bridge.wrapping.points import VIEWS
+
+    spots = np.array([row["base"] for row in rows])
+    facing = [row["view"] for row in rows]
+
+    def spread(view: str) -> tuple[float, int]:
+        right, up, _ = (np.asarray(axis, dtype=np.float64) for axis in VIEWS[view])
+        return round(float(np.ptp(spots @ right) * np.ptp(spots @ up)), 9), facing.count(view)
+
+    return max(VIEWS, key=spread)
 
 
 def _to_scene(points: Points, moved: Similarity | None, base_shape: str) -> Points:

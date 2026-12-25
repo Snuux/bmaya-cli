@@ -35,6 +35,8 @@ Distances are in percent of BASE's bounding box diagonal, so the numbers mean th
 
 ## Points
 
+A wrap with no set points looks for the hands on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. It is not led by the places of the body: there the nearest skin is the right one already. With `--morph`, or once a point is set, it finds nothing by itself.
+
 Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. A point is a spot on BASE and where it lands on TARGET. Both are kept on the meshes in the scene, so the next `bmaya wrap BASE TARGET` uses them. Only `set` points pin the wrap.
 
 ```bash
@@ -46,6 +48,9 @@ bmaya wrap body tripo -o check.png                                       # wrap 
 ```
 
 - A SPEC is `VIEW:U,V` read off the overview (`front`, `back`, `left`, `right`, `top`, `bottom`; U left to right, V top to bottom), `crop:U,V` inside that point's crop on the pairs sheet, `vtx:ID` (a vertex of BASE for `--add`, of TARGET as numbered in the scene for `--set`), or `X,Y,Z` in BASE's object space. A ray that passes just beside a thin part moves onto it, and `notes` says so; a ray that misses fails with a hint.
+- `--add body` and `--add hands` find the points themselves, from the shape, with no world axes: `crown`, and with `_l` and `_r` `wrist`, `elbow`, `shoulder`, `hip`, `knee`, `ankle`, `heel`, `toe`; per hand `thumb_tip`, `index_tip`, `middle_tip`, `ring_tip`, `little_tip`, the skin between two fingers as `thumb_web`, `index_web`, `middle_web`, `ring_web` (named by the finger on the thumb's side), and `wrist_thumb`, `wrist_little`. BASE may be a hand alone: its points have no side and go onto the nearest hand of TARGET. The same places are found on TARGET, and the skin around each fingertip of BASE is laid on TARGET's to say where its vertex lands. The ends are sure (fingertips, crown, toes); what is a ring around a limb with nothing sharp on it (wrist, elbow, shoulder, knee, ankle, hip) always comes in `to_check`. A name that is taken keeps its point. The sheet starts with all pairs of one side on BASE and on TARGET, names beside them: a finger that got another finger's name shows there.
+- A TARGET whose fingers are grown together (a mitten, a rough scan) gets no landings for them: `fused` names the fingers, and a wrap leaves the sides between these fingers in BASE's shape instead of tearing them over the lump.
+- The points stay on BASE. With the next TARGET, `bmaya wrap BASE OTHER --points` finds the landings of these names on it by shape; a point you moved by hand is proposed by a wrap, like any other.
 - `--add` puts a point on BASE; moving one drops its landing. Each missing landing is proposed by a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
 - `--mirror` adds the twin of each point named `_l`/`_r` (or `left`/`right`) across BASE's X.
 - The pairs sheet draws 8 pairs, doubtful ones first; `--only a,b` picks them, `not_drawn` counts the rest.
