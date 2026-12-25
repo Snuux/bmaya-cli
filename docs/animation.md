@@ -118,7 +118,7 @@ bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.j
 | `joints` | Per joint, the most different first: how far the clip is `off` where that is most (above the sample is positive), `at` which frame of the clip, the `mean` difference, and the numbers of the `sample`. |
 | `contacts`, `cycle` | The sample's numbers for each foot and for the cycle. |
 
-`outside` lists the numbers of the clip that are out of the sample's: by more than 1 degree, 5 % of a speed, 3 points of a share, 10 % of a slide or 2 % of a length. With several samples every number is a pair, the lowest and the highest of them, and only what is out of that range counts as off.
+`outside` lists the numbers of the clip that are out of the sample's: by more than 1 degree, 5 % of a speed (5 degrees per second at least), 3 points of a share, 10 % of a slide or 2 % of a length. With several samples every number is a pair, the lowest and the highest of them, and only what is out of that range counts as off.
 
 How the two are laid over each other:
 
