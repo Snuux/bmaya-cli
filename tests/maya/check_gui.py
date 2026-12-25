@@ -4,9 +4,12 @@ Start that Maya with `bmaya start --gui` and BMAYA_HOME pointed at a scratch fol
 in the user's own Maya. `result` says per case where the marker was drawn and where the
 projection put it, with and without the camera's overscan; `shadows` gives the ground's
 value in the light and in a cast shadow per --light; `sheet` how much of the place of the
-character on the motion sheet its model takes and what changed in the scene and the view.
+character on the motion sheet its model takes, how many frames of its film came out and in how
+many milliseconds each, and what changed in the scene and the view.
 """
 
+import os
+import tempfile
 from typing import Any
 
 import bmaya_bridge
@@ -124,6 +127,8 @@ def sheet() -> dict[str, Any]:
 
     before = view_state()
     drawn = COMMANDS["get_motion"]({"names": "upper", "image": True, "at": "12"})
+    folder = os.path.join(tempfile.gettempdir(), "bmaya_film_check")
+    film = COMMANDS["get_motion"]({"names": "upper", "folder": folder, "offset": 9, "count": 6})
     after = view_state()
     image = QtGui.QImage(drawn["path"])
     paper = image.pixel(1360, 1060)
@@ -131,6 +136,7 @@ def sheet() -> dict[str, Any]:
     return {
         "path": drawn["path"],
         "taken": round(sum(taken) / len(taken), 3),
+        "film": {"folder": folder, "rendered": film["rendered"], "ms": film["ms_per_frame"]},
         "changed": [name for name in before if before[name] != after[name]],
     }
 

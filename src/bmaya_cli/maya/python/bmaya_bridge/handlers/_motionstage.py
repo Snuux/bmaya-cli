@@ -400,8 +400,8 @@ def draw_frame(image: QImage, stage: Stage, index: int) -> None:
     picture = None
     if stage.figure.meshes:
         side = math.ceil(stage.picture.width * image.width() / motionlayout.WIDTH)
-        place = np.array(stage.stand) + stage.path[index] * unit_per_cm()
-        cmds.xform(stage.camera, worldSpace=True, translation=place.tolist())
+        moved = np.array(stage.stand) + stage.path[index] * unit_per_cm()
+        cmds.xform(stage.camera, worldSpace=True, translation=moved.tolist())
         picture = clean_edges(ogs_picture(stage.camera, report.frames[index], (side, side)))
 
     left = plan.places.timeline.right + 6.0
