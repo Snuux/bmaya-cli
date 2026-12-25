@@ -28,9 +28,24 @@ from bmaya_bridge.handlers._board import (
     joined_strips,
 )
 from bmaya_bridge.handlers._images import INK, PAPER, new_image_path
+from bmaya_bridge.handlers._motionsample import (
+    Beside,
+    contacts_beside,
+    draw_band,
+    draw_beside,
+    draw_fact,
+    draw_furthest,
+    draw_legend,
+    draw_shift,
+    draw_stances,
+    joint_table,
+    legend_words,
+    numbers_beside,
+)
 from bmaya_bridge.handlers._motiontrail import draw_trail
 from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers.plot import tick_step
+from bmaya_bridge.motioncompare import Comparison, JointMatch, cycle_against
 from bmaya_bridge.motionlayout import Axis, Plan, Plot, Rect, fixed, round_ticks, text_number, ticks
 from bmaya_bridge.motionreport import Contact, Joint, Report
 
@@ -43,6 +58,7 @@ RULE = (70, 76, 88)
 BAR_COLORS = (INK, (140, 146, 158))
 NAME_ROOM = 320.0
 TICK_ROOM = 24.0
+FACT_GAP = " " * 6
 
 Issues = list[tuple[int, dict[str, Any]]]
 
@@ -62,9 +78,9 @@ POP_MOVE = "moves {move} {unit} in one frame, usually {usual}"
 POP_TURN = "turns {turn}° in one frame, usually {usual}°"
 
 
-def write(report: Report, width: int) -> dict[str, Any]:
+def write(report: Report, width: int, compared: Comparison | None = None) -> dict[str, Any]:
     """Draws the sheet into a file and says where it is, as a reply does."""
-    image = draw(report, motionlayout.plan(report), width)
+    image = draw(report, motionlayout.plan(report, compared=compared), width)
     path = new_image_path("motion")
     if not image.save(path, "PNG"):
         raise BridgeError(f"Could not write the sheet to {path}.")
@@ -89,12 +105,15 @@ def draw(report: Report, plan: Plan, width: int = motionlayout.WIDTH) -> QImage:
         draw_timeline(board, report, plan, issues)
         if places.issues:
             draw_issues(board, places.issues, issues, report.unit)
-        draw_joint_table(board, places.joints, plan.joints, report.frames)
+        if plan.compared:
+            draw_table(board, places.joints, *joint_table(board, report, plan))
+        else:
+            draw_joint_table(board, places.joints, plan.joints, report.frames)
         if places.contacts:
-            draw_contact_table(board, places.contacts, report)
+            draw_contact_table(board, places.contacts, report, plan.compared)
         for contact, rect in places.trails:
             draw_trail(board, report, contact, rect, issues)
-        draw_footer(board, report)
+        draw_footer(board, report, plan.compared)
     finally:
         painter.end()
     return image
@@ -124,29 +143,33 @@ def draw_header(board: Board, report: Report) -> None:
     board.line((left, 61), (right, 61), RULE, 1.6)
 
 
-def draw_footer(board: Board, report: Report) -> None:
+def draw_footer(board: Board, report: Report, compared: Comparison | None) -> None:
     baseline = motionlayout.HEIGHT - 20
     left, right = motionlayout.MARGIN, motionlayout.WIDTH - motionlayout.MARGIN
     marks = ", orange marks its issues" if report.issues else ""
-    board.text(left, baseline, f"Red is this clip{marks}.")
+    sample, more = legend_words(report, compared) if compared else ("", "")
+    board.text(left, baseline, f"Red is this clip{sample}{marks}.{more}")
 
+    beside = cycle_against(report, compared) if compared and report.cycle else {}
     seconds = (report.frames[-1] - report.frames[0]) / report.fps
-    facts = [f"length {text_number(seconds)} s"]
+    facts: list[tuple[str, list[str]]] = [(f"length {text_number(seconds)} s", [])]
     if report.cycle:
         cycle = {
             name: text_number(value)
             for name, value in motionreport.cycle_entry(report.cycle, bool(report.contacts)).items()
         }
-        facts = [f"cycle {cycle['frames']} frames, {cycle['seconds']} s"]
+        length = f"cycle {cycle['frames']} frames, {cycle['seconds']} s"
+        facts = [(length, ["frames", "seconds"])]
         if "leg" in cycle:
-            facts.append(
-                f"stride {cycle['stride']} {report.unit}, {cycle['stride_to_leg']} of the leg"
-            )
-            facts.append(f"leg {cycle['leg']} {report.unit}")
+            stride = f"stride {cycle['stride']} {report.unit}, {cycle['stride_to_leg']} of the leg"
+            facts.append((stride, ["stride", "stride_to_leg"]))
+            facts.append((f"leg {cycle['leg']} {report.unit}", []))
         elif "stride" in cycle:
-            facts.append(f"stride {cycle['stride']} {report.unit}")
-    facts.append(f"{text_number(report.fps)} fps")
-    board.text(right, baseline, "      ".join(facts), color=INK, align="right")
+            facts.append((f"stride {cycle['stride']} {report.unit}", ["stride"]))
+    facts.append((f"{text_number(report.fps)} fps", []))
+    gap = board.width(FACT_GAP)
+    for text, names in reversed(facts):
+        right -= draw_fact(board, right, baseline, text, numbers_beside(beside, names)) + gap
 
 
 def frame_range(first: float, last: float) -> str:
@@ -164,17 +187,24 @@ def draw_timeline(board: Board, report: Report, plan: Plan, issues: Issues) -> N
         note += f", the first {len(plan.joints)} of {len(report.joints)} joints"
     x = plan.angles[0].rect.left
     x += board.text(x, rect.top + 14, "Joint angles", HEADING_SIZE, INK, bold=True) + 10
-    board.text(x, rect.top + 14, note, room=rect.right - x)
+    right = rect.right
+    if plan.compared:
+        right = draw_legend(board, report, plan.compared, Rect(x, rect.top, right, rect.top + 14))
+    if not plan.compared or board.width(note) <= right - x:
+        board.text(x, rect.top + 14, note, room=right - x)
 
     for lane in plan.lanes:
         draw_lane(board, lane, plan.axis, issues)
     for ruler in plan.rulers:
         draw_ruler(board, ruler, plan.axis)
-    for joint, plot in zip(plan.joints, plan.angles, strict=True):
+    matches = plan.compared.joints if plan.compared else [None] * len(plan.joints)
+    for joint, plot, match in zip(plan.joints, plan.angles, matches, strict=False):
         own = [(number, issue) for number, issue in issues if issue["node"] == joint.name]
-        draw_angle(board, plot, plan.axis, joint, own)
+        draw_angle(board, plot, plan.axis, joint, own, match)
     if plan.bars:
         draw_contacts(board, report.contacts, plan, issues)
+        if plan.compared:
+            draw_stances(board, plan, plan.compared)
     draw_speed(board, plan, issues)
     draw_axis_labels(board, report, plan)
 
@@ -221,7 +251,14 @@ def draw_field(board: Board, plot: Plot, axis: Axis, degrees: str) -> None:
     board.line((rect.left, rect.bottom), (rect.right, rect.bottom), AXIS_LINE)
 
 
-def draw_angle(board: Board, plot: Plot, axis: Axis, joint: Joint, issues: Issues) -> None:
+def draw_angle(
+    board: Board,
+    plot: Plot,
+    axis: Axis,
+    joint: Joint,
+    issues: Issues,
+    match: JointMatch | None,
+) -> None:
     rect = plot.rect
     baseline = rect.top - 6
     half = rect.width / 2.0
@@ -232,10 +269,15 @@ def draw_angle(board: Board, plot: Plot, axis: Axis, joint: Joint, issues: Issue
         f"relative to {board.short(joint.parent)}" if joint.parent else "relative to the world"
     )
     about = "tilt to the ground" if joint.kind == "ground" else against
-    board.text(x, baseline, about, room=rect.right - x)
+    right = draw_shift(board, rect.right, baseline, match) if match else rect.right
+    board.text(x, baseline, about, room=right - x)
     wash(board, plot, axis, issues)
     draw_field(board, plot, axis, "°")
+    if match:
+        draw_band(board, plot, axis, match.angle)
     draw_curve(board, plot, axis, joint.angle, CLIP, 2.2)
+    if match:
+        draw_furthest(board, plot, axis, match)
     number(board, plot, axis, joint.angle, issues)
 
 
@@ -326,6 +368,9 @@ def draw_speed(board: Board, plan: Plan, issues: Issues) -> None:
     for joint in plan.joints:
         if joint is not fast:
             draw_curve(board, plot, plan.axis, joint.speed, OTHERS, 1.3)
+    match = plan.compared.joints[plan.joints.index(fast)] if plan.compared else None
+    if match:
+        draw_band(board, plot, plan.axis, match.speed)
     draw_curve(board, plot, plan.axis, fast.speed, CLIP, 2.2)
     number(board, plot, plan.axis, fast.speed, own)
 
@@ -390,10 +435,16 @@ def draw_issues(board: Board, rect: Rect, issues: Issues, unit: str) -> None:
 
 
 def draw_table(
-    board: Board, rect: Rect, heads: list[str], widths: list[float], rows: list[list[str]]
+    board: Board,
+    rect: Rect,
+    heads: list[str],
+    widths: list[float],
+    rows: list[list[str]],
+    beside: list[list[Beside]] | None = None,
 ) -> None:
     """The first column is a name and takes the room `widths` of the others leave. In a wide
-    place the others spread."""
+    place the others spread. `beside` has what the samples say to every cell, for under it."""
+    height = motionlayout.COMPARED_ROW if beside else motionlayout.TABLE_ROW
     spread = max(1.0, (rect.width - NAME_ROOM) / sum(widths))
     widths = [width * spread for width in widths]
     edges = [rect.right - sum(widths[index + 1 :]) for index in range(len(widths))]
@@ -406,9 +457,12 @@ def draw_table(
         color = INK if index else MUTED
         baseline = rect.top + 17
         if index:
-            baseline = rect.top + motionlayout.TABLE_HEAD + motionlayout.TABLE_ROW * index - 8
+            baseline = rect.top + motionlayout.TABLE_HEAD + height * (index - 1) + 17
         name = names[index - 1] if index else cells[0]
         board.text(rect.left, baseline, name, size, color)
+        if index and beside:
+            draw_beside(board, [rect.left, *edges], baseline, cells, beside[index - 1], room)
+            continue
         for edge, cell in zip(edges, cells[1:], strict=True):
             board.text(edge, baseline, cell, size, color, align="right")
     board.line((rect.left, under), (rect.right, under), AXIS_LINE)
@@ -438,7 +492,9 @@ def draw_joint_table(board: Board, rect: Rect, joints: list[Joint], frames: list
     draw_table(board, rect, heads, [60.0, 56.0, 56.0, 70.0, 62.0], rows)
 
 
-def draw_contact_table(board: Board, rect: Rect, report: Report) -> None:
+def draw_contact_table(
+    board: Board, rect: Rect, report: Report, compared: Comparison | None
+) -> None:
     heads = ["Contact", "on the ground", "frames", f"slide, {report.unit}"]
     rows = []
     for contact in report.contacts:
@@ -447,4 +503,5 @@ def draw_contact_table(board: Board, rect: Rect, report: Report) -> None:
         frames = ", ".join(stands) if len(stands) <= 2 else f"{len(stands)} times"
         slide = fixed(entry["slide"], 2)
         rows.append([board.short(contact.name), f"{entry['share']:.0%}", frames, slide])
-    draw_table(board, rect, heads, [96.0, 118.0, 76.0], rows)
+    beside = contacts_beside(compared) if compared else None
+    draw_table(board, rect, heads, [96.0, 118.0, 76.0], rows, beside)

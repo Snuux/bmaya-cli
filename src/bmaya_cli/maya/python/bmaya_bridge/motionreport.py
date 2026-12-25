@@ -12,7 +12,7 @@ from typing import Any, NamedTuple
 from bmaya_bridge.skeleton import rounded
 
 FORMAT = "bmaya-motion"
-VERSION = 1
+VERSION = 2
 CURVE_DIGITS = 4
 FRAME_DIGITS = 3
 
@@ -20,12 +20,26 @@ Quat = tuple[float, float, float, float]
 Vec = tuple[float, float, float]
 
 
+class Zero(NamedTuple):
+    """The pose an angle counts from, for counting another clip from it: how the joint and its
+    parent are turned in the world at rest, and the turn `hung` that lays a limb hanging down
+    where it is at rest. `above` leads from the parent to the joint and `below` on to the next
+    one, each in the axes of the node it starts from; None for what is no bone of a fixed length."""
+
+    own: Quat
+    parent: Quat
+    hung: Quat
+    above: Vec | None
+    below: Vec | None
+
+
 class Joint(NamedTuple):
     """One measured angle. `kind` is "joint" for a joint against its parent, 0 at the rest pose,
     or "ground" for the tilt of a contact against the ground, 0 as it stands at rest.
 
     `turn` is the whole rotation from rest per frame, in the world axes of the rest pose, so it
-    does not depend on how the joint is oriented; `angle` is its part about `axis`."""
+    does not depend on how the joint is oriented; `angle` is its part about `axis`. `place` tells
+    which joint of an arm or a leg it is on any skeleton: "leg 1" is a knee, "" is neither."""
 
     name: str
     parent: str
@@ -35,6 +49,8 @@ class Joint(NamedTuple):
     angle: list[float]
     speed: list[float]
     turn: list[Quat]
+    place: str
+    zero: Zero
 
 
 class Leg(NamedTuple):
@@ -73,6 +89,8 @@ class Cycle(NamedTuple):
 
 
 class Report(NamedTuple):
+    """`rest` says which pose the angles count from: "bind", "zero" or "built"."""
+
     scene: str
     clip: str
     unit: str
@@ -80,6 +98,7 @@ class Report(NamedTuple):
     fps: float
     frames: list[float]
     loop: bool
+    rest: str
     joints: list[Joint]
     contacts: list[Contact]
     cycle: Cycle | None
@@ -103,6 +122,21 @@ def settled(report: Report) -> Report:
             for contact in report.contacts
         ],
     )
+
+
+def in_unit(report: Report, unit: str, factor: float) -> Report:
+    """The report with its lengths in another unit, `factor` of them in one of its own."""
+    cycle = report.cycle
+    if cycle:
+        cycle = cycle._replace(stride=cycle.stride * factor, leg=cycle.leg * factor)
+    contacts = [
+        contact._replace(
+            height=[value * factor for value in contact.height],
+            slide=[value * factor for value in contact.slide],
+        )
+        for contact in report.contacts
+    ]
+    return report._replace(unit=unit, contacts=contacts, cycle=cycle)
 
 
 def joint_entry(joint: Joint, frames: list[float]) -> dict[str, Any]:
@@ -144,7 +178,7 @@ def cycle_entry(cycle: Cycle, stands: bool) -> dict[str, Any]:
 
 def to_dict(report: Report) -> dict[str, Any]:
     data = report._asdict()
-    data["joints"] = [joint._asdict() for joint in report.joints]
+    data["joints"] = [{**joint._asdict(), "zero": joint.zero._asdict()} for joint in report.joints]
     data["contacts"] = [
         {**contact._asdict(), "leg": contact.leg._asdict() if contact.leg else None}
         for contact in report.contacts
@@ -188,7 +222,9 @@ def from_dict(data: dict[str, Any]) -> Report:
         raise ValueError(f"it has version {data.get('version')}, this bmaya reads {VERSION}")
     try:
         fields = {name: data[name] for name in Report._fields}
-        fields["joints"] = [Joint(**joint) for joint in data["joints"]]
+        fields["joints"] = [
+            Joint(**{**joint, "zero": Zero(**joint["zero"])}) for joint in data["joints"]
+        ]
         fields["contacts"] = [
             Contact(**{**contact, "leg": Leg(**contact["leg"]) if contact["leg"] else None})
             for contact in data["contacts"]
@@ -196,4 +232,13 @@ def from_dict(data: dict[str, Any]) -> Report:
         fields["cycle"] = Cycle(**data["cycle"]) if data["cycle"] else None
     except (KeyError, TypeError) as exc:
         raise ValueError(f"it is damaged: {exc}") from exc
-    return Report(**fields)
+
+    report = Report(**fields)
+    curves = [
+        values for joint in report.joints for values in (joint.angle, joint.speed, joint.turn)
+    ]
+    curves += [values for contact in report.contacts for values in (contact.height, contact.slide)]
+    curves += [report.cycle.phase] if report.cycle else []
+    if len(report.frames) < 2 or any(len(values) != len(report.frames) for values in curves):
+        raise ValueError("it is damaged: its lists are not as long as its frames")
+    return report

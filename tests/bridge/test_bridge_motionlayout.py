@@ -4,7 +4,8 @@ from typing import Any
 
 import motion_sample
 import pytest
-from bmaya_bridge import motionlayout
+from bmaya_bridge import motioncompare, motionlayout
+from bmaya_bridge.motioncompare import Sample
 from bmaya_bridge.motionlayout import Plan, Rect
 from bmaya_bridge.motionreport import Report
 
@@ -24,7 +25,11 @@ def crowded(report: Report, count: int) -> Report:
 
 
 def many_joints(report: Report) -> Report:
-    return report._replace(joints=(report.joints * 4)[:12])
+    joints = [
+        joint._replace(name=f"{joint.name}_{index}")
+        for index, joint in enumerate((report.joints * 4)[:12])
+    ]
+    return report._replace(joints=joints)
 
 
 def bare_loop() -> Report:
@@ -106,6 +111,18 @@ def test_what_a_clip_does_not_have_gets_no_panel() -> None:
     assert not (places.trails or plan.bars or plan.lanes or plan.rulers)
 
 
+def test_a_chart_holds_the_whole_range_of_the_samples() -> None:
+    report = motion_sample.walk(knee_scale=1.25)
+    samples = [Sample("s", motion_sample.walk(knee_scale=scale)) for scale in (-1.0, 0.5, 2.0)]
+    compared = motioncompare.compare(report, samples)
+    plan = motionlayout.plan(report, compared=compared)
+    for match, plot in zip(compared.joints, plan.angles, strict=True):
+        assert plot.low <= min(match.angle.low) and max(match.angle.high) <= plot.high
+    fast = compared.joints[plan.joints.index(motionlayout.fastest(plan.joints))]
+    assert plan.speed.low <= min(fast.speed.low) and max(fast.speed.high) <= plan.speed.high
+
+
+@pytest.mark.parametrize("compared", [False, True], ids=["alone", "compared"])
 @pytest.mark.parametrize("stage", [False, True])
 @pytest.mark.parametrize("issues", [0, 3, 14, 20, 200])
 @pytest.mark.parametrize(
@@ -120,9 +137,10 @@ def test_what_a_clip_does_not_have_gets_no_panel() -> None:
     ids=["walk", "punch", "loop", "walk_12", "punch_12"],
 )
 def test_panels_stay_on_the_sheet_and_off_each_other(
-    report: Report, issues: int, stage: bool
+    report: Report, issues: int, stage: bool, compared: bool
 ) -> None:
-    plan = motionlayout.plan(crowded(report, issues), stage)
+    beside = motioncompare.compare(report, [Sample("before", report)]) if compared else None
+    plan = motionlayout.plan(crowded(report, issues), stage, beside)
     found = panels(plan)
     for index, rect in enumerate(found):
         assert rect.width > 100 and rect.height > 25, rect
@@ -130,6 +148,9 @@ def test_panels_stay_on_the_sheet_and_off_each_other(
         assert rect.right <= motionlayout.WIDTH - motionlayout.MARGIN, rect
         assert rect.bottom <= motionlayout.BODY_BOTTOM + 0.01, rect
         assert not any(overlap(rect, other) for other in found[index + 1 :]), rect
+
+    row = motionlayout.COMPARED_ROW if compared else motionlayout.TABLE_ROW
+    assert plan.places.joints.height >= row * len(plan.joints), "the rows run into each other"
 
     charts = [plot.rect for plot in [*plan.angles, *plan.bars, plan.speed]]
     for index, rect in enumerate(charts):

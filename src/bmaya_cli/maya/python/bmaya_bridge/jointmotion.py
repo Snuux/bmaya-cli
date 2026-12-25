@@ -25,7 +25,7 @@ from bmaya_bridge.motioncheck import (
     reference_size,
     turn,
 )
-from bmaya_bridge.motionreport import Joint
+from bmaya_bridge.motionreport import Joint, Zero
 from bmaya_bridge.skeleton import dot, largest_eigenvector, length, sub
 from bmaya_bridge.skinweights import other_side
 
@@ -46,6 +46,7 @@ MOST = 8
 FOLDED = 0.5
 STEEP = 0.7
 SAMPLES = 8
+RIGID = 0.02
 UPRIGHT = math.cos(math.radians(45.0))
 
 
@@ -182,12 +183,14 @@ def limb_top(chain: list[str], rest: Rest) -> int:
     return 1 if first < SHORT_LINK * second else 0
 
 
+def unescaped(name: str) -> str:
+    """The name a node had before an FBX wrote its dots and spaces as FBXASC046."""
+    return ESCAPED.sub(lambda found: chr(int(found[1])), name)
+
+
 def named_sides(skeleton: Skeleton) -> tuple[dict[str, str], dict[str, str]]:
     """Sides and twins of the nodes whose names come in a left and right pair."""
-    names = {
-        path: ESCAPED.sub(lambda found: chr(int(found[1])), node.name)
-        for path, node in skeleton.items()
-    }
+    names = {path: unescaped(node.name) for path, node in skeleton.items()}
     paths = {name: path for path, name in names.items()}
     sides: dict[str, str] = {}
     twins: dict[str, str] = {}
@@ -515,6 +518,37 @@ def speeds(angles: list[float], setup: Setup, loop: bool) -> list[float]:
     return out
 
 
+def flexed(turns: list[Quat], axis: Vec, hung: Quat = STILL) -> list[float]:
+    """Degrees of each turn about the axis, for a limb that hangs down at 0."""
+    zero = about(hung, axis)
+    return unwrapped([about(multiply(spin, hung), axis) - zero for spin in turns])
+
+
+def limb_place(rig: Rig, skeleton: Skeleton, rest: Rest, path: str) -> str:
+    """Which joint of an arm or a leg this is, counted from the shoulder or the hip."""
+    number, index = rig.where[path]
+    chain = rig.chains[number]
+    above = skeleton[chain[0]].parent
+    if len(chain) < 3 or not rig.sides[path] or rig.sides.get(above):
+        return ""
+    limb_name = "leg" if number in rig.legs else "arm"
+    return f"{limb_name} {index - limb_top(chain, rest)}"
+
+
+def fixed_bone(skeleton: Skeleton, rest: Rest, start: str, end: str) -> Vec | None:
+    """From one node to the next in the axes of the first; None when that changes in the clip."""
+    first, second = skeleton[start], skeleton[end]
+    last = len(first.positions) - 1
+    ways = []
+    for index in sorted({round(last * step / (SAMPLES - 1)) for step in range(SAMPLES)}):
+        way = sub(second.positions[index], first.positions[index])
+        ways.append(rotate(conjugate(first.rotations[index]), way))
+    span = max(length(way) for way in ways)
+    if any(length(sub(way, ways[0])) > RIGID * span for way in ways):
+        return None
+    return rotate(conjugate(rest[start].rotation), bone(rest, start, end))
+
+
 def joint_angles(
     skeleton: Skeleton,
     rest: Rest,
@@ -529,28 +563,41 @@ def joint_angles(
     joints = []
     for path in picked:
         node = skeleton[path]
+        number, index = rig.where[path]
+        chain = rig.chains[number]
+        below = None
+        if index + 1 < len(chain):
+            below = fixed_bone(skeleton, rest, path, chain[index + 1])
         own = conjugate(rest[path].rotation)
         turns = [multiply(spin, own) for spin in local_turns(skeleton, path)]
+        zero = Zero(rest[path].rotation, STILL, STILL, None, below)
         above = ""
         if node.parent in skeleton:
             held = rest[node.parent].rotation
             turns = [multiply(held, spin) for spin in turns]
             above = skeleton[node.parent].name
+            zero = zero._replace(parent=held, above=fixed_bone(skeleton, rest, node.parent, path))
         turns = steady(turns)
 
+        side_of = rig.sides[path]
+        place = limb_place(rig, skeleton, rest, path)
         axis, hung = flexion(rig, skeleton, rest, path, turns)
-        zero = about(hung, axis)
-        angles = unwrapped([about(multiply(spin, hung), axis) - zero for spin in turns])
+        zero = zero._replace(hung=hung)
+        angles = flexed(turns, axis, hung)
         swing = speeds(angles, setup, loop)
-        joints.append(Joint(node.name, above, rig.sides[path], "joint", axis, angles, swing, turns))
+        joints.append(
+            Joint(node.name, above, side_of, "joint", axis, angles, swing, turns, place, zero)
+        )
         if path not in contacts:
             continue
 
-        chain = rig.chains[rig.where[path][0]]
         foot = unit(horizontal(bone(rest, path, chain[-1]), setup.up))
         pitch = cross(rig.up, foot if foot != NOWHERE else rig.forward)
         tilts = steady([tilt_of(multiply(spin, own), setup.up) for spin in node.rotations])
-        angles = unwrapped([about(tilt, pitch) for tilt in tilts])
+        angles = flexed(tilts, pitch)
         swing = speeds(angles, setup, loop)
-        joints.append(Joint(node.name, "", rig.sides[path], "ground", pitch, angles, swing, tilts))
+        zero = zero._replace(hung=STILL)
+        joints.append(
+            Joint(node.name, "", side_of, "ground", pitch, angles, swing, tilts, place, zero)
+        )
     return joints

@@ -49,6 +49,7 @@ def echoed(params: dict[str, Any]) -> dict[str, Any]:
         ("namespace", "namespace"),
         ("joints", "joints"),
         ("save", "saved"),
+        ("against", "against"),
     ):
         if params.get(key):
             result[answer] = params[key]
@@ -153,6 +154,7 @@ def test_motion_maps_names_frames_and_checks(
         "attrs": "",
         "joints": "",
         "save": "",
+        "against": "",
         "image": False,
         "max_size": 0,
     }
@@ -176,6 +178,26 @@ def test_motion_saves_where_the_caller_stands(
     assert got["save"] == str(tmp_path.resolve() / "out" / "walk.csv").replace("\\", "/")
     code, _, err = run(capsys, "motion", "--save", "walk.xlsx")
     assert code == 2 and ".json or .csv" in err
+
+
+def test_motion_is_compared_only_with_what_was_named(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one_maya(home, make_bridge, echo("get_motion"))
+    monkeypatch.chdir(tmp_path)
+    here = tmp_path.resolve().as_posix()
+    got = run(capsys, "motion", "--clip", "walk", "--against", "run, old/before.json")[1]["got"]
+    assert got["against"] == f"run,{here}/old/before.json"
+    code, _, err = run(capsys, "motion", "--against", "walk.csv")
+    assert code == 2 and ".json" in err
+
+    one_maya(home, make_bridge, {"get_motion": lambda params: {"issues": {}}})
+    code, _, err = run(capsys, "motion", "--against", "run")
+    assert code == 1 and "--against" in err and "bmaya install" in err
 
 
 def test_motion_draws_its_sheet_and_keeps_every_number(

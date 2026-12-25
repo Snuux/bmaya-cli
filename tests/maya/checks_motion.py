@@ -408,7 +408,7 @@ def check_motion_sheet_says_the_same() -> str:
         assert cells[0] == f"{entry['share']:.0%}" and round(contact["share"], 2) == entry["share"]
         assert float(cells[2]) == entry["slide"] == round(max(contact["slide"]), 2), cells
         assert contact["planted"] == entry["planted"], (contact["planted"], entry)
-    footer = next(line for line in words if line.startswith("cycle "))
+    footer = " ".join(line for line in words if line.startswith(("cycle ", "stride ", "leg ")))
     cycle = report["cycle"]
     for name in ("frames", "seconds", "stride", "leg", "stride_to_leg"):
         assert str(cycle[name]) in footer, (name, cycle, footer)

@@ -1541,10 +1541,19 @@ def build_parser() -> argparse.ArgumentParser:
         "-o FILE.png draws the same numbers on one sheet: the angle of each joint over the\n"
         "frames (the phase of the cycle with --loop), when each foot stands, angular speed,\n"
         "the path of the legs, a table, and the issues numbered on the charts at their\n"
-        "frames. It draws 8 joints; --joints picks which.",
+        "frames. It draws 8 joints; --joints picks which.\n"
+        "--against NAME compares with another clip of the scene, or with a FILE.json that\n"
+        "--save wrote, such as this clip before a change. `against` says per joint how far\n"
+        "the clip is `off` where that is most, at which frame, and the numbers of the\n"
+        "sample; -o draws the sample in blue. Several samples (A,B,C) give a range. Cycles\n"
+        "go by phase, other clips by seconds from the start. On another skeleton the mean\n"
+        "of each angle is lined up first and `shift` says by how much. Nothing is compared\n"
+        "until you name a sample.",
         examples(
             "bmaya motion root --clip zombie_walk --loop --contacts foot_l,foot_r -o walk.png",
             "bmaya motion root --clip punch --joints upperarm_r,lowerarm_r --save punch.csv",
+            "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --save before.json",
+            "bmaya motion root --clip walk --loop --contacts foot_l,foot_r --against before.json",
             "bmaya motion hand_r spine_02 --frames 0:48",
             'bmaya motion "*_ctrl" --frames 20000:20960:2',
             "bmaya motion hand_r --clip zombie_walk --values",
@@ -1589,6 +1598,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="FILE",
         help="write the measurements to FILE.json (all of it) or FILE.csv (a row per frame)",
+    )
+    motion.add_argument(
+        "--against",
+        default="",
+        metavar="A,B",
+        help="compare with these clips of the scene or files written by --save FILE.json",
     )
 
     export = add(

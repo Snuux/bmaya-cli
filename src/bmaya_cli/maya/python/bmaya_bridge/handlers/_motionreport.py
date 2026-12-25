@@ -46,12 +46,12 @@ class Group(NamedTuple):
 
 
 class Measured(NamedTuple):
-    """`report` still lacks its issues; `slides` are those of the contacts. `rest` says which
-    pose the angles count from: "bind", "zero" or "built". `belt` is the speed of the ground in
-    scene units per frame."""
+    """`report` still lacks its issues; `picked` holds the paths of the joints it has the angles
+    of, `slides` the issues of the contacts. `belt` is the speed of the ground in scene units
+    per frame."""
 
     report: Report
-    rest: str
+    picked: list[str]
     belt: float
     slides: list[dict[str, Any]]
 
@@ -249,12 +249,13 @@ def measure(
         setup.fps,
         setup.frames,
         loop,
+        counted_from,
         joints,
         ground.contacts,
         ground.cycle,
         [],
     )
-    return Measured(motionreport.settled(report), counted_from, ground.belt, ground.slides)
+    return Measured(motionreport.settled(report), picked, ground.belt, ground.slides)
 
 
 def summary(measured: Measured) -> dict[str, Any]:
@@ -264,7 +265,7 @@ def summary(measured: Measured) -> dict[str, Any]:
     out: dict[str, Any] = {}
     if report.joints:
         entries = [motionreport.joint_entry(joint, report.frames) for joint in report.joints]
-        out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": measured.rest}
+        out["joints"] = {**listing(entries, JOINT_LIMIT), "rest": report.rest}
     if report.contacts:
         out["contacts"] = {
             contact.name: {
