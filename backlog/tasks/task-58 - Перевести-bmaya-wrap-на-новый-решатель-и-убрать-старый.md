@@ -1,13 +1,13 @@
 ---
 id: TASK-58
 title: Перевести bmaya wrap на новый решатель и убрать старый
-status: In Progress
+status: Waiting
 assignee:
   - '@claude'
 created_date: '2026-12-24T23:46:19Z'
-updated_date: '2026-12-25T09:19:14Z'
+updated_date: '2026-12-28T12:24:31Z'
 field_updated_at:
-  status: '2026-12-25T01:18:45.271Z'
+  status: '2026-12-28T12:24:31.999Z'
   assignee: '2026-12-25T01:18:45.272Z'
   content: '2026-12-25T09:19:14.031Z'
 labels:
@@ -27,6 +27,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-25T09:19:12Z'
     checked: {ac: [2, 4]}
+  - at: '2026-12-28T12:24:31Z'
+    from: In Progress
+    status: Waiting
 ---
 
 ## Description

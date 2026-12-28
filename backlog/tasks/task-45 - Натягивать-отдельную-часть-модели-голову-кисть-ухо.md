@@ -1,15 +1,14 @@
 ---
 id: TASK-45
 title: 'Натягивать отдельную часть модели: голову, кисть, ухо'
-status: In Progress
-assignee:
-  - '@claude'
+status: To Do
+assignee: []
 created_date: '2026-12-24T19:06:19Z'
-updated_date: '2026-12-25T10:52:48Z'
+updated_date: '2026-12-28T12:25:56Z'
 field_updated_at:
-  content: '2026-12-25T10:52:48.996Z'
-  status: '2026-12-25T10:52:48.995Z'
-  assignee: '2026-12-25T10:52:48.995Z'
+  status: '2026-12-28T12:25:56.346Z'
+  assignee: '2026-12-28T12:25:56.346Z'
+  content: '2026-12-28T12:25:56.346Z'
 labels:
   - wrap
 milestone: m-5
@@ -26,6 +25,9 @@ workflow_history:
   - at: '2026-12-25T10:52:48Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-28T12:25:56Z'
+    from: In Progress
+    status: To Do
 ---
 
 ## Description
@@ -51,3 +53,9 @@ workflow_history:
 4. Две одинаково хорошие посадки (левая и правая кисть): ответ называет обе и просит точку или часть цели.
 5. Случаи стенда проходят через ту же подгонку, что и команда: цель повёрнута, другого размера, стоит в стороне.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+28.12.2026, разбор доски: с 25–26 декабря задачу никто не ведёт, поэтому она снова в To Do. В main уже влиты #44 и #54 (часть находит своё место, поворот и размер). Критерии после этого не сверены: начать со сверки на стенде.
+<!-- SECTION:NOTES:END -->

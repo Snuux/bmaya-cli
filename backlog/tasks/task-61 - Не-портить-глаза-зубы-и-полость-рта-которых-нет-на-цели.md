@@ -1,13 +1,13 @@
 ---
 id: TASK-61
 title: Не портить глаза, зубы и полость рта, которых нет на цели
-status: In Progress
+status: Waiting
 assignee:
   - '@claude'
 created_date: '2026-12-24T23:46:25Z'
-updated_date: '2026-12-25T09:19:11Z'
+updated_date: '2026-12-28T12:24:32Z'
 field_updated_at:
-  status: '2026-12-25T02:51:35.387Z'
+  status: '2026-12-28T12:24:32.587Z'
   assignee: '2026-12-25T02:51:35.387Z'
   content: '2026-12-25T09:19:11.191Z'
 labels:
@@ -26,6 +26,9 @@ workflow_history:
     status: In Progress
   - at: '2026-12-25T09:19:09Z'
     checked: {ac: [1, 2, 3]}
+  - at: '2026-12-28T12:24:32Z'
+    from: In Progress
+    status: Waiting
 ---
 
 ## Description
