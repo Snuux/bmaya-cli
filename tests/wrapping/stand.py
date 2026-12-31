@@ -4,6 +4,9 @@
 
 Built cases come from `stand_shapes.py`, private ones from `cases.json` in the folder that
 BMAYA_WRAP_STAND names. The limits are in `stand_score.py`.
+
+A part cut off its model has no limit for `slide`, how far all of it lies from the answer: `err`
+and `err95` are measured farther from the cut end than it is wide (`Case.told`).
 """
 
 from __future__ import annotations
@@ -64,6 +67,7 @@ WORSE_FLOOR = {
     "shear99": 0.3,
     "jump95": 0.05,
     "bend95": 3.0,
+    "slide": 5.0,
     "err": 2.0,
     "err95": 5.0,
     "rest": 0.05,
