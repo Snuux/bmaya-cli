@@ -832,6 +832,27 @@ def test_skin_bend_sends_its_params_and_wants_the_file_told(
     assert "--save" in capsys.readouterr().err
 
 
+def test_skin_check_sends_its_params_and_takes_no_edit(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    bridge = one_maya(home, make_bridge, echo("check_skin"))
+    flags = ["--skip", "weapon_r", "--role", "hand_l=bone", "--limit", "3"]
+    run(capsys, "skin", "body", "--check", "hips", *flags)
+    assert bridge.requests[-1]["params"] == {
+        "name": "body",
+        "root": "hips",
+        "skip": "weapon_r",
+        "role": "hand_l=bone",
+        "limit": 3,
+        "image": False,
+    }
+    sent = len(bridge.requests)
+    for wrong in (["--check", "hips", "--max", "3"], ["--check", "--rebind"], ["-o", "a.png"]):
+        code, _, err = run(capsys, "skin", "body", *wrong)
+        assert code == commands.EXIT_USAGE and "bmaya skin body --" in err
+    assert len(bridge.requests) == sent
+
+
 def test_skin_fix_sends_the_zone_and_what_may_pull_it(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:

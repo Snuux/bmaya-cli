@@ -911,9 +911,33 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     return forward(args, "get_skin_bend", params)
 
 
+def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
+    others = (args.bend, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
+    if editing or any(others) or args.fix or args.bones or args.grow or args.pin or args.against:
+        raise usage(
+            "--check takes only --skip, --role, --limit and -o.",
+            f"Check first, then bind in a call of its own: bmaya skin {name} --bind ROOT",
+        )
+    if len(args.names) != 1:
+        raise usage("--check looks at one mesh.", "Name it: bmaya skin body --check hips")
+    params = {
+        "name": name,
+        "root": args.check,
+        "skip": args.skip,
+        "role": args.role,
+        "limit": args.limit,
+        "image": bool(args.output),
+    }
+    return forward_image(args, "check_skin", params)
+
+
 def cmd_skin(args: argparse.Namespace) -> int:
     editing = bool(args.load or args.copy_from or args.mirror or args.prune or args.normalize)
     name = args.names[0] if args.names else "MESH"
+    if args.check:
+        return skin_check(args, name, editing)
+    if args.output:
+        raise usage("-o goes with --check.", f"bmaya skin {name} --check ROOT -o joints.png")
     if args.fix or args.bones or args.grow or args.pin:
         return skin_fix(args, name)
     if args.bend:

@@ -16,7 +16,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _scipy
+from bmaya_bridge.handlers import _bindcheck, _scipy
 from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
@@ -75,6 +75,7 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     skeleton, doubles = skeleton_of(joints, own, skipped, points)
     bound = solve(name, shape, points, skeleton, most)
     seconds = time.perf_counter() - began
+    seen = _bindcheck.look(shape, joints, own, skipped, points)
 
     count = len(points)
     before = read_skin(cluster, shape).rows if cluster else [{} for _ in range(count)]
@@ -105,6 +106,7 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
             "issues": [
                 *missing_joints(name, joints, spare, own, bound),
                 *skin_issues(cluster, shape, found, most),
+                *spoiled(name, text_param(params, "root"), seen),
             ],
             "next": next_step(name, joints, skeleton, bound, doubles),
         }
@@ -112,7 +114,22 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def joints_to_bind(name: str, root: str, cluster: str) -> tuple[list[str], set[str]]:
+def spoiled(name: str, root: str, seen: _bindcheck.Look) -> list[str]:
+    """The worst thing about the body itself that new weights do not mend."""
+    said = _bindcheck.sentences(seen)
+    if not said:
+        return []
+    more = f", and {len(said) - 1} more kinds of trouble" if len(said) > 1 else ""
+    under = f" {root}" if root and root != AUTO else ""
+    return [
+        f"{said[0]}{more}. Weights do not mend that: `bmaya skin {name} --check{under}` says "
+        "what to change before you bind again"
+    ]
+
+
+def joints_to_bind(
+    name: str, root: str, cluster: str, flag: str = "--bind"
+) -> tuple[list[str], set[str]]:
     """Full paths, parents first: the joints under ROOT, or the skin's own, or the only
     skeleton of the scene. Then those above and below the skin's own that it does not use:
     they hold nothing again, but the bones run through them as they did when it was made."""
@@ -143,7 +160,7 @@ def joints_to_bind(name: str, root: str, cluster: str) -> tuple[list[str], set[s
     if len(roots) > 1:
         raise BridgeError(
             f"The scene has {len(roots)} skeletons.",
-            hint=f"Name one: bmaya skin {name} --bind {display_name(roots[0])}. "
+            hint=f"Name one: bmaya skin {name} {flag} {display_name(roots[0])}. "
             f"Their roots: {few([display_name(joint) for joint in roots], NAMES_SHOWN)}.",
         )
     return sorted(joints), set()
