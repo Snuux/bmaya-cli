@@ -346,6 +346,7 @@ class PointSession:
                 target_marks=None if marks is None else marks.targets,
                 transform=self.transform,
                 onto=self.onto,
+                same_size=bool_param(self.params, "same_size"),
             )
             self.placed = (key, placement)
         return self.placed[1]

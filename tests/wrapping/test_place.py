@@ -7,6 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 from bmaya_bridge.wrapping import align, engine, pairvotes, partplace
 from bmaya_bridge.wrapping.align import Fit, Similarity, fit, umeyama
 from bmaya_bridge.wrapping.asked import Marks
@@ -19,6 +20,7 @@ from scipy.spatial.transform import Rotation
 
 from wrapping.body import ROUGH, make_case
 from wrapping.figure import LEFT, RIGHT, TWIN, head, two_heads, whole_figure
+from wrapping.stand_shapes import hand_grip
 
 AWAY = Similarity(
     1.7, Rotation.from_rotvec((0.4, -1.1, 0.3)).as_matrix(), np.array([3.0, 1.0, -2.0])
@@ -143,6 +145,51 @@ def test_a_part_does_not_have_to_cover_the_rest_of_its_target() -> None:
     found = measure(net, base.points + LEFT, Surface(two_heads()))
 
     assert found.metrics["uncovered"] < 5.0, "the other head counts as left bare"
+
+
+def test_a_hand_cut_at_the_same_wrist_is_only_moved_whatever_its_fingers_do() -> None:
+    """Sized by its height a hand with curled fingers grows and tilts: the wrist says it is as big
+    as it was."""
+    case = hand_grip()
+    step = np.array([0.4, 0.02, -0.1])
+    sculpt = case.target.moved(case.target.points + step)
+
+    placed = engine.place(case.base, sculpt)
+    assert placed.fit.how == "aside"
+    assert placed.ends is None
+    off = np.linalg.norm(placed.target.points.mean(axis=0) - case.target.points.mean(axis=0))
+    assert off < 0.015 * case.base.diagonal
+    assert np.ptp(placed.target.points, axis=0) == pytest.approx(np.ptp(sculpt.points, axis=0))
+
+    two = Mesh(
+        np.concatenate([sculpt.points, sculpt.points + [3.0, 0.0, 0.0]]),
+        np.concatenate([sculpt.triangles, sculpt.triangles + len(sculpt.points)]),
+    )
+    assert engine.place(case.base, two).fit.how != "aside", "nothing says which of the two hands"
+
+    grown = engine.place(case.base, sculpt.moved(1.3 * sculpt.points))
+    assert grown.fit.how != "aside", "a wrist of another size is another hand"
+    if grown.fit.how == "standing":
+        assert grown.ends is not None
+        assert abs(grown.ends.size - 1.0) > 0.03
+
+
+def test_one_of_two_heads_is_not_taken_for_its_neck() -> None:
+    """Only one of the two is cut off just as BASE is; that does not make it the asked one."""
+    assert len(engine.place(head(), two_heads()).fit.others) == 2
+
+
+def test_the_same_size_is_kept_when_asked_for() -> None:
+    """A figure that bows is lower: nothing on it tells its size, so the caller does."""
+    base = whole_figure()
+    low = base.moved(base.points * [1.0, 0.8, 1.0] + [3.0, 0.5, 0.0])
+
+    assert engine.place(base, low).fit.transform.scale > 1.1
+    placed = engine.place(base, low, same_size=True)
+    assert placed.fit.transform.scale == 1.0
+    assert placed.fit.how == "aside"
+    assert placed.target.points[:, 1].min() == pytest.approx(base.points[:, 1].min(), abs=1e-3)
+    assert abs(placed.target.points[:, 0].mean() - base.points[:, 0].mean()) < 0.02
 
 
 def test_points_that_span_a_part_place_it_by_themselves() -> None:

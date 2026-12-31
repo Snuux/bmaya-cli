@@ -2313,19 +2313,23 @@ def build_parser() -> argparse.ArgumentParser:
         "Bends BASE onto the surface of TARGET, like ZWrap: BASE keeps its vertex order, UVs\n"
         "and topology; TARGET can be any mesh, a triangle soup from a generator included.\n"
         "TARGET is first turned upright, sized to the height of BASE (times --scale) and stood\n"
-        "on its floor; --in-place takes it where it stands. A BASE that is a part of a model (a\n"
+        "on its floor; --in-place takes it where it stands, --same-size only moves it (a pose\n"
+        "that is lower than BASE would be sized up). A BASE that is a part of a model (a\n"
         "head, a hand) finds its own place, turn and size on TARGET instead, also when TARGET\n"
-        "is a whole figure; fit.how says which it was (standing, part, points, given). --onto\n"
-        "names the part of TARGET to wrap onto: the rest takes no part at all. When BASE fits\n"
-        "several places alike (two hands), fit.candidates lists them and the hint asks for\n"
-        "--onto or a point. The result is a copy of BASE\n"
-        "(--keep mesh), a target on BASE's blend shape in front of its skin (--keep shape), or\n"
-        "numbers only (--keep none). It reports the fit, the distance to TARGET in percent of\n"
-        "BASE's size, flipped and stretched spots, and what to look at; -o draws BASE wrapped,\n"
-        "colored by distance, with the spots numbered. `fixes` in the reply says what to do\n"
-        "about each kind of problem. The new mesh stands at BASE, in BASE's size; --on-target\n"
-        "puts it onto TARGET. One undo step (bmaya guide wrap).\n\n"
-        "Points pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
+        "is a whole figure; cut off at the same end as TARGET, it only moves TARGET there.\n"
+        "fit.how says which it was (standing, part, aside, points, given). --onto names the\n"
+        "part of TARGET to wrap onto: the rest takes no part at all. When BASE fits several\n"
+        "places alike (two hands), fit.candidates lists them and the hint asks for --onto or\n"
+        "a point. The result is a copy of BASE (--keep mesh), a target on BASE's blend shape in\n"
+        "front of its skin (--keep shape), or numbers only (--keep none). It reports the fit,\n"
+        "the distance to TARGET in percent of BASE's size, flipped and stretched spots, and what\n"
+        "to look at; -o draws BASE wrapped, colored by distance, with the spots numbered, over\n"
+        "TARGET from the same sides.\n"
+        "`fixes` in the reply says what to do about each kind of problem. The new mesh\n"
+        "stands at BASE, in BASE's size; --on-target puts it onto TARGET. One undo step\n"
+        "(bmaya guide wrap).\n\n"
+        "Wrap without points first, and add them where the sheet shows a wrong place. Points\n"
+        "pin the wrap where the shapes differ in pose (arms down, a fist). --points,\n"
         "or any point option, edits the pairs instead of wrapping: --add puts a point on BASE,\n"
         "a wrap proposes where it lands on TARGET with a confidence, --set moves that landing,\n"
         "--accept keeps a proposal. Only set points pin the wrap. A SPEC is VIEW:U,V on the\n"
@@ -2404,6 +2408,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     wrap.add_argument("--flip", action="store_true", help="take the other facing")
     wrap.add_argument("--in-place", action="store_true", help="do not move TARGET")
+    wrap.add_argument(
+        "--same-size",
+        action="store_true",
+        help="TARGET is as big as BASE and only stands elsewhere: move it, no sizing or turning",
+    )
     wrap.add_argument(
         "--morph", action="store_true", help="TARGET is BASE with a few spots changed"
     )

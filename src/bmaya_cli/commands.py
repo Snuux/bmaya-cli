@@ -1297,6 +1297,11 @@ def cmd_mirror(args: argparse.Namespace) -> int:
 
 
 def cmd_wrap(args: argparse.Namespace) -> int:
+    if args.same_size and (args.in_place or args.scale or args.flip):
+        raise usage(
+            "--same-size only moves TARGET: it goes without --in-place, --scale and --flip.",
+            f"bmaya wrap {args.base} {args.target} --same-size",
+        )
     if (args.views or args.size) and not args.output:
         raise usage(
             "--views and --size go with -o.", f"bmaya wrap {args.base} {args.target} -o wrap.png"
@@ -1314,6 +1319,7 @@ def cmd_wrap(args: argparse.Namespace) -> int:
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
+        "same_size": args.same_size,
         "morph": args.morph,
         "onto": args.onto,
         "region": args.region,
@@ -1376,6 +1382,7 @@ def wrap_points(args: argparse.Namespace) -> int:
         "scale": args.scale,
         "flip": args.flip,
         "in_place": args.in_place,
+        "same_size": args.same_size,
         "onto": args.onto,
         "image": bool(args.output),
         "max_size": args.size,

@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 KEEPS = ("mesh", "shape", "none")
 MOVED = 1e-3
 """A target moved by more than this share of the base's size no longer stands on the result."""
+END_SIZE, END_TURN = 0.03, 5.0
+"""A cut end that came out bigger or smaller by this share, or turned by so many degrees, says that
+the height was no measure of the size."""
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
 
@@ -208,6 +211,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
             transform=Similarity.identity() if bool_param(params, "in_place") else None,
             morph=bool_param(params, "morph"),
             onto=onto,
+            same_size=bool_param(params, "same_size"),
         )
 
     summary = result.summary()
@@ -280,6 +284,8 @@ def placing(params: dict[str, Any]) -> str:
         said += " --flip"
     if bool_param(params, "in_place"):
         said += " --in-place"
+    if bool_param(params, "same_size"):
+        said += " --same-size"
     if params.get("onto"):
         said += f' --onto "{",".join(params["onto"])}"'
     return said
@@ -305,6 +311,14 @@ def place_doubt(fit: dict[str, Any], pair: str) -> str:
         )
     if fit["ambiguous_facing"]:
         return "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
+    end = fit.get("cut_end")
+    if end and (abs(end["size"] - 1.0) > END_SIZE or end["degrees"] > END_TURN):
+        return (
+            f"TARGET was sized {fit['scale']:.3g} times to BASE's height, and the end it was cut "
+            f"off at does not match BASE's: {end['size']:.2f} times its size, {end['degrees']:.0f} "
+            "degrees off. If TARGET is as big as BASE and only stands elsewhere or in another "
+            "pose, wrap with --same-size. "
+        )
     return ""
 
 
