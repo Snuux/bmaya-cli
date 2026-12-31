@@ -277,13 +277,32 @@ def tubes(found: Sequence[Loop], gap: float = RUN_GAP) -> list[Tube]:
 
 
 def runs(ordered: list[int], gaps: list[float], gap: float = RUN_GAP) -> list[list[int]]:
-    """Runs of tightly spaced loops: a gap over `gap` times the closest one starts a new run."""
+    """Runs of tightly spaced loops. Gaps within `gap` times the closest of them make a run
+    when those on both sides of it are wider; every other loop is a run of its own. So a
+    tighter pair elsewhere in the tube does not hide a run that stands out where it is."""
     if not gaps:
         return [list(ordered)]
-    near = gap * min(gaps)
+
+    taken = [False] * len(gaps)
+    linked = [False] * len(gaps)
+    for first in sorted(range(len(gaps)), key=gaps.__getitem__):
+        if taken[first]:
+            continue
+        near = gap * gaps[first]
+        low = high = first
+        while low > 0 and not taken[low - 1] and gaps[low - 1] <= near:
+            low -= 1
+        while high < len(gaps) - 1 and not taken[high + 1] and gaps[high + 1] <= near:
+            high += 1
+        beside = gaps[max(low - 1, 0) : low] + gaps[high + 1 : high + 2]
+        tighter = all(step > near for step in beside)
+        for index in range(low, high + 1):
+            taken[index] = True
+            linked[index] = tighter
+
     out = [[ordered[0]]]
-    for index, step in enumerate(gaps):
-        if step <= near:
+    for index, link in enumerate(linked):
+        if link:
             out[-1].append(ordered[index + 1])
         else:
             out.append([ordered[index + 1]])

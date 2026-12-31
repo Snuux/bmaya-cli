@@ -63,6 +63,18 @@ def test_tubes_runs_and_joint_places() -> None:
     assert [round(gap, 6) for gap in one.gaps] == [0.25, 0.25, 0.6, 0.25, 0.25, 0.5]
 
 
+def test_a_tighter_pair_elsewhere_hides_no_run() -> None:
+    elbow = [3.2, 3.2, 2.0, 2.1, 2.2, 2.0, 3.2, 3.2, 1.4, 3.0]
+    found = topology.runs(list(range(len(elbow) + 1)), elbow)
+    assert [run for run in found if len(run) > 1] == [[2, 3, 4, 5, 6], [8, 9]]
+
+
+def test_loops_that_only_widen_make_no_long_run() -> None:
+    widening = [1.0, 1.0, 1.5, 2.2, 2.3, 2.4]
+    found = topology.runs(list(range(len(widening) + 1)), widening)
+    assert [len(run) for run in found] == [3, 1, 1, 1, 1]
+
+
 def test_a_wider_gap_setting_merges_runs() -> None:
     points, faces = finger()
     tube_one = topology.tubes(topology.loops(points, faces), gap=3.5)[0]
