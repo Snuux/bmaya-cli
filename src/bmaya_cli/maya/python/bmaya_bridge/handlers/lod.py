@@ -32,6 +32,7 @@ from bmaya_bridge.handlers._qt import qt_gui
 from bmaya_bridge.handlers._sampling import up_index
 from bmaya_bridge.handlers.mesh import audit_one, meshes_under, transform_of
 from bmaya_bridge.handlers.modeling import REDUCE_BY_PERCENT
+from bmaya_bridge.nearest import Surface
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QImage
@@ -170,22 +171,13 @@ def surface_gap(source: Geometry, level: Geometry, offset: np.ndarray) -> np.nda
     """Distances between the two surfaces, in centimeters: from sampled level points to the
     source and from sampled source points to the level."""
 
-    def nearest(points: np.ndarray, meshes: list[str]) -> list[float]:
-        surfaces = [om.MFnMesh(dag_path(shape)) for shape in meshes]
+    def distances(points: np.ndarray, other: Geometry) -> np.ndarray:
         stride = max(1, len(points) // SAMPLES)
-        found = []
-        for x, y, z in points[::stride]:
-            point = om.MPoint(x, y, z)
-            found.append(
-                min(
-                    point.distanceTo(surface.getClosestPoint(point, om.MSpace.kWorld)[0])
-                    for surface in surfaces
-                )
-            )
-        return found
+        return Surface(other.points, other.triangles).closest(points[::stride]).distances
 
-    level_side = nearest(level.points + offset, source.meshes)
-    return np.array(level_side + nearest(source.points - offset, level.meshes))
+    return np.concatenate(
+        [distances(level.points + offset, source), distances(source.points - offset, level)]
+    )
 
 
 def find_levels(source: str) -> list[str]:

@@ -207,6 +207,30 @@ In a groin leave out the joints of the other leg, as the list of joints says: th
 
 The solver needs scipy, like `bmaya wrap`; `bmaya install` adds it.
 
+## The skin of two scenes
+
+A rig edit can leave every joint where it was and still move the skin, for example when a helper joint gets another parent. So compare the skin itself:
+
+```
+bmaya diff --clip walk,run --row "leg_l_ctrl.ty=40 leg_l_ctrl.tz=30" --save before.npz   # the scene before
+bmaya diff --against before.npz -o worst.png                                             # the scene after
+```
+
+`--save` writes the world points of the meshes you name, or of every visible one, on each frame of the clips (or of `--frames`) and in each `--row`, a pose of held values. `--with` holds a value in all of them. Without any of these it saves the pose the scene stands in. The file stays under about 100 MB and the call under about 70 seconds: when there are more frames than that, it takes fewer, evenly spaced, and `thinned` says how many. The comparison thins them in the same way when it needs more than about 35 seconds, which happens with dense meshes of different faces; see `states`.
+
+`--against FILE.npz` takes the same poses here. Neither scene is changed.
+
+| Field | Meaning |
+|---|---|
+| `worst` | The places that are off, up to three separate ones per mesh, largest first: `mesh`, `state` (the clip and frame, or the pose), `distance`, `vertex`, `at` and `was` (where the point is and where it was), `span` (how wide the place is), `near` (the joint that moves the vertex most). `parent` is there when that joint had another one, `joint_is_new` when it did not move the skin before, `whole` when the mesh moved as one piece. |
+| `meshes` | Every mesh compared, with its `largest` distance. `by` is `vertices` when the faces are the same, else `surface`: the distance between the two surfaces, listed from a thousandth of the size of the mesh. On a dense mesh `measured` says that only every so many vertices were looked at. |
+| `clips` | Clips that stand on other frames here (they are paired by their place in the clip) or that this scene lacks (`here: null`: the frames of the file are used). |
+| `missing` | Poses that could not be taken here, each with the reason: an attribute that is not there, locked or driven, or a clip that is shorter. |
+| `unpaired` | Meshes without a partner. They pair by name, whatever the namespace and the group. One mesh named here is compared with the only one of the file whatever it is called. |
+| `tolerance` | Less than this is noise: two scenes never count one pose to the last digit. |
+
+`-o` has a line for each of the three worst places: the old skin, the new one in the colors of the distance with a line from the old place to the new one, and the whole figure.
+
 ## Pictures
 
 - `bmaya views NAME --style weights --joint J` colors each vertex by J's weight, dark blue for none through green and yellow to red for all, blended across the faces and lit like `parts`. Meshes without a skin are grey.

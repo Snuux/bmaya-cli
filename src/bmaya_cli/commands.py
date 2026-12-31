@@ -166,6 +166,7 @@ STATEFUL = frozenset(
         "get_model_views",
         "audit_mesh",
         "diff_mesh",
+        "save_skin_poses",
         "check_lods",
         "get_motion",
         "get_topology",
@@ -512,7 +513,22 @@ def cmd_audit(args: argparse.Namespace) -> int:
     return forward(args, "audit_mesh", params)
 
 
+POSE_FILE = ".npz"
+
+
 def cmd_diff(args: argparse.Namespace) -> int:
+    if args.save or args.against.lower().endswith(POSE_FILE):
+        return diff_scenes(args)
+    if args.frames or args.clip or args.row or args.limit:
+        raise usage(
+            "--frames, --clip, --row and --limit go with --save FILE.npz or --against FILE.npz.",
+            "bmaya diff --clip walk --save before.npz",
+        )
+    if not args.name:
+        raise usage(
+            "Which mesh?",
+            "bmaya diff NAME, or bmaya diff --against FILE.npz for every mesh of a saved scene",
+        )
     if (args.views or args.size) and not args.output:
         raise usage("--views and --size go with -o.", f"bmaya diff {args.name} -o moved.png")
     if args.mark and args.output:
@@ -535,6 +551,45 @@ def cmd_diff(args: argparse.Namespace) -> int:
             f"bmaya diff {args.name} --zone ZONE",
         )
     return forward_image(args, "diff_mesh", params)
+
+
+def diff_scenes(args: argparse.Namespace) -> int:
+    """`--save` keeps the skin of this scene over its poses, `--against FILE.npz` looks at the same
+    poses here."""
+    if args.mark or args.zone or args.views:
+        raise usage(
+            "--mark, --zone and --views are for one mesh of this scene, not for a file of poses.",
+            "bmaya diff --against before.npz -o worst.png",
+        )
+    if not args.save:
+        if args.frames or args.clip or args.row or args.at or args.with_values:
+            raise usage(
+                "The frames and poses come from the file.",
+                f"bmaya diff --against {args.against} -o worst.png",
+            )
+        params = {
+            "names": args.name,
+            "path": absolute(args.against),
+            "limit": args.limit,
+            "image": bool(args.output),
+            "max_size": args.size,
+        }
+        return forward_image(args, "compare_skin_poses", params)
+    if args.against or args.output or args.size or args.limit:
+        raise usage(
+            "--save only writes the file; compare in the other scene.",
+            f"bmaya diff --against {args.save} -o worst.png",
+        )
+    if not args.save.lower().endswith(POSE_FILE):
+        raise usage("--save writes a .npz file.", "bmaya diff --save before.npz")
+    params = {
+        "names": args.name,
+        "path": absolute(args.save),
+        "frames": args.frames,
+        "clip": args.clip,
+        "poses": args.row,
+    }
+    return forward(args, "save_skin_poses", params)
 
 
 def cmd_topo(args: argparse.Namespace) -> int:
