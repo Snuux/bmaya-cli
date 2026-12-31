@@ -1590,7 +1590,21 @@ def build_parser() -> argparse.ArgumentParser:
         "  --grow D           widens the zone by D scene units along the surface. It has to\n"
         "                     take in all of the damage: `next` says when it did not\n"
         "  --pin ZONE         vertices of the zone that keep their weights\n"
-        "  --mirror x         fixes the other side too, with the joints of that side",
+        "  --mirror x         fixes the other side too, with the joints of that side\n\n"
+        "--fold JOINT sets how the skin passes from one bone to the next at a knee, elbow,\n"
+        "wrist, ankle or finger: how wide, and where the middle lies. Only the shares of the\n"
+        "two bones change; their sum and every other joint stay. Alone it tells the passage\n"
+        "the skin has now, as the options that make it. Lengths are in radii of the limb, so\n"
+        "the same numbers suit a body of another size; `reach` has them in scene units.\n"
+        "  JOINT              the joint that bends (the shin for a knee), a place of --bend\n"
+        "                     (knee_l), or several: index_02_l,index_03_l\n"
+        "  --width UP,DOWN    how far the passage reaches up the one bone and down the other.\n"
+        "                     Narrow keeps the volume and folds sharply, wide is soft and\n"
+        "                     loses volume; start with 1,1\n"
+        "  --inside UP,DOWN   the same for the inside of the bend, where the skin folds in\n"
+        "  --shift N          moves the middle down the limb, up with -0.3; --shift=-0.1,0.3\n"
+        "                     moves the outside and the inside apart\n"
+        "  --mirror x         does the other side too",
         examples(
             "bmaya skin",
             "bmaya skin body --check hips",
@@ -1609,6 +1623,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body --bend --against before.json",
             "bmaya skin body --bend --role forearm_l=joint12,hand_l=joint15",
             "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
+            "bmaya skin body --fold knee_l            # the passage it has now",
+            "bmaya skin body --fold knee_l --width 1.2,0.8 --inside 0.6,0.6 --mirror x",
         ),
     )
     skin.add_argument("names", nargs="*", help="meshes; an edit takes one")
@@ -1681,7 +1697,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--bend", action="store_true", help="measure the skin of a body in extreme poses"
     )
     skin.add_argument(
-        "--role", default="", metavar="ROLE=JOINT", help="with --bend, --fix, --check: name a joint"
+        "--role",
+        default="",
+        metavar="ROLE=JOINT",
+        help="with --bend, --fix, --fold and --check",
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
@@ -1697,6 +1716,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument(
         "--pin", default="", metavar="ZONE", help="with --fix: vertices that keep their weights"
+    )
+    skin.add_argument(
+        "--fold", default="", metavar="JOINT", help="the width of the bend at a joint: knee_l"
+    )
+    skin.add_argument(
+        "--width",
+        default="",
+        metavar="UP,DOWN",
+        help="with --fold: how far it reaches along the two bones, in radii of the limb",
+    )
+    skin.add_argument(
+        "--inside",
+        default="",
+        metavar="UP,DOWN",
+        help="with --fold: another width on the inside of the bend",
+    )
+    skin.add_argument(
+        "--shift", default="", metavar="N", help="with --fold: the middle, N radii down the limb"
     )
 
     bones = add(

@@ -1,4 +1,4 @@
-"""scipy for `wrap`, `skin --bind` and `skin --fix`: the pinned wheel, installed and removed.
+"""scipy for `wrap`, `skin --bind`, `--fix` and `--fold`: the pinned wheel, installed and removed.
 
 It goes where `bmaya_bridge/scipypath.py` looks, with no .mod file, so only they see it.
 The wheel holds no numpy: Maya's own stays in use.

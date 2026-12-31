@@ -758,6 +758,14 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--bend", "--skip", "gun"],
         ["skin", "a", "--bind", "hips", "--fix", "elbow_l"],
         ["skin", "a", "--fix", "elbow_l", "--skip", "gun"],
+        ["skin", "a", "--width", "1,1"],
+        ["skin", "a", "--shift", "0.2"],
+        ["skin", "a", "b", "--fold", "knee_l"],
+        ["skin", "--fold", "knee_l"],
+        ["skin", "a", "--fold", "knee_l", "--mirror", "x"],
+        ["skin", "a", "--fold", "knee_l", "--width", "1", "--prune"],
+        ["skin", "a", "--fold", "knee_l", "--width", "1", "--fix", "knee_l"],
+        ["skin", "a", "--fold", "knee_l", "--save", "w.json"],
     ],
 )
 def test_skin_refuses_flags_that_do_not_go_together(
@@ -872,6 +880,28 @@ def test_skin_fix_sends_the_zone_and_what_may_pull_it(
         "role": "hand_l=bone",
         "limit": 2,
     }
+
+
+def test_skin_fold_reads_without_numbers_and_edits_with_them(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, {**echo("get_skin_fold"), **echo("fold_skin")})
+    read = run(capsys, "skin", "body", "--fold", "knee_l", "--limit", "2")[1]["got"]
+    assert read == {"name": "body", "joint": "knee_l", "role": "", "limit": 2}
+    asked = ["--fold", "shin_l,shin_r", "--width", "1.2,0.8", "--inside", "0.5", "--shift=-0.2,0"]
+    assert run(capsys, "skin", "body", *asked, "--mirror", "x", "--max", "6")[1]["got"] == {
+        "name": "body",
+        "joint": "shin_l,shin_r",
+        "role": "",
+        "limit": 0,
+        "width": "1.2,0.8",
+        "inside": "0.5",
+        "shift": "-0.2,0",
+        "mirror": "x",
+        "max": 6,
+    }
+    # A middle at the joint is a number too.
+    assert run(capsys, "skin", "body", "--fold", "knee_l", "--shift", "0")[1]["got"]["shift"] == "0"
 
 
 def test_bind_mirror_and_rebind_send_their_params(

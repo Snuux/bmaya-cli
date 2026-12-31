@@ -892,6 +892,51 @@ def skin_fix(args: argparse.Namespace, name: str) -> int:
     return forward(args, "fix_skin", params)
 
 
+def skin_fold(args: argparse.Namespace, name: str) -> int:
+    if not args.fold:
+        raise usage(
+            "--width, --inside and --shift go with --fold.",
+            f"bmaya skin {name} --fold knee_l --width 1,1",
+        )
+    numbers = {"width": args.width, "inside": args.inside, "shift": args.shift}
+    changing = any(numbers.values())
+    others = (
+        args.bind,
+        args.skip,
+        args.bend,
+        args.against,
+        args.fix,
+        args.bones,
+        args.grow,
+        args.pin,
+        args.rebind,
+        args.keep_shape,
+        args.load,
+        args.save,
+        args.copy_from,
+        args.rename,
+        args.prune,
+        args.normalize,
+        args.verts,
+    )
+    if any(others):
+        raise usage(
+            "--fold takes only --width, --inside, --shift, --mirror, --max, --role and --limit.",
+            f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
+        )
+    if (args.mirror or args.max) and not changing:
+        raise usage(
+            "--fold without numbers only reads; --mirror and --max go with an edit.",
+            f"bmaya skin {name} --fold {args.fold} --width 1,1 --mirror x",
+        )
+    if len(args.names) != 1:
+        raise usage("--fold works on one mesh.", "Name it: bmaya skin body --fold knee_l")
+    params = {"name": name, "joint": args.fold, "role": args.role, "limit": args.limit}
+    if not changing:
+        return forward(args, "get_skin_fold", params)
+    return forward(args, "fold_skin", {**params, **numbers, "mirror": args.mirror, "max": args.max})
+
+
 def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     others = (args.bind, args.skip, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
     if editing or any(others):
@@ -913,7 +958,9 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
 
 def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
     others = (args.bend, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
-    if editing or any(others) or args.fix or args.bones or args.grow or args.pin or args.against:
+    others += (args.fix, args.bones, args.grow, args.pin, args.against)
+    others += (args.fold, args.width, args.inside, args.shift)
+    if editing or any(others):
         raise usage(
             "--check takes only --skip, --role, --limit and -o.",
             f"Check first, then bind in a call of its own: bmaya skin {name} --bind ROOT",
@@ -938,6 +985,8 @@ def cmd_skin(args: argparse.Namespace) -> int:
         return skin_check(args, name, editing)
     if args.output:
         raise usage("-o goes with --check.", f"bmaya skin {name} --check ROOT -o joints.png")
+    if args.fold or args.width or args.inside or args.shift:
+        return skin_fold(args, name)
     if args.fix or args.bones or args.grow or args.pin:
         return skin_fix(args, name)
     if args.bend:
