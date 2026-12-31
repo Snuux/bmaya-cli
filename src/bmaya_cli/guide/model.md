@@ -10,6 +10,21 @@ Building geometry is plain `bmaya exec`. You cannot see the model, so check it i
    - `bmaya diff NAME` when the step edited an existing mesh (`bmaya diff NAME --mark` before it).
 4. Before export: `bmaya cleanup NAME` if the audit lists geometry issues, freeze transforms, delete history, `bmaya audit` again (`bmaya guide export`).
 
+## Retopology, and improving a shape somebody made
+
+The shape belongs to the user: new loops go onto it, it does not bend toward your loops, nor toward usual anatomy. `SRC` below is the very first source, kept untouched to the end.
+
+1. Write down what stays: flat facets, sharp forms, parts that cut into each other on purpose, the silhouette, the style. Do not smooth the source first: forms lost there come back only as fakes. If an `audit` issue can be mended only by cutting the shape, leave the issue and tell the user.
+2. Choose the way. Good topology of a similar model exists: `bmaya wrap BASE SRC` (`bmaya guide wrap`). Even quads will do (a prop, a statue): `bmaya remesh COPY --to quads`. An animated body or a face with neither: loops by hand, in `exec`, limb by limb.
+3. Find the places of the loops on the shape: `bmaya views SRC --style clay --fit ZONE` and `bmaya topo` show where a knee, an elbow or a knuckle is thinnest and where it folds. The joints of a rig are only a second opinion, they are often beside the form. Three loops or more where it bends, closed rings around limbs, fingers, eyes and the mouth.
+4. Show a rough draft of the whole beside the source early, before the small forms: `bmaya views NEW --compare SRC -o draft.png`.
+5. Every version, the last one too, goes through the same four checks against `SRC`, not against the version before:
+   - `bmaya views NEW --compare SRC -o both.png`: the silhouette, and what became softer.
+   - `bmaya diff NEW --against SRC -o off.png`: how far the surface is off. Go to the largest place, the mean hides a wrist 3 mm too deep.
+   - `bmaya views NEW --style zebra -o zebra.png`, and close up with `--fit`: fingers, armpits, groin, eyelids, ears. Loops can look even and still shade badly.
+   - `bmaya audit NEW`: quads where quads were meant, no folded or inside-out faces, soft and hard edges as asked.
+6. Bad loops at the eyes, the mouth or a joint are laid again, not nudged. After the second "not that" about one place ask for a reference picture.
+
 ## Reading a `views` sheet
 
 Front, right, top and a three-quarter view on one sheet, a color per mesh, edges on top, width and height written on the straight-on views.
@@ -21,7 +36,7 @@ Front, right, top and a three-quarter view on one sheet, a color per mesh, edges
 - `--style materials` colors by material, not by mesh: the sheet for a location with hundreds of meshes. `parts` in the result lists the materials with how many meshes wear each.
 - `--style silhouette` shows the outline alone: the fastest check of proportions. `--style xray` shows hidden edges too, so parts inside parts show.
 - `--style clay` draws the form in plain grey under a soft light, without edges; `--style wire` draws the edges alone, without a fill, to judge how the loops run.
-- `--style zebra` draws reflection stripes, which show the bad shading a grey picture hides. Make it after shaping or sculpting a smooth surface (a face, a car body), and after making or editing blend shapes (add `--shapes`): `bmaya views head --style zebra -o zebra.png`. Stripes that flow evenly mean a smooth surface; a kink, a step or a pinched knot is a dent or a crease to fix. They crowd where the surface curves fast and widen where it is flat. A jump exactly on an edge is a hard edge. They follow the mesh's normals, locked ones too, as the game does, but not normal maps. How to mend what it finds is under Bad shading below.
+- `--style zebra` draws reflection stripes, which show the bad shading a grey picture hides. Make it on every version of a shape or a retopology, hands and armor as much as faces, the last version before you show it too, and after making or editing blend shapes (add `--shapes`): `bmaya views head --style zebra -o zebra.png`. Stripes that flow evenly mean a smooth surface; a kink, a step or a pinched knot is a dent or a crease to fix. They crowd where the surface curves fast and widen where it is flat. A jump exactly on an edge is a hard edge. They follow the mesh's normals, locked ones too, as the game does, but not normal maps. How to mend what it finds is under Bad shading below.
 - `--style checker` shows how a texture will lie, without a material: squares on the UVs, a color per UV island, red seams (`bmaya guide uv`).
 - `--section x` (or `y`, `z`, `x=12.5`) cuts the model and looks at the cut: wall thickness, what is inside, what pokes through. The cut line is red.
 - `--section y=3 --views top` is a floor plan of a building cut at height 3. `bmaya audit GROUP` checks every mesh under a group in about a second: run it on a whole location.
