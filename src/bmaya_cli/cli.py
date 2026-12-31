@@ -1466,7 +1466,10 @@ def build_parser() -> argparse.ArgumentParser:
         "`at` is how far the control went, `with` the values that put it there, `also` the other\n"
         "directions that fail. IK that only goes straight and a limb that stretches evenly\n"
         "(`stretch`) are right. Controls that move the whole body or less than two bones are\n"
-        "`skipped`; --controls tests those too. The scene comes back as it was, keys included.",
+        "`skipped`; --controls tests those too, and `limbs` names every limb such a control was\n"
+        "measured on. `untested` names limbs that no tested control took along; with them, or\n"
+        "with the end of an IK chain that a constraint moves as well, `ok` is false.\n"
+        "The scene comes back as it was, keys included.",
         examples(
             "bmaya rig",
             "bmaya rig rig_ctrls",

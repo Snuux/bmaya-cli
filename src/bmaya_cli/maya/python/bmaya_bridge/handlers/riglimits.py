@@ -13,7 +13,7 @@ from maya import cmds
 
 from bmaya_bridge import riglimits
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _drivers, _riglimbs, _rigsheet, _state
+from bmaya_bridge.handlers import _drivers, _rigcheck, _riglimbs, _rigsheet, _state
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -26,7 +26,7 @@ from bmaya_bridge.handlers._common import (
     scene_kept,
     text_param,
 )
-from bmaya_bridge.handlers._riglimbs import FK, IK, LOOSE, POLE, Control, Finder
+from bmaya_bridge.handlers._riglimbs import BODY, FK, IK, LOOSE, POLE, Control, Finder
 from bmaya_bridge.handlers._rigtrip import (
     Tested,
     Trouble,
@@ -35,13 +35,16 @@ from bmaya_bridge.handlers._rigtrip import (
     measured,
     test_control,
 )
+from bmaya_bridge.handlers.rig import scope_of
 from bmaya_bridge.riglimits import JUMP, NOT_BACK, PULLED
+from bmaya_bridge.skinweights import other_side
 
 WORST_SHOWN = 10
 CONTROLS_SHOWN = 60
 NAMES_SHOWN = 10
 ISSUES_SHOWN = 5
 SCAN_SECONDS = 40.0
+LIMB_BONES = _riglimbs.LIMB_BONES
 LONG = 0.35
 """Fingers are left out of the sheet of a sound rig: what is this much shorter than the legs."""
 CROSSING = 6.0
@@ -54,6 +57,7 @@ class Survey(NamedTuple):
     loose: list[tuple[str, int, int]]
     unchecked: list[dict[str, str]]
     off: list[str]
+    untested: list[dict[str, Any]]
 
 
 @contextlib.contextmanager
@@ -78,7 +82,7 @@ def survey(root: str, named: str, deadline: float) -> tuple[Survey, Finder]:
     finder = Finder(skeleton, handles)
     asked = _riglimbs.named_controls(named) if named else []
     paths = asked or _riglimbs.control_paths(root)
-    found = Survey([], {}, [], [], off)
+    found = Survey([], {}, [], [], off, [])
     steered: set[str] = set()
     test_all(paths, finder, handles, found, steered, bool(asked), deadline)
     if not asked:
@@ -91,7 +95,35 @@ def survey(root: str, named: str, deadline: float) -> tuple[Survey, Finder]:
             False,
             deadline,
         )
+        found.untested.extend(untested(found.tested, finder))
     return found, finder
+
+
+def untested(tested: list[Tested], finder: Finder) -> list[dict[str, Any]]:
+    """Limbs whose end no tested control took along: those of the IK handles, and the other side
+    of the limbs that were tested."""
+    paths = finder.skeleton.paths
+    index_of = {display_name(path): index for index, path in enumerate(paths)}
+    covered = [set(run) for each in tested for run in each.part.runs if run[-1] in each.part.moved]
+    twins = []
+    for run in covered:
+        names = [display_name(paths[joint]) for joint in sorted(run)]
+        twin = [index_of.get(other_side(name), -1) for name in names]
+        if -1 not in twin and run.isdisjoint(twin):
+            twins.append(twin)
+    found = []
+    for chain in [*finder.chains, *twins]:
+        if any(len(run.intersection(chain)) >= LIMB_BONES for run in covered):
+            continue
+        covered.append(set(chain))
+        entry: dict[str, Any] = {
+            "limb": f"{display_name(paths[chain[0]])} > {display_name(paths[chain[-1]])}"
+        }
+        handle = finder.handles.get(chain[0])
+        if handle and handle.drivers:
+            entry["controls"] = [display_name(path) for path in handle.drivers]
+        found.append(entry)
+    return found
 
 
 def places_of(handles: list[_riglimbs.Handle]) -> dict[str, np.ndarray]:
@@ -108,7 +140,6 @@ def test_all(
     asked: bool,
     deadline: float,
 ) -> None:
-    still = places_of(handles)
     for path in paths:
         name = display_name(path)
         if time.perf_counter() > deadline:
@@ -118,7 +149,7 @@ def test_all(
             continue
         try:
             with _riglimbs.lifted(path) as control:
-                steered.update(moved_nodes(control, handles, still, finder.size))
+                steered.update(moved_nodes(control, handles, finder.size))
                 part = finder.part_of(control, asked)
                 if part.carried[0] >= 0:
                     found.loose.append((name, *part.carried))
@@ -131,10 +162,9 @@ def test_all(
             found.unchecked.append({"name": name, "why": error.message})
 
 
-def moved_nodes(
-    control: Control, handles: list[_riglimbs.Handle], still: dict[str, np.ndarray], size: float
-) -> set[str]:
+def moved_nodes(control: Control, handles: list[_riglimbs.Handle], size: float) -> set[str]:
     """The handles and poles this control takes along."""
+    still = places_of(handles)
     moved = set()
     for way in control.ways().values():
         control.set(way(_riglimbs.NUDGE * size))
@@ -176,8 +206,9 @@ def check_rig_limits(params: dict[str, Any]) -> dict[str, Any]:
     if root:
         result["root"] = display_name(root)
     issues = [said(trouble, row) for trouble, row in zip(troubles, rows, strict=True)]
-    issues = issues[:ISSUES_SHOWN] + loose_issues(found.loose, finder)
-    result["ok"] = not issues and not found.unchecked
+    loops = _rigcheck.looped_ends(set(scope_of(root)) if root else set())
+    issues = loops + issues[:ISSUES_SHOWN] + loose_issues(found.loose, finder)
+    result["ok"] = not issues and not found.unchecked and not found.untested
     result["issues"] = issues
     result["next"] = next_step(name, rows, bool_param(params, "image"), found)
     result["worst"] = listing(rows, limit)
@@ -187,6 +218,8 @@ def check_rig_limits(params: dict[str, Any]) -> dict[str, Any]:
         result["skipped"] = {
             kind: listing(names, NAMES_SHOWN) for kind, names in sorted(found.left.items())
         }
+    if found.untested:
+        result["untested"] = listing(found.untested, NAMES_SHOWN)
     if found.off:
         result["note"] = "; ".join([off_note(found.off), *filter(None, [result.get("note")])])
     if found.unchecked:
@@ -236,7 +269,7 @@ def limbs_shown(tested: list[Tested]) -> list[Trouble]:
     best: dict[int, Trouble] = {}
     for each in sorted(tested, key=lambda one: kinds.index(one.part.kind)):
         if each.furthest:
-            top = each.part.joints[max(each.part.limb.chains, key=len)[0]]
+            top = each.part.joints[each.part.limb.chains[0][0]]
             best.setdefault(top, each.furthest)
     found = sorted(best.values(), key=lambda each: -each.part.limb.length)
     return [each for each in found if each.part.limb.length > LONG * found[0].part.limb.length]
@@ -307,7 +340,7 @@ def cause(trouble: Trouble, finder: Finder) -> str:
     pole = crossed_pole(trouble, finder)
     if pole:
         return f"the limb crosses the line to its pole {pole}"
-    top = part.joints[max(part.limb.chains, key=len)[0]]
+    top = part.joints[part.limb.chains[0][0]]
     handle = finder.handles.get(top)
     if handle:
         for channel in ("twist", "poleVector"):
@@ -337,7 +370,7 @@ def crossed_pole(trouble: Trouble, finder: Finder) -> str:
     if trouble.find.what != JUMP or trouble.part.kind == POLE:
         return ""
     now, part = trouble.find.now, trouble.part
-    chain = max(part.limb.chains, key=len)
+    chain = part.limb.chains[0]
     path = finder.pole_of(part.joints[chain[0]])
     if not path:
         return ""
@@ -354,12 +387,17 @@ def said(trouble: Trouble, row: dict[str, Any]) -> str:
     if row["what"] == PULLED:
         share = f" ({row['share'] * 100:.0f}% of the bone)" if "share" in row else ""
         text = f"{row['joint']} leaves {row['parent']} by {size}{share} at {at}"
-    elif row["what"] == NOT_BACK:
-        text = f"{row['joint']} comes back {size} off its way out at {at}"
     else:
-        text = f"{row['joint']} jumps {size} in a step of {row['step']} {along} at {at}"
-    if row["what"] != PULLED and row.get("degrees", 0) >= riglimits.LEAST_TURN_DRIFT:
-        text += f", turned {row['degrees']} degrees"
+        turned = row.get("degrees", 0) >= riglimits.LEAST_TURN_DRIFT
+        far = trouble.find.size >= riglimits.LEAST_DRIFT * trouble.part.limb.length
+        off = [size] if far or not turned else []
+        if turned:
+            off.append(f"{row['degrees']} degrees")
+        off = " and ".join(off)
+        if row["what"] == NOT_BACK:
+            text = f"{row['joint']} comes back {off} off its way out at {at}"
+        else:
+            text = f"{row['joint']} jumps {off} in a step of {row['step']} {along} at {at}"
     why = f"; {row['why']}" if "why" in row else ""
     return f"{row['control']} {row['direction']}: {text}{why}"
 
@@ -380,16 +418,20 @@ def loose_issues(loose: list[tuple[str, int, int]], finder: Finder) -> list[str]
 
 def control_row(tested: Tested, finder: Finder) -> dict[str, Any]:
     part = tested.part
-    chain = max(part.limb.chains, key=len)
+    chain = part.limb.chains[0]
     sizes = {trouble.find.what: trouble.find.size for trouble in tested.troubles}
+    paths = finder.skeleton.paths
+    limbs = [f"{display_name(paths[run[0]])} > {display_name(paths[run[-1]])}" for run in part.runs]
     row: dict[str, Any] = {
         "name": tested.name,
-        "kind": part.kind,
+        "kind": part.kind if len(limbs) == 1 else BODY,
         "limb": f"{joint_name(part, chain[0], finder)} > {joint_name(part, chain[-1], finder)}",
         "length": measured(part.limb.length),
         "pulled": measured(tested.pull),
         "jump": measured(sizes.get(JUMP, 0.0)),
     }
+    if len(limbs) > 1:
+        row["limbs"] = limbs
     if NOT_BACK in sizes:
         row["not_back"] = measured(sizes[NOT_BACK])
     if tested.stretch != 1.0:
@@ -406,6 +448,10 @@ def next_step(name: str, rows: list[dict[str, Any]], drawn: bool, found: Survey)
     if found.unchecked and "no time" in found.unchecked[0]["why"]:
         rest = ",".join(each["name"] for each in found.unchecked)
         return f"`{call} --controls {rest}` tests the controls there was no time for."
+    known = [name for each in found.untested for name in each.get("controls", [])]
+    if known:
+        rest = ",".join(dict.fromkeys(known))
+        return f"`{call} --controls {rest}` tests the limbs that are `untested`."
     if not drawn:
         what = "draws the worst places" if rows else "draws the furthest state of every limb"
         return f"`{call} -o limits.png` {what}."

@@ -10,6 +10,7 @@ from harness import assert_read_only, call, expect_error
 from maya import cmds
 
 LIMITS = "check_rig_limits"
+LIMB_ENDS = {"hand_l", "hand_r", "foot_l", "foot_r"}
 
 
 def state_of_scene() -> dict[str, Any]:
@@ -224,7 +225,48 @@ def check_biped() -> str:
 
     asked = limits(controls="cog_ctrl")
     assert [row["name"] for row in asked["controls"]["items"]] == ["cog_ctrl"], asked
+    cog = control_of(asked, "cog_ctrl")
+    assert (cog["kind"], cog["limb"][:5]) == ("body", "thigh"), cog
+    assert {limb.split(" > ")[1] for limb in cog["limbs"]} >= LIMB_ENDS, cog
     return f"{total} controls, {quiet} s"
+
+
+def check_torn_hand() -> str:
+    """A hand held in place by a constraint while the IK reads its place: a loop. It stands
+    elsewhere after every control, and is not to be taken for something they all move."""
+    rig_sample.biped()
+    whole = {row["name"]: row["limb"] for row in limits()["controls"]["items"]}
+    cmds.delete(cmds.listRelatives("hand_l", children=True, type="orientConstraint"))
+    cmds.parentConstraint("arm_l_ctrl", "hand_l", maintainOffset=True)
+    for time, value in ((1, 0.0), (20, 14.0)):
+        for attr in ("tx", "ty", "rz"):
+            cmds.setKeyframe("arm_l_ctrl", attribute=attr, time=time, value=-value)
+    cmds.currentTime(1)
+    for at in ("", "12"):
+        found = call(LIMITS, root="rig", state={"at": at})
+        assert not found["ok"] and "untested" not in found, found
+        assert found["issues"][0].startswith("hand_l is the end of the IK handle"), found
+        torn = {row["name"]: row["limb"] for row in found["controls"]["items"]}
+        assert torn == whole, set(torn.items()) ^ set(whole.items())
+    return f"{len(whole)} controls tested as in the sound rig"
+
+
+def check_untested_limb() -> str:
+    """A control that takes along more than its limb counts as one of the body."""
+    rig_sample.biped()
+    cmds.connectAttr("leg_r_ctrl.translateZ", "leg_l_ik.twist")
+    cmds.connectAttr("leg_r_ctrl.translateY", "arm_l_ik.twist")
+    found = limits()
+    assert "leg_r_ctrl" in found["skipped"]["body"]["items"], found["skipped"]
+    left = {"limb": "thigh_r > foot_r", "controls": ["leg_r_ctrl"]}
+    assert found["untested"]["items"] == [left], found["untested"]
+    assert not found["ok"] and "--controls leg_r_ctrl`" in found["next"], found["next"]
+
+    rig_sample.biped()
+    cmds.delete("index_01_r_ctrl_grp")
+    found = limits()
+    assert found["untested"]["items"] == [{"limb": "index_01_r > index_03_r"}], found
+    return "a limb of the body's controls, a finger without a control"
 
 
 CHECKS = [
@@ -236,4 +278,6 @@ CHECKS = [
     (LIMITS, check_other_rigs),
     (LIMITS, check_skin_on_other_joints),
     (LIMITS, check_biped),
+    (LIMITS, check_torn_hand),
+    (LIMITS, check_untested_limb),
 ]

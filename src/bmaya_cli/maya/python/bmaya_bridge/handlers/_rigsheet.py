@@ -149,7 +149,7 @@ def best_view(trouble: Trouble, finder: _riglimbs.Finder) -> str:
     """The side that shows best how far the joint is off, and how the limb lies."""
     joint = trouble.find.joint
     gap = trouble.find.now.at[joint] - place_before(trouble)
-    chain = max(trouble.part.limb.chains, key=len)
+    chain = trouble.part.limb.chains[0]
     line = trouble.find.now.at[chain[-1]] - trouble.find.now.at[chain[0]]
     up = _sampling.up_index()
     middle = float(finder.rest.at[:, 0].mean())
