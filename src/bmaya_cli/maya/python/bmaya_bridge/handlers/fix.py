@@ -13,10 +13,10 @@ from typing import Any
 import maya.api.OpenMaya as om
 import numpy as np
 
-from bmaya_bridge import bendreport, bodyposes, skinweights, undoable
+from bmaya_bridge import bendreport, skinweights, undoable
 from bmaya_bridge.bendreport import Report
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bend, _scipy
+from bmaya_bridge.handlers import _bend, _keep, _scipy
 from bmaya_bridge.handlers._common import (
     cm_per_unit,
     dag_path,
@@ -35,12 +35,14 @@ from bmaya_bridge.handlers._fixzone import (
     Asking,
     Subject,
     component_of,
+    measured,
     read_subject,
     ring,
     selected_verts,
 )
 from bmaya_bridge.handlers._skin import BUDGET, run_undoable, skin_fn
 from bmaya_bridge.handlers.skin import MOST_BUDGET, skinned_mesh
+from bmaya_bridge.skinmemory import Step
 
 POSES_SHOWN = 3
 WIDEST = 1e6
@@ -63,6 +65,7 @@ def fix_skin(params: dict[str, Any]) -> dict[str, Any]:
     _scipy.load(("skinning.fill", "skinning.zone"), "bmaya skin --fix")
 
     subject = read_subject(shape, cluster)
+    kept = _keep.read(cluster, shape)
     selected = selected_verts(shape)
     with undo_off():
         before = measured(subject, role)
@@ -71,13 +74,23 @@ def fix_skin(params: dict[str, Any]) -> dict[str, Any]:
         text_param(params, "zone"), grow, text_param(params, "pin"), text_param(params, "bones")
     )
     parts = asking.with_twin(first, text_param(params, "mirror"))
+    asked = np.logical_or.reduce([part.zone for part in parts])
+    pinned = int(sum(part.pinned.sum() for part in parts))
+    if text_param(params, "free"):
+        kept = _keep.freed(kept, asked & _keep.zone_of(asking, text_param(params, "free")))
+    _keep.refuse_all_held(kept, asked, "--fix")
+    parts = [part for part in (without(part, kept.held) for part in parts) if part.zone.any()]
     zone = np.logical_or.reduce([part.zone for part in parts])
     after, notes = filled(subject, parts, int_param(params, "max", 0, 1, MOST_BUDGET))
     write(subject, np.flatnonzero(zone), after)
+    step = _keep.spelled(Step.of("fix_skin", params), selected)
+    by_hand = _keep.changed(kept, zone, after, step, asked)
     with undo_off():
         now = measured(subject, role) if before else None
 
-    result = told_zone(subject, parts, zone, after, before)
+    result = told_zone(subject, parts, zone, pinned, after, before)
+    if by_hand:
+        result["by_hand"] = by_hand
     result["border"] = told_border(subject, parts, zone, after)
     if before and now:
         result["poses"] = told_poses(before.report, now.report, result["zone"]["places"], limit)
@@ -93,6 +106,11 @@ def fix_skin(params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def without(part: Asked, held: np.ndarray) -> Asked:
+    """The artist's own vertices are pinned: the zone goes on from them as from the skin round."""
+    return part._replace(zone=part.zone & ~held, pinned=part.pinned | (part.zone & held))
+
+
 def growth(params: dict[str, Any]) -> float:
     grow = number_text(params, "grow") or 0.0
     if not 0.0 <= grow < WIDEST:
@@ -101,13 +119,6 @@ def growth(params: dict[str, Any]) -> float:
             hint="It widens the zone along the surface, in scene units: --grow 6.",
         )
     return grow * cm_per_unit()
-
-
-def measured(subject: Subject, role: str) -> _bend.Measured | None:
-    """How the skin bends now, or None when the skeleton is not that of a body."""
-    if not bodyposes.poses_of(_bend.find_body(subject.rig, role)):
-        return None
-    return _bend.measure(subject.cluster, subject.shape, role)
 
 
 def budget(subject: Subject, parts: list[Asked]) -> int:
@@ -172,6 +183,7 @@ def told_zone(
     subject: Subject,
     parts: list[Asked],
     zone: np.ndarray,
+    pinned: int,
     after: np.ndarray,
     before: _bend.Measured | None,
 ) -> dict[str, Any]:
@@ -194,7 +206,7 @@ def told_zone(
         "skin": subject.cluster,
         "zone": {
             "verts": int(zone.sum()),
-            "pinned": int(sum(part.pinned.sum() for part in parts)),
+            "pinned": pinned,
             "places": dict(sorted(places.items(), key=lambda item: -item[1])),
         },
         "changed": int(changed.sum()),

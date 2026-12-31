@@ -765,6 +765,15 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--width", "1,1"],
         ["skin", "a", "--shift", "0.2"],
         ["skin", "a", "b", "--fold", "knee_l"],
+        ["skin", "a", "--fold", "knee_l", "--free", "all"],
+        ["skin", "a", "--free", "all", "--prune"],
+        ["skin", "a", "--free", "all", "--bend"],
+        ["skin", "a", "b", "--free", "all"],
+        ["skin", "--replay", "old"],
+        ["skin", "a", "--replay", "old", "--free", "all"],
+        ["skin", "a", "--replay", "old", "--bind", "hips"],
+        ["skin", "a", "--replay", "old", "--fix", "knee_l"],
+        ["skin", "a", "--replay", "old", "--mirror", "x"],
         ["skin", "--fold", "knee_l"],
         ["skin", "a", "--fold", "knee_l", "--mirror", "x"],
         ["skin", "a", "--fold", "knee_l", "--width", "1", "--prune"],
@@ -902,6 +911,7 @@ def test_skin_fix_sends_the_zone_and_what_may_pull_it(
         "bones": "arm,chest",
         "grow": "6",
         "pin": "vtx:1:2",
+        "free": "",
         "mirror": "x",
         "max": 4,
         "role": "hand_l=bone",
@@ -926,9 +936,24 @@ def test_skin_fold_reads_without_numbers_and_edits_with_them(
         "shift": "-0.2,0",
         "mirror": "x",
         "max": 6,
+        "free": "",
     }
     # A middle at the joint is a number too.
     assert run(capsys, "skin", "body", "--fold", "knee_l", "--shift", "0")[1]["got"]["shift"] == "0"
+
+
+def test_hand_work_is_freed_and_steps_are_done_again(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    edits = {**echo("bind_skin"), **echo("fix_skin"), **echo("fold_skin")}
+    one_maya(home, make_bridge, {**edits, **echo("free_skin"), **echo("replay_skin")})
+    free = ["--free", "shoulder_l"]
+    assert run(capsys, "skin", "body", *free)[1]["got"] == {"name": "body", "zone": "shoulder_l"}
+    for edit in (["--bind", "hips"], ["--fix", "knee_l"], ["--fold", "knee_l", "--width", "1"]):
+        assert run(capsys, "skin", "body", *edit, *free)[1]["got"]["free"] == "shoulder_l"
+    again = run(capsys, "skin", "new", "--replay", "body")[1]["got"]
+    assert again == {"name": "new", "source": "body"}
+    assert run(capsys, "skin", "new", "--replay")[1]["got"] == {"name": "new", "source": ""}
 
 
 def test_bind_mirror_and_rebind_send_their_params(
@@ -947,7 +972,7 @@ def test_bind_mirror_and_rebind_send_their_params(
         "got": {"names": "body,shirt", "keep_shape": True}
     }
     assert run(capsys, "skin", "body", "--bind", "hips", "--skip", "gun,eye", "--max", "8")[1] == {
-        "got": {"name": "body", "root": "hips", "skip": "gun,eye", "max": 8}
+        "got": {"name": "body", "root": "hips", "skip": "gun,eye", "max": 8, "free": ""}
     }
     assert run(capsys, "skin", "body", "--bind")[1]["got"]["root"] == "auto"
 

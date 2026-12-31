@@ -33,6 +33,9 @@ OTHER_NAMES = {
 
 
 def set_weights(sample: Sample) -> None:
+    """Stands for another skin, so what bmaya remembered of the last one goes."""
+    if cmds.attributeQuery("bmayaSkin", node="body_skin", exists=True):
+        cmds.deleteAttr("body_skin.bmayaSkin")
     selection = om.MSelectionList().add("body_skin").add("body")
     fn = oma.MFnSkinCluster(selection.getDependNode(0))
     path = selection.getDagPath(1)

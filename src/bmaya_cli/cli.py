@@ -1610,7 +1610,20 @@ def build_parser() -> argparse.ArgumentParser:
         "  --inside UP,DOWN   the same for the inside of the bend, where the skin folds in\n"
         "  --shift N          moves the middle down the limb, up with -0.3; --shift=-0.1,0.3\n"
         "                     moves the outside and the inside apart\n"
-        "  --mirror x         does the other side too",
+        "  --mirror x         does the other side too\n\n"
+        "Hand work stays. bmaya keeps with the skin the weights it gave last; a vertex that has\n"
+        "others now was painted by the artist, and --bind, --fix and --fold go round it. The\n"
+        "skin beside runs into it without a step. `by_hand` in the replies and in the report\n"
+        "says how many vertices and where; null: bmaya did not make this skin, and a new\n"
+        "--bind replaces all of it. --load, --copy-from and --mirror put given weights in the\n"
+        "place of hand work and say so.\n"
+        "  --free ZONE        gives hand work back: alone, or with --bind, --fix, --fold. ZONE as\n"
+        "                     for --fix, a joint, or all\n"
+        "  --replay [OLD]     does the steps of a skin again: the bind, the fixes, the folds and\n"
+        "                     the edits, listed in the report as `steps`. With OLD on a changed\n"
+        "                     mesh at the same place, with more loops say: it gets a skin from\n"
+        "                     the steps of OLD, and the hand work of OLD at the same places of\n"
+        "                     the surface. What finds no place or joint is named. One undo step",
         examples(
             "bmaya skin",
             "bmaya skin body --check hips",
@@ -1632,6 +1645,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
             "bmaya skin body --fold knee_l            # the passage it has now",
             "bmaya skin body --fold knee_l --width 1.2,0.8 --inside 0.6,0.6 --mirror x",
+            "bmaya skin body --bind hips --free shoulder_l",
+            "bmaya skin body_new --replay body       # the steps and hand work of body",
         ),
     )
     skin.add_argument("names", nargs="*", help="meshes; an edit takes one")
@@ -1670,6 +1685,20 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="ROOT",
         help="say what would spoil the skin before the bind: joints, loops, normals, sides",
+    )
+    source.add_argument(
+        "--replay",
+        nargs="?",
+        const="auto",
+        default="",
+        metavar="OLD",
+        help="do the steps of this skin, or of OLD, again and keep the hand work",
+    )
+    skin.add_argument(
+        "--free",
+        default="",
+        metavar="ZONE",
+        help="hand work that may change: a zone, or all; alone or with --bind, --fix, --fold",
     )
     skin.add_argument(
         "--skip",

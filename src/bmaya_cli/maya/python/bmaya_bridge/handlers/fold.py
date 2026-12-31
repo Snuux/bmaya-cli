@@ -16,7 +16,7 @@ from bmaya_bridge import bendreport, foldwidth, skinweights
 from bmaya_bridge.bendreport import Problem
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.foldwidth import LEAST, Read, Side
-from bmaya_bridge.handlers import _scipy
+from bmaya_bridge.handlers import _keep, _scipy
 from bmaya_bridge.handlers._common import (
     few,
     int_param,
@@ -26,11 +26,12 @@ from bmaya_bridge.handlers._common import (
     undo_off,
     unit_per_cm,
 )
-from bmaya_bridge.handlers._fixzone import Subject, read_subject
+from bmaya_bridge.handlers._fixzone import Subject, measured, read_subject
 from bmaya_bridge.handlers._foldjoint import Fold, Folds
 from bmaya_bridge.handlers._skin import BUDGET, parse_mirror
-from bmaya_bridge.handlers.fix import POSES_SHOWN, measured, told_poses, write
+from bmaya_bridge.handlers.fix import POSES_SHOWN, told_poses, write
 from bmaya_bridge.handlers.skin import MOST_BUDGET, skinned_mesh
+from bmaya_bridge.skinmemory import Step
 
 WIDEST = 10.0
 NAMES_SHOWN = 8
@@ -141,9 +142,20 @@ def fold_skin(params: dict[str, Any]) -> dict[str, Any]:
         found = foldwidth.laid(weights, fold.upper, fold.lower, share, field.own, most)
         counts[fold.joint] = int(differs(weights, found.weights).sum())
         weights, full = found.weights, full | found.full
-    changed = differs(subject.weights, weights)
-    if changed.any():
+    kept = _keep.read(subject.cluster, subject.shape)
+    asked = differs(subject.weights, weights)
+    free = text_param(params, "free")
+    if free:
+        asking = _keep.asking_of(subject.shape, subject.cluster, free)
+        kept = _keep.freed(kept, asked & _keep.zone_of(asking, free))
+    by_hand = {}
+    if asked.any():
+        _keep.refuse_all_held(kept, asked, f"--fold {text_param(params, 'joint')}")
+        weights = _keep.round_it(kept, asked & kept.held, weights, most)
+        changed = differs(subject.weights, weights)
         write(subject, np.flatnonzero(changed), weights)
+        by_hand = _keep.changed(kept, changed, weights, Step.of("fold_skin", params), asked)
+    changed = differs(subject.weights, weights)
     with undo_off():
         after = measured(subject, role) if before else None
 
@@ -158,6 +170,8 @@ def fold_skin(params: dict[str, Any]) -> dict[str, Any]:
             for bend in bends
         ],
     }
+    if by_hand:
+        result["by_hand"] = by_hand
     notes = notes_of(folds, bends, sides, int(full.sum()), most)
     places = places_of(bends)
     if before and after and places:

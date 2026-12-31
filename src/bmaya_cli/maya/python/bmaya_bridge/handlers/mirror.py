@@ -7,6 +7,7 @@ from maya import cmds
 
 from bmaya_bridge import skeleton, skinweights
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _keep
 from bmaya_bridge.handlers._common import (
     display_name,
     listing,
@@ -247,6 +248,7 @@ def skin_copy(
     after = [skinweights.renamed_row(row, lambda name: swap.get(name, name)) for row in rows]
     before = read_skin(bound, copy_shape).rows
     write_undoable(bound, copy_shape, before, after)
+    _keep.twinned(cluster, source_shape, bound, copy_shape, after)
     unpaired = [display_name(path) for path in paths if twins.get(path, path) == path]
     return bound, len(paths) - len(unpaired), unpaired
 

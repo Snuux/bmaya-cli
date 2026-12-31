@@ -138,7 +138,7 @@ def check_bind_again(cluster: str, names: list[str], held: np.ndarray) -> str:
     try:
         cmds.skinPercent(cluster, f"{BODY}.vtx[*]", transformValue=[(ROOT, 1.0)])
         stood = stand()
-        reply = call("bind_skin", name=BODY, root="auto")
+        reply = call("bind_skin", name=BODY, root="auto", free="all")
         assert "bound" not in reply and reply["skin"] == cluster, reply
         assert stand() == stood, "the new weights moved the skeleton"
         assert weights(cluster)[0] == names
