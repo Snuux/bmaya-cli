@@ -28,6 +28,8 @@ FOLDED = 1.2
 WIDTH = "1,1"
 USUAL = 1.0
 """A joint more in the game is worth it only for what is worse than on hand-made skins."""
+GROWN = (2.0, 3.0)
+"""How far --fix grows round a spot of a finger, in its radii."""
 HOLDS = 0.1
 TWISTED = {"wrist": ("forearm", 0.06), "shoulder": ("arm", 0.3)}
 """Where twist joints bring back what a roll takes: the bone they share it along, and how much of
@@ -187,11 +189,14 @@ def advise(
     homes, counts = np.unique(skin.home[spot], return_counts=True)
     nearest = [skin.segments[index].start for index in homes[np.argsort(-counts)]]
     owners = list(dict.fromkeys(keeper(skin, weights, joint) for joint in nearest))
+    # The skin over the ribs is the chest's as much as the clavicle's, however far its bone runs.
+    ribs = place.startswith("shoulder") and not limb_of(skin.body, nearest[0])
     far = [
         (joint, share)
         for joint, share in pulls
         if share >= SLIGHT
         and joint not in owners
+        and not (ribs and joint in skin.body.spine)
         and np.average(beyond(skin, joint, spot, place), weights=weights[spot, joint]) > BEYOND
     ]
     stranger = limb_of(skin.body, far[0][0]) if far else ""
@@ -214,11 +219,13 @@ def advise(
     fingers = place.startswith("fingers")
     if rule.mend == "spot":
         zone, name = spot, "vtx:" + ",".join(map(str, verts))
-        grow = radius if place == "neck" else 2.0 * radius
+        grow = radius if place == "neck" else GROWN[0] * radius
+        if fingers:
+            grow = past_damage(skin, weights, spot, far, radius)
         near = round_zone(skin, zone, grow)
         holders = owners
-    elif rule.mend == "side" and side and mends(place, side):
-        zone, name = verts_at(skin, place, side), f"{place}:{side}"
+    elif rule.mend == "side" and len(zone := side_at(skin, place, side)):
+        name = f"{place}:{side}"
         grow = radius
         near = round_zone(skin, zone, grow)
         holders = holders_in(skin, weights, near, limb_of_place(place))
@@ -290,6 +297,29 @@ def mends(place: str, side: str) -> bool:
     thighs: what the skin there gains the front of the hip loses."""
     part = place.partition("_")[0]
     return part not in WHOLE and (part, side) not in (("neck", "over"), ("hip", "under"))
+
+
+def past_damage(
+    skin: Skin,
+    weights: np.ndarray,
+    spot: np.ndarray,
+    far: list[tuple[int, float]],
+    radius: float,
+) -> float:
+    """How far a zone round the spot has to grow to hold all of the skin on its bones that the
+    wrong joints pull, and the good skin next to it: a whole tip of a finger, not a few of its
+    vertices."""
+    held = weights[:, [joint for joint, _ in far]].max(axis=1) >= HOLDS
+    wrong = skin.points[held & np.isin(skin.home, skin.home[spot])]
+    gaps = np.linalg.norm(wrong[:, None] - skin.points[spot][None], axis=2).min(axis=1)
+    return float(np.clip(gaps.max(initial=0.0) + radius, *(radius * np.array(GROWN))))
+
+
+def side_at(skin: Skin, place: str, side: str) -> np.ndarray:
+    """The skin --fix takes on that side; a mesh that ends there, like a shirt, may have none."""
+    if not side or not mends(place, side):
+        return np.empty(0, int)
+    return verts_at(skin, place, side)
 
 
 def round_zone(skin: Skin, zone: np.ndarray, grow: float) -> np.ndarray:

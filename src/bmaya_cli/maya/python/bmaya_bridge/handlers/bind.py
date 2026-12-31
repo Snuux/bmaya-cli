@@ -372,9 +372,9 @@ def next_step(
     axis = bend_axis(joints[leader], skeleton, joint)
     turn = quoted(f"{display_name(joints[leader])}.r{axis}={BEND}")
     return (
-        f"measure how it bends with `bmaya skin {name} --bend`, and look before you trust the "
-        f"weights: {look} --with {turn} -o bent.png`, then armpits, "
-        "elbows, groin and knees the same way; `bmaya undo` takes the bind back"
+        f"`bmaya skin {name} --bend -o bends.png` bends it into the extreme poses, measures and "
+        f"draws the worst; for one bend by itself {look} --with {turn} -o bent.png`; "
+        "`bmaya undo` takes the bind back"
     )
 
 

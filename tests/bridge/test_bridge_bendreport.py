@@ -145,6 +145,16 @@ def test_an_edit_that_spoils_a_pose_is_told_from_one_that_stays_usual(
     assert said == told or (told != "no pose got worse" and said.startswith(told)), said
 
 
+@pytest.mark.parametrize(("volume", "way"), [(76.0, "BETTER on the whole: "), (55.0, "WORSE in 1")])
+def test_a_big_mend_is_worth_a_small_loss_and_not_a_big_one(volume: float, way: str) -> None:
+    creased = report([Cell("knee_l", "knee_90", 81.0, 11.0, 80.0, 1.6)])
+    mended = report([Cell("knee_l", "knee_90", volume, 11.0, 27.5, 1.6)])
+    said = bendreport.verdict(creased, mended)
+    assert said.startswith(way), said
+    assert ("crease 80 to 28" in said) == way.startswith("BETTER"), said
+    assert f"volume 81 to {volume:.0f}" in said, said
+
+
 def test_a_place_is_as_bad_as_its_worst_measure() -> None:
     assert bendreport.place_scores(report([Cell("spine", "knee_90", None, 24.0, 15.0, 1.0)])) == {
         "spine": 2.0

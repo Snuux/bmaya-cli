@@ -147,7 +147,16 @@ def check_roles() -> str:
     assert "elbow_l" in str(found["places"]), found["places"]
     expect_error("get_skin_bend", "ROLE=JOINT", name="body", role="elbow=bone_1")
     expect_error("get_skin_bend", "bmaya bones", name="body", role="hand_l=no_such_joint")
-    return "an unknown arm is named, and measured once its joints are given"
+
+    whole = body_sample.body()
+    build(whole)
+    cmds.skinCluster("body_skin", edit=True, unbind=True)
+    legs = ("thigh", "shin", "foot", "toe")
+    cmds.skinCluster([n for n in whole.names if not n.startswith(legs)], "body", tsb=True)
+    cmds.select(clear=True)
+    shirt = bend()
+    assert "shin_l" in shirt["joints"]["missing"] and "--role" not in shirt["next"], shirt
+    return "an unknown arm is named, and measured once its joints are given; a shirt has no legs"
 
 
 def scene_state() -> dict[str, Any]:

@@ -2,6 +2,8 @@
 
 `bmaya skin` reads, writes and edits the weights of a skinned mesh in one call, with numbers to check the result and pictures through `bmaya views`. Agents used to do this with `skinPercent` loops, `copySkinWeights` wrappers and numpy.
 
+`bmaya guide skin` has the order of work for a whole body, which joints hold each part of it, and when weights are not the cure.
+
 ## The report
 
 `bmaya skin [NAMES]` reports each mesh. With no names it takes the selected skinned meshes, or every skinned mesh in the scene.
@@ -107,7 +109,7 @@ How the weights are made:
 | `idle` | Joints that should hold flesh and got none: other bones run closer to it. Look at them. |
 | `issues` | What the skin report warns about, and joints the skeleton runs through but the skin does not have. |
 | `unreached` | Vertices with no flesh under them (thin fins, eyelashes). They follow their neighbours; a loose piece follows the nearest flesh. |
-| `next` | A command that bends one joint and draws the weights. Bend the others too before you trust the result. |
+| `next` | `--bend -o` for the extreme poses, and a command that bends one joint and draws its weights. |
 
 `--skip weapon_r,eye_l` names joints inside the body that must hold nothing; the joint above takes their flesh. `--max N` allows N influences per vertex (default 4).
 
@@ -273,7 +275,7 @@ In a groin leave out the joints of the other leg, as the list of joints says: th
 | `zone` | How many vertices got weights, how many were pinned, and how many of them each place of the body has. |
 | `bones` | The mean weight of each joint in the zone, before and after. |
 | `border` | The most weight that changes hands along one edge across the border (0 to 1), `was` and `now`, and along the edges just `outside`. Hand-made skins reach about 0.6 at an armpit. `others` are joints that hold the skin next to the zone and are not in `--bones`. `other_side` is the change where the zone meets skin of the other arm or leg, which is steep in a good skin too. `goes_over` says that the damage seems to go on there. |
-| `poses` | The poses of `--bend` before and after. `verdict` says outright whether a pose got worse, and counts those that are now worse than hand-made skins are. `score` is each place of the zone; `better` and `worse` list single measures, as `--against` does. |
+| `poses` | The poses of `--bend` before and after. `verdict` says whether the edit was worth it. `WORSE` with the pose that suffered most: undo it. `BETTER on the whole`: what it spoiled is less than half of what it mended, and both are named. Changes that stay within the usual of hand-made skins do not count. `score` is each place of the zone; `better` and `worse` list single measures, as `--against` does. |
 | `notes` | Where weight came from when the border could not say: see below. |
 | `next` | Undo and widen the zone, add a joint, or go on. |
 
