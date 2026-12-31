@@ -1,9 +1,15 @@
 ---
 id: TASK-91
 title: Порядок ретопологии и правки чужой формы
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:25:06Z'
+updated_date: '2026-12-31T16:22:42Z'
+field_updated_at:
+  status: '2026-12-31T16:22:42.471Z'
+  assignee: '2026-12-31T16:22:42.471Z'
+  content: '2026-12-31T16:22:42.471Z'
 labels:
   - guide
 milestone: m-8
@@ -15,6 +21,9 @@ ordinal: 88000
 workflow_history:
   - at: '2026-12-31T10:25:16Z'
     status: To Do
+  - at: '2026-12-31T16:22:42Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -33,3 +42,9 @@ workflow_history:
 - [ ] #6 `guide model` не сужает `zebra` до лица и кузова и называет порядок ретопологии
 - [ ] #7 Свежий агент на свободной модели проходит ретопологию по порядку: по журналу на последней версии есть сверка с исходником и `zebra`
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Раздел в guide model, строка в guide wrap, zebra для любой версии. По пробе навыка: views --compare рисует clay и zebra, --fit берёт одно место у обоих. Потом проба свежим агентом на свободной модели, когда будет TASK-95.
+<!-- SECTION:PLAN:END -->

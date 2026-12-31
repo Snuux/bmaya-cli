@@ -1,9 +1,15 @@
 ---
 id: TASK-92
 title: 'Порядок проверки рига: пределы контролов, а не только клипы'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:25:17Z'
+updated_date: '2026-12-31T16:24:04Z'
+field_updated_at:
+  status: '2026-12-31T16:24:04.959Z'
+  assignee: '2026-12-31T16:24:04.959Z'
+  content: '2026-12-31T16:24:04.959Z'
 labels:
   - animation
 milestone: m-8
@@ -15,6 +21,9 @@ ordinal: 89000
 workflow_history:
   - at: '2026-12-31T10:25:25Z'
     status: To Do
+  - at: '2026-12-31T16:24:04Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -32,3 +41,9 @@ workflow_history:
 - [ ] #5 Каждый шаг называет команду bmaya; где команды ещё нет, названа задача, которая её даст
 - [ ] #6 Свежий агент на подготовленном риге с вырванным суставом находит его до показа
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Порядок проверки рига в guide anim, строка в навыке ремесла; команды rig --limits, bones, diff --save. Проба свежим агентом на риге с вырванным суставом.
+<!-- SECTION:PLAN:END -->

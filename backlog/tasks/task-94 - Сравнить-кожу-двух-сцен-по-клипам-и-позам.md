@@ -1,9 +1,15 @@
 ---
 id: TASK-94
 title: Сравнить кожу двух сцен по клипам и позам
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:25:39Z'
+updated_date: '2026-12-31T16:23:12Z'
+field_updated_at:
+  status: '2026-12-31T16:23:12.808Z'
+  assignee: '2026-12-31T16:23:12.808Z'
+  content: '2026-12-31T16:23:12.808Z'
 labels:
   - skin
 milestone: m-8
@@ -14,6 +20,9 @@ ordinal: 91000
 workflow_history:
   - at: '2026-12-31T10:25:41Z'
     status: To Do
+  - at: '2026-12-31T16:23:12Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -30,3 +39,9 @@ workflow_history:
 - [ ] #4 Пара сцен, где кости совпали, а кожа съехала, даёт замечание
 - [ ] #5 Обе сцены остаются как были
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+diff --save FILE в одной сцене, diff --against FILE в другой: точки мешей по кадрам и позам, худшее место первым, лист рядом. Вторая сцена в текущую не открывается.
+<!-- SECTION:PLAN:END -->
