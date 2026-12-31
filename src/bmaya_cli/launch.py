@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from bmaya_cli.identity import agent_session
 from bmaya_cli.install import PACKAGED, default_maya_app_dir, installed_version
 from bmaya_cli.processes import pid_alive
 
@@ -25,6 +26,9 @@ MAYA_ENV = "BMAYA_MAYA"
 # The bridge of a Maya started here writes this into its session file as `launch`;
 # bmaya_bridge.registry has the same name.
 LAUNCH_ENV = "BMAYA_LAUNCH"
+# Tells a Maya with a window which `bmaya start --gui` started it: PID:AGENT:CLIENT, the pid of
+# this process. bmaya_bridge.ownership reads it and compares the pid with its parent's.
+LAUNCHED_BY_ENV = "BMAYA_LAUNCHED_BY"
 LOCK_SECONDS = 180.0
 STUCK_SECONDS = 3600.0
 LOCK_NAME = "launch.json"
@@ -177,12 +181,13 @@ class Launcher:
             json.dump(record, handle)
         return launch
 
-    def start_own(self) -> Launch:
-        """One more Maya, for `bmaya start`. It joins no launch and takes no lock, so two
-        calls at once start two."""
+    def start_own(self, client: str) -> Launch:
+        """One more Maya, for `bmaya start` of this client. It joins no launch and takes no
+        lock, so two calls at once start two."""
         # Called only for its refusal next to a Maya that hangs while starting.
         self.pending()
-        return self.spawn(self.command())
+        launched_by = f"{os.getpid()}:{agent_session()}:{client}" if self.mode == GUI else ""
+        return self.spawn(self.command(), launched_by)
 
     def release(self, launch: Launch) -> None:
         """Drops the lock once `launch` is over, unless the lock is another launch's."""
@@ -266,7 +271,7 @@ class Launcher:
             return command
         return headless_command(install, self.scene)
 
-    def spawn(self, command: list[str]) -> Launch:
+    def spawn(self, command: list[str], launched_by: str = "") -> Launch:
         logs = self.home / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         token = secrets.token_hex(8)
@@ -274,7 +279,7 @@ class Launcher:
         log = logs / f"launch-{time.strftime('%Y%m%d-%H%M%S')}-{token}.log"
         with open(log, "w", encoding="utf-8") as output:
             try:
-                process = spawn_detached(command, output, token)
+                process = spawn_detached(command, output, bridge_env(token, launched_by))
             except OSError as exc:
                 raise LaunchError(
                     f"Could not start Maya ({command[0]}): {exc}",
@@ -307,23 +312,28 @@ def headless_command(install: MayaInstall, scene: str = "") -> list[str]:
     return command
 
 
-def bridge_env(token: str) -> dict[str, str]:
+def bridge_env(token: str, launched_by: str = "") -> dict[str, str]:
     env = os.environ.copy()
     bridge = str(PACKAGED / "python")
     inherited = env.get("PYTHONPATH")
     env["PYTHONPATH"] = bridge + os.pathsep + inherited if inherited else bridge
     env[LAUNCH_ENV] = token
+    env.pop(LAUNCHED_BY_ENV, None)
+    if launched_by:
+        env[LAUNCHED_BY_ENV] = launched_by
     return env
 
 
-def spawn_detached(command: list[str], output: IO[str], token: str) -> "subprocess.Popen[bytes]":
+def spawn_detached(
+    command: list[str], output: IO[str], env: dict[str, str]
+) -> "subprocess.Popen[bytes]":
     # Maya outlives this command. An inherited stdout or stderr would keep the caller's pipe
     # open, and the shell that ran `bmaya` would wait for Maya to exit.
     options: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": output,
         "stderr": subprocess.STDOUT,
-        "env": bridge_env(token),
+        "env": env,
     }
     if sys.platform != "win32":
         return subprocess.Popen(command, start_new_session=True, **options)

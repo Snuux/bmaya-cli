@@ -49,7 +49,7 @@ A snapshot takes 0.03 s on the Zombie hand scene and 0.23 s on an 18.7 MB scene 
 
 ## Dropping the changes
 
-`bmaya stop`, `bmaya file new` and `bmaya file open` refuse a scene with unsaved changes. With `--discard` they drop them, when only the caller worked in the scene of a Maya without a window, and the result's `discarded` gives the counts and names of this comparison ([rules](sessions.md#dropping-your-own-unsaved-scene)).
+`bmaya stop`, `bmaya file new` and `bmaya file open` refuse a scene with unsaved changes. With `--discard` they drop them, when only the caller worked in the scene of a Maya without a window (`stop` also in a Maya the caller started with `--gui`), and the result's `discarded` gives the counts and names of this comparison ([rules](sessions.md#dropping-your-own-unsaved-scene)).
 
 ## Seeing a change
 

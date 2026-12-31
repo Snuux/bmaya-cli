@@ -54,12 +54,18 @@ class ClientTable:
         self._lock = threading.Lock()
         self._last_command: dict[str, float] = {}
         self._in_scene: set[str] = set()
+        self._agents: dict[str, set[str]] = {}
 
-    def touch(self, label: str) -> None:
+    def touch(self, label: str, agent: str = "") -> None:
         if not label:
             return
         with self._lock:
             self._last_command[label] = time.monotonic()
+            self._agents.setdefault(label, set()).add(agent)
+
+    def _is_caller(self, other: str, label: str, agent: str) -> bool:
+        """Another label is the caller too when only the caller's agent session has used it."""
+        return other == label or (bool(agent) and self._agents.get(other) == {agent})
 
     def count(self) -> int:
         now = time.monotonic()
@@ -68,11 +74,13 @@ class ClientTable:
                 1 for seen in self._last_command.values() if now - seen <= self.recent_seconds
             )
 
-    def others_recent(self, label: str) -> list[tuple[str, float]]:
+    def others_recent(self, label: str, agent: str = "") -> list[tuple[str, float]]:
         now = time.monotonic()
         with self._lock:
             ages = [
-                (other, now - seen) for other, seen in self._last_command.items() if other != label
+                (other, now - seen)
+                for other, seen in self._last_command.items()
+                if not self._is_caller(other, label, agent)
             ]
         recent = [(other, age) for other, age in ages if age <= self.recent_seconds]
         return sorted(recent, key=lambda item: item[1])
@@ -89,40 +97,49 @@ class ClientTable:
         with self._lock:
             self._in_scene = {client} if client and command != "scene_file" else set()
 
-    def others_in_scene(self, label: str) -> list[str]:
+    def others_in_scene(self, label: str, agent: str = "") -> list[str]:
         with self._lock:
-            return sorted(self._in_scene - {label})
+            return sorted(
+                other for other in self._in_scene if not self._is_caller(other, label, agent)
+            )
 
 
 _acting_client = ""
+_acting_agent = ""
 _acting_table: ClientTable | None = None
 
 
 @contextlib.contextmanager
-def acting(client: str, table: ClientTable | None) -> Iterator[None]:
+def acting(client: str, table: ClientTable | None, agent: str = "") -> Iterator[None]:
     """Marks whose command the main thread is running, for handlers that need to know."""
-    global _acting_client, _acting_table
-    previous = (_acting_client, _acting_table)
+    global _acting_client, _acting_agent, _acting_table
+    previous = (_acting_client, _acting_agent, _acting_table)
     _acting_client = client
+    _acting_agent = agent
     _acting_table = table
     try:
         yield
     finally:
-        _acting_client, _acting_table = previous
+        _acting_client, _acting_agent, _acting_table = previous
 
 
 def acting_client() -> str:
     return _acting_client
 
 
+def acting_agent() -> str:
+    """The caller's agent session, the same for every label it uses; empty when unknown."""
+    return _acting_agent
+
+
 def other_recent_clients() -> list[tuple[str, float]]:
     if _acting_table is None or not _acting_client:
         return []
-    return _acting_table.others_recent(_acting_client)
+    return _acting_table.others_recent(_acting_client, _acting_agent)
 
 
 def other_scene_clients() -> list[str]:
     """Other clients that ran a command since the scene was opened, made new or saved."""
     if _acting_table is None:
         return []
-    return _acting_table.others_in_scene(_acting_client)
+    return _acting_table.others_in_scene(_acting_client, _acting_agent)

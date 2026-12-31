@@ -1,3 +1,4 @@
+import hashlib
 import os
 import re
 import subprocess
@@ -7,6 +8,7 @@ CLIENT_ENV = "BMAYA_CLIENT"
 FALLBACK_LABEL = "cli"
 MAX_LABEL = 48
 MAX_DEPTH = 24
+AGENT_DIGITS = 16
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 # An agent session id from the environment names the agent better than any process does.
@@ -71,6 +73,16 @@ def client_label() -> str:
         return FALLBACK_LABEL
     pid, name = host
     return sanitize(f"{name}-{pid}") or FALLBACK_LABEL
+
+
+def agent_session() -> str:
+    """A short hash of the agent session in the environment, the same whatever label the agent
+    takes; empty when none is there."""
+    for variable, prefix in AGENT_SESSIONS:
+        session = os.environ.get(variable, "").strip()
+        if session:
+            return hashlib.sha256(f"{prefix}:{session}".encode()).hexdigest()[:AGENT_DIGITS]
+    return ""
 
 
 def host_process(table: ProcessTable, pid: int) -> tuple[int, str] | None:

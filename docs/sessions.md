@@ -40,6 +40,8 @@ The bridge needs to know which commands come from the same agent. The client lab
 
 So all commands of one agent share a label, and two agents get different ones. `bmaya sessions` shows yours as `client`.
 
+Each command also carries a short hash of the agent's session id, when there is one. With it `stop`, `file new` and `file open` know an agent that took a second label: its other label is not another client. Undo still goes by the label, so subagents with labels of their own don't undo each other's steps.
+
 ### Sharing one Maya
 
 Several agents can pick the same Maya. Commands still run one at a time, and the bridge keeps the agents out of each other's way:
@@ -52,7 +54,7 @@ Several agents can pick the same Maya. Commands still run one at a time, and the
 
 `--discard` on `bmaya stop`, `bmaya file new` and `bmaya file open` drops the unsaved changes of a scene that only the caller worked in. It is the safe part of `--force`, so an agent may use it without asking. It is refused:
 
-- in a Maya with a window: that scene is yours;
+- in a Maya with a window: that scene is yours. Only `bmaya stop` takes it there, in the Maya the same agent started ([below](#a-maya-with-a-window));
 - when another client ran any command in that Maya, a read included, since the scene was opened, made new or saved;
 - like the command without it, when another client ran a command there during the last 10 minutes.
 
@@ -82,7 +84,20 @@ There are no timers. A Maya without a window runs until you stop it:
 bmaya stop
 ```
 
-`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--discard`. It never closes a Maya that has a window; that one is yours to close. The result names the scene and says with `modified` whether unsaved changes were dropped.
+`stop` takes a session id if you don't mean your current Maya. Nothing asks about unsaved changes: `stop` refuses instead, so save with `bmaya file save` first or pass `--discard`. The refusal names what is unsaved. The result names the scene and says with `modified` whether unsaved changes were dropped.
+
+### A Maya with a window
+
+A Maya you opened is never closed by `bmaya stop`, with any option. Only an agent that started one with `bmaya start --gui` can close it, and only while it is still the agent's:
+
+- `bmaya start --gui` tells the new Maya who started it. The bridge believes that only when its own parent process is that very command, so a Maya opened from another Maya, or from a shell that has the same environment, counts as yours. A Maya that `BMAYA_AUTOSTART=gui` started counts as yours too.
+- Once you worked in its window, it is yours: a change, an undo or a selection made by hand, or a scene you opened, made new or saved there. Looking around with the camera leaves no trace and doesn't count.
+- Unsaved changes hold it, unless `--discard`. In a Maya with a window the modified flag alone is enough, since not every kind of change is compared.
+- While a dialog is open, `stop` is refused and names the dialog.
+
+It then quits without asking anything, which took 4 to 15 seconds here; `bmaya stop` waits up to 60 for the process to be gone.
+
+### A command that hangs
 
 `stop` waits for the command Maya is running. When that command hangs, end the process instead:
 

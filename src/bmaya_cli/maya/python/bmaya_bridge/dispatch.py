@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Any
 
-from bmaya_bridge import clients
+from bmaya_bridge import clients, lifecycle
 from bmaya_bridge.clients import ClientTable
 from bmaya_bridge.errors import (
     DIALOG_HINT,
@@ -62,6 +62,7 @@ class Job:
         params: dict[str, Any],
         undo_chunk: bool = True,
         uses: list[str] | None = None,
+        agent: str = "",
     ) -> None:
         self.request_id = request_id
         self.client = client
@@ -70,6 +71,7 @@ class Job:
         self.params = params
         self.undo_chunk = undo_chunk
         self.uses = uses
+        self.agent = agent
         self.started = ""
         self.begun = threading.Event()
         self.done = threading.Event()
@@ -120,11 +122,12 @@ class Dispatcher:
         wait: float | None = None,
         late_hint: str = WAIT_HINT,
         uses: list[str] | None = None,
+        agent: str = "",
     ) -> Job:
         """`wait` is how long the caller will wait for the reply, when less than the timeout;
         `late_hint` is what to tell it when the reply does not come by then."""
         seconds = self.timeout if wait is None else max(0.0, min(self.timeout, wait))
-        job = Job(request_id, client, command, handler, params, undo_chunk, uses)
+        job = Job(request_id, client, command, handler, params, undo_chunk, uses, agent)
         with self._queue_lock:
             self._queue.append(job)
         self._schedule(self._run_next)
@@ -197,10 +200,15 @@ class Dispatcher:
         job.begun.set()
         started = time.perf_counter()
         details = ""
+        window = lifecycle.launched_window()
         try:
-            self.journal.start(job.request_id, job.client, job.command, job.params, job.uses)
+            self.journal.start(
+                job.request_id, job.client, job.command, job.params, job.uses, job.agent
+            )
+            if window is not None:
+                window.before_command()
             self.clients.works_in_scene(job.client)
-            with clients.acting(job.client, self.clients):
+            with clients.acting(job.client, self.clients, job.agent):
                 if job.undo_chunk:
                     with self._undo_chunk(clients.chunk_name(job.client, job.command)):
                         job.result = job.handler(job.params)
@@ -216,6 +224,8 @@ class Dispatcher:
         finally:
             elapsed = (time.perf_counter() - started) * 1000
             try:
+                if window is not None:
+                    window.after_command()
                 self.journal.end(job.request_id, elapsed, job.ok, job.error, details)
             finally:
                 self._running = None

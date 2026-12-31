@@ -6,7 +6,7 @@ import struct
 import threading
 from typing import Any
 
-from bmaya_cli.identity import client_label
+from bmaya_cli.identity import agent_session, client_label
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +49,7 @@ class BridgeClient:
         self.port = port
         self.token = token
         self.label = label or default_client_label()
+        self.agent = agent_session()
         self.connect_timeout = connect_timeout
         self.read_timeout = read_timeout
         self._sock: socket.socket | None = None
@@ -77,6 +78,8 @@ class BridgeClient:
                     "command": command,
                     "params": params or {},
                 }
+                if self.agent:
+                    payload["agent"] = self.agent
                 if wait is not None:
                     payload["wait"] = wait
                 if uses:

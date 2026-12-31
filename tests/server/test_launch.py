@@ -41,7 +41,7 @@ def no_override(monkeypatch: pytest.MonkeyPatch) -> None:
 def spawned(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     commands: list[list[str]] = []
 
-    def fake_spawn(command: list[str], output: IO[str], token: str) -> FakeProcess:
+    def fake_spawn(command: list[str], output: IO[str], env: dict[str, str]) -> FakeProcess:
         commands.append(command)
         return FakeProcess(os.getpid())
 
@@ -162,6 +162,29 @@ def test_bridge_path_is_first_on_the_child_python_path(monkeypatch: pytest.Monke
     assert env[launch.LAUNCH_ENV] == "t0ken"
 
 
+def test_only_start_with_a_window_says_who_started_it(
+    tmp_path: Path, no_override: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environments: list[dict[str, str]] = []
+
+    def fake_spawn(command: list[str], output: IO[str], env: dict[str, str]) -> FakeProcess:
+        environments.append(env)
+        return FakeProcess(os.getpid())
+
+    monkeypatch.setattr(launch, "spawn_detached", fake_spawn)
+    monkeypatch.setenv(launch.LAUNCHED_BY_ENV, "1::inherited")
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "48d81738")
+    make_install(tmp_path / "apps", "Maya2027")
+    install(tmp_path / "maya")
+    roots = [tmp_path / "apps"]
+    Launcher(tmp_path / "one", "gui", roots, tmp_path / "maya").start_own("claude-1")
+    Launcher(tmp_path / "two", "gui", roots, tmp_path / "maya").start()
+    Launcher(tmp_path / "three", "headless", roots).start_own("claude-1")
+
+    starters = [env.get(launch.LAUNCHED_BY_ENV) for env in environments]
+    assert starters == [f"{os.getpid()}:{launch.agent_session()}:claude-1", None, None]
+
+
 def test_launch_without_an_install_explains(tmp_path: Path, no_override: None) -> None:
     launcher = Launcher(tmp_path / "home", search_roots=[tmp_path])
     with pytest.raises(LaunchError, match=launch.MAYA_ENV):
@@ -229,7 +252,7 @@ class FakeLauncher:
     def start(self) -> Launch:
         return self.launched(self.token)
 
-    def start_own(self) -> Launch:
+    def start_own(self, client: str) -> Launch:
         return self.launched("0wn")
 
     def launched(self, token: str) -> Launch:
@@ -340,7 +363,7 @@ class FakeMayas:
         self.commands: list[list[str]] = []
         self._lock = threading.Lock()
 
-    def spawn(self, command: list[str], output: IO[str], token: str) -> FakeProcess:
+    def spawn(self, command: list[str], output: IO[str], env: dict[str, str]) -> FakeProcess:
         with self._lock:
             self.commands.append(command)
             order = len(self.commands)
@@ -348,7 +371,7 @@ class FakeMayas:
         bridge = self.make_bridge(scene=scene)
         pid = 7000 + order
         delay = 0.3 - 0.1 * order
-        registered = {"launch": token}
+        registered = {"launch": env[launch.LAUNCH_ENV]}
         threading.Timer(delay, bridge.write_registry, (self.home, pid), registered).start()
         return FakeProcess(pid)
 

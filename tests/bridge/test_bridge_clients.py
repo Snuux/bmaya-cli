@@ -8,7 +8,7 @@ from bmaya_bridge import clients
 from bmaya_bridge.clients import MAYA_UI, ClientTable
 from bmaya_bridge.server import BridgeServer
 
-from .conftest import Client, UndoRecorder
+from .conftest import Client, UndoRecorder, read_journal
 
 
 def echo(params: dict[str, Any]) -> dict[str, Any]:
@@ -154,3 +154,43 @@ def test_a_command_counts_as_work_in_the_scene_once_it_runs(
     first.close()
     second.close()
     assert clients.other_scene_clients() == []
+
+
+def test_another_label_of_the_same_agent_session_is_the_caller() -> None:
+    table = ClientTable()
+    for label, agent in (("claude-1", "5e55"), ("second-name", "5e55"), ("codex-2", "")):
+        table.touch(label, agent)
+        table.works_in_scene(label)
+    assert [label for label, _ in table.others_recent("claude-1", "5e55")] == ["codex-2"]
+    assert table.others_in_scene("second-name", "5e55") == ["codex-2"]
+    assert table.others_in_scene("codex-2", "") == ["claude-1", "second-name"]
+
+
+def test_a_label_that_two_agent_sessions_used_stays_another_client() -> None:
+    table = ClientTable()
+    table.touch("artist", "0ther")
+    table.touch("artist", "5e55")
+    table.works_in_scene("artist")
+    assert [label for label, _ in table.others_recent("claude-1", "5e55")] == ["artist"]
+    assert table.others_in_scene("claude-1", "5e55") == ["artist"]
+
+
+def test_the_agent_session_comes_with_each_request(
+    make_bridge: Callable[..., BridgeServer],
+) -> None:
+    def who(params: dict[str, Any]) -> dict[str, Any]:
+        others = [label for label, _ in clients.other_recent_clients()]
+        return {"agent": clients.acting_agent(), "others": others}
+
+    bridge = make_bridge({"who": who})
+    first = Client(bridge.port, bridge.token, name="first", agent="5e55")
+    second = Client(bridge.port, bridge.token, name="second", agent="5e55")
+    old = Client(bridge.port, bridge.token, name="old-cli")
+    first.call("who")
+    assert second.call("who")["result"] == {"agent": "5e55", "others": []}
+    assert old.call("who")["result"] == {"agent": "", "others": ["second", "first"]}
+    for client in (first, second, old):
+        client.close()
+
+    starts = [record for record in read_journal(bridge.journal.path) if record["event"] == "start"]
+    assert [record.get("agent") for record in starts] == ["5e55", "5e55", None]
