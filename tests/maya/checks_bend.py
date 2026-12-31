@@ -215,7 +215,7 @@ def check_the_scene_stays() -> str:
 
     before = scene_state()
     cmds.file(modified=False)
-    found = bend(limit=100)
+    found = bend(limit=100, image=True)
     changed = cmds.file(query=True, modified=True)
     after = scene_state()
     cmds.autoKeyframe(state=False)

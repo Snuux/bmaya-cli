@@ -135,12 +135,12 @@ class Board:
     def pill_width(self, numbers: list[int]) -> float:
         return max(PILL, self.width(number_text(numbers), SMALL, True) + 11.0)
 
-    def pill(self, x: float, y: float, numbers: list[int]) -> None:
+    def pill(self, x: float, y: float, numbers: list[int], color: Color = ISSUE) -> None:
         """The numbers of issues in their color, `x` and `y` in the middle."""
         half = self.pill_width(numbers) / 2.0
         ring = Rect(x - half - 2, y - PILL / 2 - 2, x + half + 2, y + PILL / 2 + 2)
         self.fill(ring, (255, 255, 255, 235), PILL / 2 + 2)
-        self.fill(Rect(x - half, y - PILL / 2, x + half, y + PILL / 2), ISSUE, PILL / 2)
+        self.fill(Rect(x - half, y - PILL / 2, x + half, y + PILL / 2), color, PILL / 2)
         self.text(x, y + 4.5, number_text(numbers), SMALL, INK, bold=True, align="middle")
 
     def settled(self, spots: list[Spot], left: float, right: float) -> list[Spot]:

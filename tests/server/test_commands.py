@@ -739,7 +739,11 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--bend", "--prune"],
         ["skin", "a", "--bend", "--verts", "0"],
         ["skin", "a", "--bend", "--rebind"],
+        ["skin", "a", "--bend", "--size", "2880"],
+        ["skin", "a", "-o", "sheet.png"],
+        ["skin", "a", "--prune", "-o", "sheet.png"],
         ["skin", "a", "--fix", "elbow_l", "--bend"],
+        ["skin", "a", "--fix", "elbow_l", "-o", "sheet.png"],
         ["skin", "a", "--fix", "elbow_l", "--prune"],
         ["skin", "a", "b", "--fix", "elbow_l"],
         ["skin", "--fix", "elbow_l"],
@@ -766,6 +770,7 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--fold", "knee_l", "--width", "1", "--prune"],
         ["skin", "a", "--fold", "knee_l", "--width", "1", "--fix", "knee_l"],
         ["skin", "a", "--fold", "knee_l", "--save", "w.json"],
+        ["skin", "a", "--fold", "knee_l", "-o", "w.png"],
     ],
 )
 def test_skin_refuses_flags_that_do_not_go_together(
@@ -837,6 +842,8 @@ def test_skin_bend_sends_its_params_and_wants_the_file_told(
         "save": new.resolve().as_posix(),
         "against": old.resolve().as_posix(),
         "limit": 0,
+        "image": False,
+        "max_size": 0,
     }
     assert main(["skin", "other", "--bend", *files]) != 0
     assert "--save" in capsys.readouterr().err
@@ -861,6 +868,26 @@ def test_skin_check_sends_its_params_and_takes_no_edit(
         code, _, err = run(capsys, "skin", "body", *wrong)
         assert code == commands.EXIT_USAGE and "bmaya skin body --" in err
     assert len(bridge.requests) == sent
+
+
+def test_skin_bend_moves_the_sheet_where_it_is_wanted(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    drawn = tmp_path / "drawn.png"
+    drawn.write_bytes(PNG)
+    asked = []
+
+    def bend(params: dict[str, Any]) -> dict[str, Any]:
+        asked.append(params)
+        return {"path": str(drawn), "width": 2880, "height": 1620, "pictured": [1]}
+
+    one_maya(home, make_bridge, {"get_skin_bend": bend})
+    target = tmp_path / "out" / "sheet.png"
+    sheet = ["-o", str(target), "--size", "2880"]
+    code, out, _ = run(capsys, "skin", "body", "--bend", *sheet)
+    assert code == 0 and out["path"] == target.as_posix() and out["pictured"] == [1]
+    assert asked[0]["image"] is True and asked[0]["max_size"] == 2880
+    assert target.is_file() and not drawn.exists()
 
 
 def test_skin_fix_sends_the_zone_and_what_may_pull_it(
