@@ -111,7 +111,7 @@ def put_in(
         counts, corners = om.MFnMesh(dag_path(shape)).getVertices()
         skin = Skin(body, points, np.array(counts), np.array(corners))
         full = helperjoints.full_bends(skin, weights, sorted(bends))
-        skipped += [f"{kind}: full already, {volume:.0f} % volume" for kind, volume in full.items()]
+        skipped += [f"{kind}: {why}" for kind, why in full.items()]
         fresh = [(helper, there) for helper, there in fresh if there or helper.kind not in full]
     used = int((weights > skinweights.NO_WEIGHT).sum(axis=1).max())
     most = most or max(BUDGET, used)

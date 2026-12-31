@@ -71,6 +71,22 @@ def test_the_sides_of_a_place_share_out_its_skin() -> None:
     assert bendcheck.ways_from(skin, "spine") == {}
 
 
+def test_a_patch_on_one_side_of_a_hip_has_no_volume_to_lose() -> None:
+    whole, _ = measured(BODY, set())
+    off = BODY.points - whole.centre("hip_l")
+    gone = (np.linalg.norm(off, axis=1) < 3.0 * whole.radius["hip_l"]) & (off[:, 0] < 4.0)
+    owners = np.repeat(np.arange(len(BODY.counts)), BODY.counts)
+    kept = np.bincount(owners, gone[np.array(BODY.corners)]) == 0
+    patched = BODY._replace(
+        counts=np.array(BODY.counts)[kept].tolist(),
+        corners=np.array(BODY.corners)[kept[owners]].tolist(),
+    )
+    _, cells = measured(patched, {"leg_side"})
+    assert cells["hip_l", "leg_side"].volume is None
+    assert cells["hip_l", "leg_side"].stretch > 1.0
+    assert 50.0 < cells["hip_r", "leg_side"].volume < 110.0
+
+
 @pytest.mark.parametrize(("turn", "up"), [(BACKWARD, 1), (Z_UP, 2)])
 def test_a_body_that_faces_another_way_measures_the_same(turn: np.ndarray, up: int) -> None:
     poses = {"arm_up", "elbow_140", "forearm_roll_in", "fist", "squat", "head_turn"}
