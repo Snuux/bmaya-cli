@@ -31,3 +31,19 @@ def test_bad_items_explain_the_form(item: str) -> None:
 def test_infinite_numbers_stay_text() -> None:
     assert statespec.parse_value("inf") == "inf"
     assert statespec.parse_value("nan") == "nan"
+
+
+def test_row_labels_say_what_differs() -> None:
+    both = ["chest_ctrl.rx=20 arm.rx=30", "arm.rx=60 chest_ctrl.rx=20"]
+    assert statespec.row_labels(both) == ["arm.rx=30", "arm.rx=60"]
+    assert statespec.row_labels(["", "arm.rx=60"]) == ["as is", "arm.rx=60"]
+    # A row that holds nothing of its own would lose its name.
+    assert statespec.row_labels(["a.rx=1", "a.rx=1 b.rx=2"]) == ["a.rx=1", "a.rx=1 b.rx=2"]
+    assert statespec.row_labels(["a.rx=1"]) == ["a.rx=1"]
+
+
+def test_a_long_row_label_keeps_both_ends() -> None:
+    items = [f"spine_0{index}_ctrl.rx=30" for index in range(1, 7)]
+    label = statespec.row_labels([" ".join(items)])[0]
+    assert label == f"{items[0]} {items[1]} ... {items[-1]}"
+    assert len(label) <= statespec.ROW_LABEL

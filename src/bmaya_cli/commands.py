@@ -823,12 +823,12 @@ def cmd_anim(args: argparse.Namespace) -> int:
 def cmd_rig(args: argparse.Namespace) -> int:
     if not args.limits:
         held = args.at or args.with_values
-        if args.controls or args.limit or args.size or args.output or held:
+        if args.controls or args.size or args.output or held:
             raise usage(
-                "--controls, --limit, --size, --at, --with and -o go with --limits.",
+                "--controls, --size, --at, --with and -o go with --limits.",
                 "bmaya rig ROOT --limits -o limits.png",
             )
-        return forward(args, "get_rig_info", {"root": args.root})
+        return forward(args, "get_rig_info", {"root": args.root, "limit": args.limit})
     params = {
         "root": args.root,
         "controls": args.controls,

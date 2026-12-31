@@ -15,7 +15,6 @@ from bmaya_bridge.handlers._common import scaled
 from bmaya_bridge.projection import Vec
 
 MAX_ROWS = 8
-ROW_LABEL = 48
 
 Box = tuple[Vec, Vec]
 
@@ -24,12 +23,6 @@ class Row(NamedTuple):
     label: str
     sets: list[tuple[str, object]]
     frame: float | None
-
-
-def row_label(text: str) -> str:
-    if len(text) <= ROW_LABEL:
-        return text
-    return text[: ROW_LABEL - 3] + "..."
 
 
 def plan_rows(params: dict[str, Any]) -> list[Row]:
@@ -49,10 +42,13 @@ def plan_rows(params: dict[str, Any]) -> list[Row]:
             f"{len(texts)} rows are more than the {MAX_ROWS} a sheet holds.",
             hint="Split them over two `bmaya views` calls.",
         )
-    rows = [
-        Row(row_label(text.strip() or "as is"), statespec.parse_row(text), None) for text in texts
+    if not texts:
+        return [Row("", [], None)]
+    labels = statespec.row_labels(texts)
+    return [
+        Row(label, statespec.parse_row(text), None)
+        for label, text in zip(labels, texts, strict=True)
     ]
-    return rows or [Row("", [], None)]
 
 
 def read_points(shape: str) -> list[Vec]:

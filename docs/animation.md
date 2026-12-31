@@ -45,6 +45,7 @@ Keys stay where they are when a clip moves: `--set` changes the range, not the a
 | `pop` | A node moves or turns in one frame far more than in the frames around it. |
 | `flip` | A node turns 90° or more in one frame. |
 | `loop_pose`, `loop_speed` | With `--loop`: the last frame does not repeat the first pose, or the motion does not continue smoothly through the seam. Measured relative to the common parent. |
+| `bone_length` | A joint slides on its parent, so the bone changes its length from `min` to `max` (`share` of the usual one); `why` names what moves it. Left out: a limb that stretches as a whole (the bone before or after grows by the same share), a scale, hips over a root, twist and helper joints, props, everything on the head. |
 | `foot_slide` | With `--contacts`: a foot slips while its sole is on the ground, by `slide`. For a cycle in place the planted feet share a treadmill speed, which is subtracted and reported as `treadmill_speed`. |
 | `below_ground` | With `--contacts`: a node under `--ground` (default 0). |
 | `euler_jump` | A rotate curve changes by more than 180° between two keys. The issue carries the `cmds.filterCurve` call that fixes it. |
@@ -150,7 +151,12 @@ On the sheet the sample is blue, under the red of the clip: a line for one, a ra
 
 ## Rigs
 
-`bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets.
+`bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets. Each list is cut at 10 to 60 entries; `--limit N` lists N of everything.
+
+Two fields come before the lists:
+
+- `issues`: the end of an IK chain that a constraint moves as well, then where the left side differs from the right in what drives a joint or an IK handle (`hand_l is driven in translate and rotate by a parentConstraint to arm_l_ctrl; hand_r in rotate by an orientConstraint to arm_r_ctrl`) or in what can be keyed on a control.
+- `handover`: what is left to do before somebody animates the rig. `master` is the control that takes all others along, `no_master` lists those that stand side by side; `not_at_zero` controls without keys that have a value; `scaled` nodes with a scale other than 1; `unlocked` on how many controls scale and visibility can be keyed; `dead_attributes` added attributes that drive nothing; `inside_the_mesh` controls whose curve is inside the skin all round, where nobody can click them.
 
 `bmaya rig [ROOT] --limits -o limits.png` tests what a finished clip does not show: what the rig does when a control is pulled further than the limb can follow.
 

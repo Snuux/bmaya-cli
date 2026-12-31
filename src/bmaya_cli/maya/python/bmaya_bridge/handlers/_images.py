@@ -109,7 +109,7 @@ def draw_label(painter: QPainter, label: str, place: QRect, image: QImage) -> No
     gui = qt_gui()
     core = qt_core()
     metrics = painter.fontMetrics()
-    label = metrics.elidedText(label, core.Qt.ElideLeft, place.width() - 2 * LABEL_GAP - 20)
+    label = metrics.elidedText(label, core.Qt.ElideMiddle, place.width() - 2 * LABEL_GAP - 20)
     chip = core.QRectF(
         place.x() + LABEL_GAP,
         place.y() + LABEL_GAP,

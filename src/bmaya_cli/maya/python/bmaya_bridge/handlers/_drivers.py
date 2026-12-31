@@ -6,7 +6,7 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge.handlers._common import listing, rnd, source_of
+from bmaya_bridge.handlers._common import few, listing, rnd, source_of
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
 DRIVEN_CURVES = ("animCurveUL", "animCurveUA", "animCurveUU", "animCurveUT")
@@ -203,13 +203,26 @@ def said(found: dict[str, Any]) -> str:
     if found["kind"] == "driven key":
         return "a driven key on " + ", ".join(found.get("by") or [found["curve"]])
     if found["kind"] == "constraint":
-        return f"a {found['type']}"
+        article = "an" if found["type"][0] in "aeiou" else "a"
+        return f"{article} {found['type']}"
     if found["kind"] == "network":
         reads = found.get("from")
         return "a node network" + (" reading " + ", ".join(reads[:2]) if reads else "")
     if found["kind"] == "connection":
         return found["from"]
     return f"an {found['kind']}"
+
+
+def driver_of(path: str, kind: str) -> str:
+    """What sets a node's translate, rotate or scale, other than keys of its own; "" for nothing."""
+    for plug in (f"{path}.{kind}", *(f"{path}.{kind}{axis}" for axis in "XYZ")):
+        found = describe(plug) if cmds.objExists(plug) else None
+        if found and found["kind"] != "keys":
+            text = said(found)
+            if found["kind"] == "constraint":
+                text += " to " + few(found["targets"], 3)
+            return text
+    return ""
 
 
 def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list[str]:
