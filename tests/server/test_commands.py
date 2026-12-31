@@ -327,6 +327,31 @@ def test_relative_paths_are_resolved_where_the_command_runs(
     assert code == commands.EXIT_ERROR and "older bmaya bridge" in err
 
 
+def test_a_json_file_is_a_mesh_file(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    one_maya(home, make_bridge, {**echo("export_mesh"), **echo("import_mesh")})
+    monkeypatch.chdir(tmp_path)
+    here = tmp_path.resolve().as_posix()
+    saved = run(capsys, "export", "body.json", "body", "head")[1]["got"]
+    assert saved == {"path": f"{here}/body.json", "names": "body,head", "selection_only": False}
+    loaded = run(capsys, "file", "import", "body.json", "--onto", "body")[1]["got"]
+    assert loaded == {"path": f"{here}/body.json", "onto": "body"}
+    for argv in (
+        ["export", "body.json", "--preset", "godot"],
+        ["export", "body.json", "--clips"],
+        ["file", "import", "a.fbx", "--onto", "body"],
+        ["file", "open", "body.json", "--onto", "body"],
+        ["file", "import", "body.json", "--namespace", "src"],
+    ):
+        code, _, err = run(capsys, *argv)
+        assert code == commands.EXIT_USAGE and "error:" in err, argv
+
+
 def test_exec_takes_code_from_argument_file_or_stdin(
     home: Path,
     make_bridge: BridgeFactory,

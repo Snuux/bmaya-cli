@@ -1809,7 +1809,7 @@ def build_parser() -> argparse.ArgumentParser:
         "FILE.json writes the named meshes (all without names) as data that plain Python\n"
         "reads: points, faces, UV sets, hard edges, materials and blend shapes, with vertex\n"
         "numbers as in Maya; a deformed mesh is saved as it is under its deformers, and skin\n"
-        "weights stay out (`bmaya skin --save`).\n"
+        "weights stay out (`bmaya skin --save`). `bmaya file import` reads it back.\n"
         "--game-exporter exports the way the scene's Game Exporter nodes are set up, like\n"
         "their Export button: their paths, sets and presets, a file per clip with one take\n"
         "each. Without a NODE it runs every node in the scene; --clip NAME runs one clip.\n"
@@ -1934,7 +1934,12 @@ def build_parser() -> argparse.ArgumentParser:
         "and an FBX is added beside nodes of the same name instead of merged into them.\n"
         ".glb and .gltf go through maya-glb-io (`bmaya install --gltf`), with the file's\n"
         "transforms kept as they are and each animation as a clip (a bookmark), laid out one\n"
-        "after another when they overlap; `bmaya undo` takes a glTF import back.\n\n"
+        "after another when they overlap; `bmaya undo` takes a glTF import back.\n"
+        ".json is a mesh data file (`bmaya export FILE.json MESH`): its meshes are made at\n"
+        "their places, with UVs, hard edges, materials and blend shapes, in this scene's unit\n"
+        "and up axis. --onto MESH writes its points and UVs into MESH instead, which needs the\n"
+        "same faces; a deformed mesh takes them in its rest shape and keeps its skin,\n"
+        "materials and history. The whole file is checked first; `bmaya undo` takes it back.\n\n"
         "status says what changed since the scene was last opened, created or saved, in this\n"
         "Maya or by the user in its window: nodes `added`, `deleted` and `renamed`, and\n"
         "`changed` nodes with what changed (points, uvs, materials, translate, keys, path,\n"
@@ -1950,6 +1955,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya file import props/crate.fbx",
             "bmaya file import downloads/hero.fbx --namespace src",
             "bmaya file import downloads/robot.glb",
+            "bmaya file import work/body.json                  # new meshes from data",
+            "bmaya file import work/body.json --onto body      # same topology, keeps the skin",
             "bmaya file new",
             "bmaya file new --discard          # drop your own unsaved scene",
         ),
@@ -1969,6 +1976,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     file.add_argument(
         "--namespace", default="", metavar="NS", help="import: put the new nodes under NS:"
+    )
+    file.add_argument(
+        "--onto",
+        default="",
+        metavar="MESH",
+        help="import FILE.json: update this mesh's points and UVs, same topology",
     )
 
     undo = add(

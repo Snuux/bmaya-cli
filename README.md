@@ -100,7 +100,7 @@ If a `note:` line says a Maya was started for you, save with `bmaya file save PA
 | UVs and edge flow | `uv` `topo` | [UVs and textures](docs/uv.md), [Topology](docs/topology.md) |
 | Skin and skeleton | `skin` `bones` `rig` `transfer` | [Skin weights](docs/skin.md), [Skeletons and mirroring](docs/skeleton.md) |
 | Animate | `anim` `clip` `motion` | [Animation](docs/animation.md) |
-| Export | `export` `inspect` | [Export](docs/export.md): FBX presets for Unity, Unreal and Godot, glTF, the Game Exporter |
+| Export | `export` `inspect` | [Export](docs/export.md): FBX presets for Unity, Unreal and Godot, glTF, the Game Exporter, meshes as JSON for Python |
 | Run Maya | `status` `sessions` `use` `start` `stop` `doctor` `logs` | [Sessions](docs/sessions.md), [Troubleshooting](docs/troubleshooting.md) |
 
 Pictures are PNG files an agent opens and reads: viewport shots and contact sheets, a model from several sides, skin weights, UV layouts, edge loops, animation curves, a sheet that measures a walk or a punch. Checks answer with numbers and a list of `issues`. Exports are read back from disk and compared with the scene.

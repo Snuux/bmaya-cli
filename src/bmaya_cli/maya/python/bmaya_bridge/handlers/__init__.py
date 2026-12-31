@@ -17,6 +17,7 @@ from bmaya_bridge.handlers import (
     game_export,
     lod,
     mesh,
+    meshload,
     meshsave,
     mirror,
     modeling,
@@ -124,6 +125,7 @@ COMMANDS: dict[str, Handler] = {
     "edit_clip": clips.edit_clip,
     "scene_file": scene.scene_file,
     "import_gltf": scene.import_gltf,
+    "import_mesh": meshload.import_mesh,
     "undo": scene.undo,
     "stop": scene.stop,
 }

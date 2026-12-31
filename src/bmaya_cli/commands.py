@@ -1118,6 +1118,13 @@ def cmd_file(args: argparse.Namespace) -> int:
         return forward(args, "scene_status", {})
     if args.namespace and args.action != "import":
         raise usage("--namespace goes with import.", "bmaya file import FILE.fbx --namespace src")
+    suffix = Path(args.path).suffix.lower()
+    mesh_data = args.action == "import" and suffix == ".json"
+    if args.onto and not mesh_data:
+        raise usage(
+            "--onto goes with the import of a .json mesh file.",
+            "bmaya file import FILE.json --onto MESH",
+        )
     params = {
         "action": args.action,
         "path": absolute(args.path) if args.path else "",
@@ -1125,7 +1132,14 @@ def cmd_file(args: argparse.Namespace) -> int:
         "discard": args.discard,
         "namespace": args.namespace,
     }
-    if args.action == "import" and Path(args.path).suffix.lower() in (".glb", ".gltf"):
+    if mesh_data:
+        if args.namespace:
+            raise usage(
+                "A mesh file is imported without a namespace.",
+                "--namespace works for .ma, .mb, .fbx and .obj.",
+            )
+        return forward(args, "import_mesh", {"path": params["path"], "onto": args.onto})
+    if args.action == "import" and suffix in (".glb", ".gltf"):
         if args.namespace:
             raise usage(
                 "A glTF import keeps the names of the file, without a namespace.",

@@ -64,6 +64,24 @@ Maya's FBX plugin keeps baking at the frame rate of an earlier export in the sam
 
 `bmaya file import FILE` adds a `.ma`, `.mb`, `.fbx` or `.obj` file to the scene (glTF: see below) and lists its new top nodes in `imported`. It loads the FBX plug-in when needed. `--namespace NS` puts every node it brings under `NS:`; when the scene has `NS` already, also as a namespace left behind by locked nodes after `file new`, it takes `NS1`, `NS2`, as Maya does, and `namespace` in the result is the one used. For FBX this matters twice: Maya's FBX importer ignores the `-namespace` flag, and its default merge mode takes over nodes with the same names instead of adding new ones. With `--namespace`, bmaya imports the FBX into that namespace in add mode, then puts the current namespace and the import mode back. Without it, an FBX import behaves as Maya's own.
 
+## Mesh data file
+
+`bmaya export FILE.json [NAME ...]` writes the named meshes (all of them without names, `--selection` for the selected ones) as plain JSON, for work done in Python outside Maya. `bmaya file import FILE.json` makes the meshes; `bmaya file import FILE.json --onto MESH` writes the file's points and UVs into a mesh that has the same faces, and names the first difference when it has not.
+
+| Field of `meshes[i]` | |
+|---|---|
+| `name`, `matrix` | the transform's name; its world matrix, 4x4 row by row: `world = [x y z 1] @ matrix` |
+| `points` | object space, in `unit`; with `rest: true` as they are under the deformers |
+| `faces` | a vertex list per face, numbered as in Maya |
+| `uv_sets`, `uv_current` | per set `name`, `uvs`, and per face the UV ids of its corners (empty for a face without UVs) |
+| `hard_edges` | pairs of vertices |
+| `materials`, `face_materials` | `name` with `color` (on screen, 0 to 1) or `texture`; a material index per face, -1 for none |
+| `blend_shapes` | per node `targets`: `name`, `weight`, `verts`, `offsets` in object space |
+
+The top level has `format` (`bmaya-mesh`), `version`, `unit` and `up`. An import converts units; a new mesh is turned to the scene's up axis through its transform, `--onto` takes the points as they are. A material the scene already has under that name is used as it is, else a lambert is made. The whole file is checked before the scene is touched, and `bmaya undo` takes a load back.
+
+Not in the file, and named in `issues` when a mesh has it: skin weights (`bmaya skin NAME --save`), deformers other than blend shapes, in-between targets, colour sets, locked normals and creases. Faces with holes are refused. A new mesh stands at the world root, and Maya numbers its edges anew.
+
 ## Reading a file
 
 `bmaya inspect FILE` reads binary `.fbx` (7.1 and newer), `.glb` and `.gltf` without Maya: unit, up axis, fps, meshes with counts, UV sets, materials and skin, the skeleton with world positions at bind time (`--axes` adds each joint's axes), takes with frame ranges and curve counts, and textures with whether they are found by their path, relative to the file or next to it. Each mesh also has `distinct`, the vertices an engine makes (corners that differ in position, normal, UVs or colours; glTF tangents left out), `flat`, the triangles whose corners all share one normal as hard edges shade them (`normals: false` instead when the file has none), and `color_sets` when it has vertex colours. An FBX shares points, so `distinct` is at least `verts` there; a glTF whose `distinct` is more than 10% below `verts` repeats vertices instead of sharing them, which an engine keeps. `issues` lists empty meshes, unweighted vertices, such repeated glTF vertices, joint names used twice, keys baked between the file's frames and missing textures. A glTF stores no frame rate: `fps` there is read from the spacing of the keys (`fps_from: keys`), so a file with only a few keys left after reduction can show a lower rate and fewer frames than the scene had; the seconds are right. The check after `bmaya export` uses the scene's rate.
