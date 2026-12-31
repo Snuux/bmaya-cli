@@ -4,6 +4,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -41,6 +42,11 @@ KILL_RECORD_WAIT = 0.5
 KILL_RECORD_POLL = 0.05
 # A path of only these characters needs no quotes in any shell.
 PLAIN_PATH = re.compile(r"[\w./:~+-]+")
+COMMAND_LATER = "Run the command again in about 15 seconds; `bmaya sessions` shows when it is up."
+START_LATER = (
+    "Do not run `bmaya start` again: it would start one more Maya. `bmaya sessions` shows "
+    "this one once it is up; make it yours with `bmaya use ID`."
+)
 
 
 def quoted(text: str) -> str:
@@ -78,6 +84,8 @@ class Session:
     headless: bool = False
     started: str = ""
     dialog: str = ""
+    # The token of the `bmaya` launch that started this Maya; empty when the user opened it.
+    launch: str = ""
 
     @property
     def scene_name(self) -> str:
@@ -210,8 +218,8 @@ class SessionManager:
                 "Starting Maya is not set up for this command.",
                 logged="starting Maya is not set up",
             )
-        known = {session.id for session in self.discover()}
-        session = self._await(self._launch(), known, wait)[0]
+        launch = self._launch(self.launcher.start_own)
+        session = self._await(launch, wait, START_LATER)[0]
         self.current = session.id
         self._remember()
         return session
@@ -222,28 +230,27 @@ class SessionManager:
                 self._no_session_message(),
                 logged="no Maya is running",
             )
-        sessions = self._await(self._launch(), set(), self.launch_wait)
+        launch = self._launch(self.launcher.start)
+        sessions = self._await(launch, self.launch_wait, COMMAND_LATER)
         self.autostarted = sessions[0]
         return sessions
 
-    def _launch(self) -> Launch:
-        assert self.launcher is not None
+    def _launch(self, start: Callable[[], Launch]) -> Launch:
         try:
-            return self.launcher.start()
+            return start()
         except LaunchError as exc:
             raise SessionError(str(exc), logged=exc.logged) from exc
 
-    def _await(self, launch: Launch, known: set[str], wait: float) -> list[Session]:
+    def _await(self, launch: Launch, wait: float, later: str) -> list[Session]:
         assert self.launcher is not None
         deadline = time.monotonic() + wait
         while time.monotonic() < deadline:
-            # Compared by id, not by the launched pid: `maya` is a wrapper script on some systems.
-            fresh = [session for session in self.discover() if session.id not in known]
-            if fresh:
-                self.launcher.clear()
-                return fresh
+            started = self._started(launch)
+            if started:
+                self.launcher.release(launch)
+                return started
             if not launch.alive():
-                self.launcher.clear()
+                self.launcher.release(launch)
                 where = f" Its output is in {launch.log}." if launch.log else ""
                 raise SessionError(
                     f"Maya ({launch.describe()}) was started but exited before the bridge came "
@@ -251,10 +258,17 @@ class SessionManager:
                     logged="Maya exited before the bridge came up",
                 )
             time.sleep(LAUNCH_POLL)
-        raise MayaStarting(
-            f"Maya is starting ({launch.describe()}) and is not ready yet. "
-            "Run the command again in about 15 seconds; `bmaya sessions` shows when it is up."
-        )
+        raise MayaStarting(f"Maya is starting ({launch.describe()}) and is not ready yet. {later}")
+
+    def _started(self, launch: Launch) -> list[Session]:
+        """The Maya of this launch, by the token it was started with: not by the launched pid,
+        `maya` is a wrapper script on some systems, and not any new one, another caller's
+        `bmaya start` may come up meanwhile."""
+        sessions = self.discover()
+        if not launch.token:
+            # Joined before the lock named its launch. No Maya ran then, so any will do.
+            return sessions
+        return [session for session in sessions if session.launch == launch.token]
 
     def call(self, command: str, params: dict[str, Any]) -> dict[str, Any]:
         return self.call_session(command, params)[1]
@@ -447,6 +461,7 @@ class SessionManager:
             busy=False,
             headless=bool(data.get("headless", False)),
             started=str(data.get("started", "")),
+            launch=str(data.get("launch", "")),
         )
         probe = self._ping_client(port, token)
         try:

@@ -328,6 +328,7 @@ class BridgeServer:
                 "scene": self.scene,
                 "started": self._started,
                 "headless": self.headless,
+                "launch": os.environ.get(registry.LAUNCH_ENV, ""),
             }
         )
 

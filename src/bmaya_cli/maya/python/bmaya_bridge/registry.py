@@ -5,6 +5,9 @@ import os
 from pathlib import Path
 from typing import Any
 
+# Set by the bmaya command that started this Maya, so that it knows its own among several.
+LAUNCH_ENV = "BMAYA_LAUNCH"
+
 
 def home() -> Path:
     override = os.environ.get("BMAYA_HOME")

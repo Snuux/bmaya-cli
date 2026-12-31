@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -21,11 +22,14 @@ OFF = "off"
 MODES = (HEADLESS, GUI, OFF)
 MODE_ENV = "BMAYA_AUTOSTART"
 MAYA_ENV = "BMAYA_MAYA"
+# The bridge of a Maya started here writes this into its session file as `launch`;
+# bmaya_bridge.registry has the same name.
+LAUNCH_ENV = "BMAYA_LAUNCH"
 LOCK_SECONDS = 180.0
 STUCK_SECONDS = 3600.0
 LOCK_NAME = "launch.json"
 LOGS_KEPT = 30
-LAUNCH_LOG = re.compile(r"^launch-\d{8}-\d{6}\.log$")
+LAUNCH_LOG = re.compile(r"^launch-\d{8}-\d{6}(-[0-9a-f]+)?\.log$")
 LAUNCHED_PID = re.compile(r"^bmaya started this Maya as pid (\d+)$", re.MULTILINE)
 VERSION = re.compile(r"maya(\d{4}(?:\.\d+)?)$", re.IGNORECASE)
 
@@ -55,6 +59,7 @@ class Launch:
     pid: int
     mode: str
     log: Path | None = None
+    token: str = ""
 
     def alive(self) -> bool:
         return self.pid <= 0 or pid_alive(self.pid)
@@ -146,17 +151,11 @@ class Launcher:
         return self.home / LOCK_NAME
 
     def start(self) -> Launch:
+        """A Maya for commands that found none: a launch under way is joined, not doubled."""
         pending = self.pending()
         if pending is not None:
             return pending
-        install = find_maya(self._search_roots)
-        if install is None:
-            raise LaunchError(
-                "No Maya installation was found to start. "
-                f"Set {MAYA_ENV} to the Maya install folder, or open Maya yourself.",
-                logged="no Maya installation found",
-            )
-        command = self.command(install)
+        command = self.command()
         self.home.mkdir(parents=True, exist_ok=True)
         try:
             lock = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -164,28 +163,52 @@ class Launcher:
             return self.pending() or Launch(0, self.mode)
         try:
             launch = self.spawn(command)
-        except OSError as exc:
+        except LaunchError:
             os.close(lock)
             self.clear()
-            raise LaunchError(
-                f"Could not start Maya ({command[0]}): {exc}", logged="Maya could not be started"
-            ) from exc
+            raise
         with os.fdopen(lock, "w", encoding="utf-8") as handle:
-            json.dump({"pid": launch.pid, "mode": launch.mode, "log": str(launch.log)}, handle)
-        logger.info("started Maya (%s): %s", launch.describe(), " ".join(command))
+            record = {
+                "pid": launch.pid,
+                "mode": launch.mode,
+                "log": str(launch.log),
+                "token": launch.token,
+            }
+            json.dump(record, handle)
         return launch
+
+    def start_own(self) -> Launch:
+        """One more Maya, for `bmaya start`. It joins no launch and takes no lock, so two
+        calls at once start two."""
+        # Called only for its refusal next to a Maya that hangs while starting.
+        self.pending()
+        return self.spawn(self.command())
+
+    def release(self, launch: Launch) -> None:
+        """Drops the lock once `launch` is over, unless the lock is another launch's."""
+        locked = self.locked()
+        if locked is not None and locked.token == launch.token:
+            self.clear()
+
+    def locked(self) -> Launch | None:
+        try:
+            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
+            log = Path(str(data["log"]))
+            return Launch(int(data["pid"]), str(data["mode"]), log, str(data["token"]))
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError, KeyError, TypeError):
+            # Another command created the lock a moment ago and has not written it yet.
+            return Launch(0, self.mode)
 
     def pending(self) -> Launch | None:
         try:
             age = time.time() - self.lock_path.stat().st_mtime
         except OSError:
             return None
-        try:
-            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
-            launch = Launch(int(data["pid"]), str(data["mode"]), Path(str(data["log"])))
-        except (OSError, ValueError, KeyError, TypeError):
-            # Another command created the lock a moment ago and has not written the pid yet.
-            launch = Launch(0, self.mode)
+        launch = self.locked()
+        if launch is None:
+            return None
         if not launch.alive() or age > (LOCK_SECONDS if launch.pid <= 0 else STUCK_SECONDS):
             self.clear()
             return None
@@ -220,7 +243,14 @@ class Launcher:
         except OSError:
             pass
 
-    def command(self, install: MayaInstall) -> list[str]:
+    def command(self) -> list[str]:
+        install = find_maya(self._search_roots)
+        if install is None:
+            raise LaunchError(
+                "No Maya installation was found to start. "
+                f"Set {MAYA_ENV} to the Maya install folder, or open Maya yourself.",
+                logged="no Maya installation found",
+            )
         if self.mode == GUI:
             app_dir = self._maya_app_dir or default_maya_app_dir()
             if installed_version(app_dir) is None:
@@ -239,12 +269,22 @@ class Launcher:
     def spawn(self, command: list[str]) -> Launch:
         logs = self.home / "logs"
         logs.mkdir(parents=True, exist_ok=True)
-        log = logs / f"launch-{time.strftime('%Y%m%d-%H%M%S')}.log"
+        token = secrets.token_hex(8)
+        # The token keeps two launches of one second out of one file.
+        log = logs / f"launch-{time.strftime('%Y%m%d-%H%M%S')}-{token}.log"
         with open(log, "w", encoding="utf-8") as output:
-            process = spawn_detached(command, output)
+            try:
+                process = spawn_detached(command, output, token)
+            except OSError as exc:
+                raise LaunchError(
+                    f"Could not start Maya ({command[0]}): {exc}",
+                    logged="Maya could not be started",
+                ) from exc
             output.write(f"bmaya started this Maya as pid {process.pid}\n")
         prune_logs(logs)
-        return Launch(process.pid, self.mode, log)
+        launch = Launch(process.pid, self.mode, log, token)
+        logger.info("started Maya (%s): %s", launch.describe(), " ".join(command))
+        return launch
 
 
 def prune_logs(directory: Path, keep: int = LOGS_KEPT) -> None:
@@ -267,22 +307,23 @@ def headless_command(install: MayaInstall, scene: str = "") -> list[str]:
     return command
 
 
-def bridge_env() -> dict[str, str]:
+def bridge_env(token: str) -> dict[str, str]:
     env = os.environ.copy()
     bridge = str(PACKAGED / "python")
     inherited = env.get("PYTHONPATH")
     env["PYTHONPATH"] = bridge + os.pathsep + inherited if inherited else bridge
+    env[LAUNCH_ENV] = token
     return env
 
 
-def spawn_detached(command: list[str], output: IO[str]) -> "subprocess.Popen[bytes]":
+def spawn_detached(command: list[str], output: IO[str], token: str) -> "subprocess.Popen[bytes]":
     # Maya outlives this command. An inherited stdout or stderr would keep the caller's pipe
     # open, and the shell that ran `bmaya` would wait for Maya to exit.
     options: dict[str, Any] = {
         "stdin": subprocess.DEVNULL,
         "stdout": output,
         "stderr": subprocess.STDOUT,
-        "env": bridge_env(),
+        "env": bridge_env(token),
     }
     if sys.platform != "win32":
         return subprocess.Popen(command, start_new_session=True, **options)

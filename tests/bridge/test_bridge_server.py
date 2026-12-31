@@ -284,7 +284,10 @@ def test_two_clients_are_served_concurrently(make_bridge: Callable[..., BridgeSe
     assert replies["second"]["result"]["echo"] == {"n": 2}
 
 
-def test_registry_file_lifecycle(home: Path, journal: Journal) -> None:
+def test_registry_file_lifecycle(
+    home: Path, journal: Journal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(registry.LAUNCH_ENV, "t0ken")
     bridge = BridgeServer(journal, commands=dict, maya_version="2027", scene="C:/a.ma")
     port = bridge.start()
     assert bridge.start() == port
@@ -297,6 +300,7 @@ def test_registry_file_lifecycle(home: Path, journal: Journal) -> None:
     assert info["maya_version"] == "2027"
     assert info["scene"] == "C:/a.ma"
     assert info["started"]
+    assert info["launch"] == "t0ken"
     bridge.set_scene("C:/b.ma", "scene_opened")
     assert json.loads(path.read_text(encoding="utf-8"))["scene"] == "C:/b.ma"
     bridge.stop()

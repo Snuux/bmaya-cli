@@ -27,7 +27,7 @@ State lives in `~/.bmaya/` (set `BMAYA_HOME` to move it):
   shots/                               screenshots taken without -o
   logs/<YYYYMMDD-HHMMSS>-<pid>.log     command journal, one JSON object per line
   logs/<same-name>.crash.log           faulthandler output
-  logs/launch-<time>.log               output of a Maya that bmaya started (the 30 newest)
+  logs/launch-<time>-<id>.log          output of a Maya that bmaya started (the 30 newest)
   logs/refused.log                     calls refused before they reached a Maya
   logs/usage.json                      counts per day from deleted journals
 ```

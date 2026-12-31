@@ -97,7 +97,9 @@ class FakeBridge:
                 pass
             conn.close()
 
-    def write_registry(self, home: Path, pid: int, started: str = "2026-11-12T10:00:00") -> Path:
+    def write_registry(
+        self, home: Path, pid: int, started: str = "2026-11-12T10:00:00", launch: str = ""
+    ) -> Path:
         sessions = home / "sessions"
         sessions.mkdir(parents=True, exist_ok=True)
         path = sessions / f"{pid}.json"
@@ -111,6 +113,7 @@ class FakeBridge:
                     "scene": self.scene,
                     "started": started,
                     "headless": self.headless,
+                    "launch": launch,
                 }
             ),
             encoding="utf-8",

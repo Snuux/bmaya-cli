@@ -1,17 +1,20 @@
 import json
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import IO
 
 import pytest
+from bmaya_bridge import registry
 from conftest import BridgeFactory
 from fake_bridge import FakeBridge
 
-from bmaya_cli import launch
+from bmaya_cli import launch, sessions
 from bmaya_cli.install import install
 from bmaya_cli.launch import Launch, Launcher, LaunchError, MayaInstall, find_maya
-from bmaya_cli.sessions import MayaStarting, SessionError, SessionManager
+from bmaya_cli.sessions import MayaStarting, Session, SessionError, SessionManager
 from bmaya_cli.state import StateStore
 
 
@@ -38,7 +41,7 @@ def no_override(monkeypatch: pytest.MonkeyPatch) -> None:
 def spawned(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     commands: list[list[str]] = []
 
-    def fake_spawn(command: list[str], output: IO[str]) -> FakeProcess:
+    def fake_spawn(command: list[str], output: IO[str], token: str) -> FakeProcess:
         commands.append(command)
         return FakeProcess(os.getpid())
 
@@ -108,7 +111,9 @@ def test_second_launch_waits_for_the_first(
     make_install(tmp_path / "apps", "Maya2027")
     first = Launcher(tmp_path / "home", search_roots=[tmp_path / "apps"])
     second = Launcher(tmp_path / "home", search_roots=[tmp_path / "apps"])
-    assert first.start().pid == second.start().pid
+    started = first.start()
+    assert started.token
+    assert second.start() == started
     assert len(spawned) == 1
 
 
@@ -144,11 +149,17 @@ def test_maya_that_hangs_while_starting_is_not_started_twice(
     assert len(spawned) == 2
 
 
+def test_launch_token_has_one_name_on_both_sides() -> None:
+    assert launch.LAUNCH_ENV == registry.LAUNCH_ENV
+
+
 def test_bridge_path_is_first_on_the_child_python_path(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PYTHONPATH", "elsewhere")
-    first, rest = launch.bridge_env()["PYTHONPATH"].split(os.pathsep, 1)
+    env = launch.bridge_env("t0ken")
+    first, rest = env["PYTHONPATH"].split(os.pathsep, 1)
     assert (Path(first) / "bmaya_bridge" / "headless.py").is_file()
     assert rest == "elsewhere"
+    assert env[launch.LAUNCH_ENV] == "t0ken"
 
 
 def test_launch_without_an_install_explains(tmp_path: Path, no_override: None) -> None:
@@ -209,21 +220,28 @@ class FakeLauncher:
         self.pid = pid or os.getpid()
         self.mode = "headless"
         self.error = error
+        self.token = "5hared"
         self.starts = 0
-        self.cleared = 0
+        self.released = 0
         self.bridge: FakeBridge | None = None
         self.home: Path | None = None
 
     def start(self) -> Launch:
+        return self.launched(self.token)
+
+    def start_own(self) -> Launch:
+        return self.launched("0wn")
+
+    def launched(self, token: str) -> Launch:
         self.starts += 1
         if self.error:
             raise LaunchError(self.error)
         if self.bridge is not None and self.home is not None:
-            self.bridge.write_registry(self.home, 555)
-        return Launch(self.pid, "headless", Path("launch.log"))
+            self.bridge.write_registry(self.home, 555, launch=token)
+        return Launch(self.pid, "headless", Path("launch.log"), token)
 
-    def clear(self) -> None:
-        self.cleared += 1
+    def release(self, launch: Launch) -> None:
+        self.released += 1
 
 
 def manager_with(home: Path, launcher: FakeLauncher, wait: float = 0.6) -> SessionManager:
@@ -238,7 +256,7 @@ def test_command_starts_maya_when_none_runs(home: Path, make_bridge: BridgeFacto
     assert manager.call("get_scene_info", {}) == {"total": 0}
     assert manager.call("get_scene_info", {}) == {"total": 0}
     assert launcher.starts == 1
-    assert launcher.cleared == 1
+    assert launcher.released == 1
 
 
 def test_slow_start_asks_to_call_again(home: Path) -> None:
@@ -297,9 +315,100 @@ def test_start_adds_a_maya_next_to_a_running_one_and_makes_it_current(
     store = StateStore(home, "test-1")
     manager = SessionManager(home, label="test-1", launcher=launcher, store=store)  # type: ignore[arg-type]
     assert manager.start(wait=2.0).id == "555"
-    assert launcher.cleared == 1
+    assert launcher.released == 1
     later = SessionManager(home, label="test-1", store=store)
     assert later.call("get_scene_info", {}) == {"who": "new"}
+
+
+def test_launch_joined_before_its_lock_was_written_takes_the_maya_that_comes_up(
+    home: Path, make_bridge: BridgeFactory
+) -> None:
+    launcher = FakeLauncher()
+    launcher.token = ""
+    launcher.bridge = make_bridge()
+    launcher.home = home
+    assert manager_with(home, launcher).resolve().id == "555"
+
+
+class FakeMayas:
+    """Stands in for `spawn_detached`: every launch brings a bridge up, the first one last."""
+
+    def __init__(self, home: Path, make_bridge: BridgeFactory, apps: Path) -> None:
+        self.home = home
+        self.make_bridge = make_bridge
+        self.apps = apps
+        self.commands: list[list[str]] = []
+        self._lock = threading.Lock()
+
+    def spawn(self, command: list[str], output: IO[str], token: str) -> FakeProcess:
+        with self._lock:
+            self.commands.append(command)
+            order = len(self.commands)
+        scene = command[-1] if "--scene" in command else ""
+        bridge = self.make_bridge(scene=scene)
+        pid = 7000 + order
+        delay = 0.3 - 0.1 * order
+        registered = {"launch": token}
+        threading.Timer(delay, bridge.write_registry, (self.home, pid), registered).start()
+        return FakeProcess(pid)
+
+    def manager(self, scene: str = "") -> SessionManager:
+        launcher = Launcher(self.home, search_roots=[self.apps], scene=scene)
+        return SessionManager(self.home, label="test-1", launcher=launcher, launch_wait=5.0)
+
+    def start(self, scene: str) -> Session:
+        return self.manager(scene).start(wait=5.0)
+
+    def command(self) -> Session:
+        return self.manager().resolve()
+
+
+@pytest.fixture
+def mayas(
+    home: Path,
+    tmp_path: Path,
+    no_override: None,
+    make_bridge: BridgeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> FakeMayas:
+    make_install(tmp_path / "apps", "Maya2027")
+    fake = FakeMayas(home, make_bridge, tmp_path / "apps")
+    monkeypatch.setattr(launch, "spawn_detached", fake.spawn)
+    monkeypatch.setattr(launch, "pid_alive", lambda pid: True)
+    monkeypatch.setattr(sessions, "LAUNCH_POLL", 0.02)
+    return fake
+
+
+def test_two_starts_at_once_each_get_a_maya_of_their_own(mayas: FakeMayas) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(mayas.start, ["C:/a.ma", "C:/b.ma"])
+
+    assert len(mayas.commands) == 2
+    assert first.id != second.id
+    assert (first.scene, second.scene) == ("C:/a.ma", "C:/b.ma")
+
+
+def test_two_commands_at_once_share_the_maya_one_of_them_started(mayas: FakeMayas) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(mayas.command)
+        second = pool.submit(mayas.command)
+
+    assert len(mayas.commands) == 1
+    assert first.result().id == second.result().id
+    assert not Launcher(mayas.home).lock_path.exists()
+
+
+def test_command_leaves_alone_the_maya_that_a_start_brings_up_first(mayas: FakeMayas) -> None:
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        resolved = pool.submit(mayas.command)
+        while not mayas.commands and not resolved.done():
+            time.sleep(0.005)
+        started = mayas.start("C:/a.ma")
+
+    assert len(mayas.commands) == 2
+    assert started.scene == "C:/a.ma"
+    assert resolved.result().scene == ""
+    assert not Launcher(mayas.home).lock_path.exists()
 
 
 def test_start_that_takes_too_long_asks_to_check_later(home: Path) -> None:

@@ -2139,7 +2139,10 @@ def build_parser() -> argparse.ArgumentParser:
         "start a Maya (without a window unless --gui) and wait for it",
         "Starts one more Maya, waits until it answers and makes it your current session. It\n"
         "keeps running after this command returns, with no timer: stop it with `bmaya stop`.\n"
-        "You rarely need this: with no Maya running, any command starts one by itself.",
+        "You rarely need this: with no Maya running, any command starts one by itself.\n\n"
+        "Every call starts a Maya of its own, also two at the same moment. So after exit\n"
+        "code 3 do not run it again: `bmaya sessions` shows that Maya once it is up, and\n"
+        "`bmaya use ID` makes it yours.",
         examples("bmaya start", "bmaya start --scene scenes/barrel.ma", "bmaya start --gui"),
         counted=False,
     )

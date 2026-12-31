@@ -74,6 +74,8 @@ bmaya start
 
 It waits up to 120 seconds (about 18 on one Windows machine), prints the new session and makes it your current one. `--scene FILE` opens a scene. `--gui` starts Maya with its window, which needs `bmaya install`.
 
+Every `bmaya start` starts a Maya of its own, also when two run at the same moment: each gets the Maya with its scene. So if it exits with code 3, don't run it again: `bmaya sessions` shows that Maya once it is up, and `bmaya use ID` makes it yours.
+
 There are no timers. A Maya without a window runs until you stop it:
 
 ```bash
