@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping import engine, surface
@@ -18,7 +20,7 @@ from bmaya_bridge.wrapping.face import (
     with_corners_of,
 )
 from bmaya_bridge.wrapping.frame import Frame, Seen
-from bmaya_bridge.wrapping.landmarks import Reading, hints, kind_of, match
+from bmaya_bridge.wrapping.landmarks import Reading, _face_pairs, hints, kind_of, match
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.lids import rows_onto
 from bmaya_bridge.wrapping.mesh import Mesh, Points
@@ -257,6 +259,27 @@ def test_a_pair_whose_ends_lie_at_different_spots_of_their_faces_is_left_to_chec
     _, _, sure = paired(here, there, np.array([[0.15, 0.2, 0.0]]))["lid_top_l"]
 
     assert sure == DOUBTED < CHECK_BELOW
+
+
+def test_the_corner_of_the_same_eye_is_told_by_the_skin_around_it(holed: Mesh) -> None:
+    read = Reading(holed)
+    face = read.seen_face
+    corner = face.places["eye_outer_l"]
+    inside = corner.point - 0.02 * face.frame.unit * face.frame.left
+    wrong = replace(face, places=face.places | {"eye_outer_l": replace(corner, point=inside)})
+
+    pair = _face_pairs(read, read, wrong)["eye_outer_l"]
+
+    assert np.linalg.norm(pair.target - holed.points[pair.base]) < 0.003 * face.frame.unit
+
+
+def test_a_nose_alone_is_no_face(head: Mesh, face: Face) -> None:
+    nose = replace(face, places={"nose_tip": face.places["nose_tip"]})
+
+    pairs = _face_pairs(Reading(head), Reading(head), nose)
+
+    assert list(pairs) == ["nose_tip"]
+    assert pairs["nose_tip"].sure < CHECK_BELOW
 
 
 def test_a_line_is_offered_where_a_row_of_edges_runs_along_the_rim(holed: Mesh) -> None:

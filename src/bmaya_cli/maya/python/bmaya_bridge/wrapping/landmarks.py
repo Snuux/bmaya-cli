@@ -17,8 +17,15 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.face import (
+    DOUBTED,
+    Face,
+    opening_of,
+    paired,
+    read_face,
+    with_corners_of,
+)
 from bmaya_bridge.wrapping.face import NAMES as FACE
-from bmaya_bridge.wrapping.face import Face, opening_of, paired, read_face, with_corners_of
 from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
@@ -34,6 +41,11 @@ SIDES = ("l", "r")
 JOINTS = ("wrist", "elbow", "shoulder", "toe", "heel", "ankle", "knee", "hip")
 UNEVEN = 0.7
 """A finger paired with a hand that has fewer fingers is this much less sure."""
+EYE = 0.15
+SAME = 0.015
+"""The skin around the corner of an eye, this share of the head's length each way, is the same skin
+when it lies on the target nearer than this share of that: 0.005 on the same head with another
+mouth, 0.04 and more on another head."""
 AGREE = 0.3
 """Two people differ in their proportions: on the stand the same place lies up to a quarter of the
 mean way nearer to the other places or farther from them (the toes of a heavy scan). A place that
@@ -230,7 +242,7 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
     """The places of `kind` found on a base and on a target that stands where the base does."""
     base, target = read.mesh, other_read.mesh
     if kind == "face":
-        return _faces(read, target)
+        return _faces(read, other_read)
     here, there = read.find(kind), other_read.find(kind)
     if kind == "body":
         names = [name for name in here.places if name in there.places]
@@ -279,7 +291,7 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
                 name = f"{mine}_{part}{suffix}"
                 both[name] = here.places[name], there.places[f"{theirs}_{part}{other_suffix}"]
                 node = hand.tips[i] if part == "tip" else hand.webs[i]
-                skin[name] = read.patch(hand, node, hand.cap(i))
+                skin[name] = read.patch(hand, node, hand.end(i) if part == "tip" else hand.cap(i))
         for name in ("wrist_thumb", "wrist_little"):
             both[f"{name}{suffix}"] = (
                 here.places[f"{name}{suffix}"],
@@ -299,17 +311,42 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
     return Matched(pairs, fused, free, whole, alone)
 
 
-def _faces(read: Reading, target: Mesh) -> Matched:
+def _faces(read: Reading, other_read: Reading) -> Matched:
     """The places both faces show. The face of the target is looked for where the base's is, then
     anywhere. The places the target does not show come back as `alone`."""
     here = read.seen_face
-    there = _face_like(here, target)
-    here = with_corners_of(here, read.mesh)
-    found = paired(here, there, read.mesh.points)
-    pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
+    pairs = _face_pairs(read, other_read, _face_like(here, other_read.mesh))
     alone = [name for name in here.places if name not in pairs]
     none = np.empty(0, dtype=np.int64)
     return Matched(pairs, [], none, none, alone)
+
+
+def _face_pairs(read: Reading, other: Reading, there: Face) -> dict[str, Pair]:
+    """The places both faces show. The corner of an eye lies behind a lash, and a dense mesh has no
+    rows of edges to tell it by: when the eye of the base is on the target as it is, in a face that
+    changed elsewhere, its skin laid there tells the corner. A nose without any other place of a
+    face may be anything that stands out, a knuckle too."""
+    base = read.mesh
+    here = with_corners_of(read.seen_face, base)
+    found = paired(here, there, base.points)
+    pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
+    one, two = (np.stack([face.left, face.up, face.front]) for face in (here.frame, there.frame))
+    grown, turn = there.frame.unit / here.frame.unit, one.T @ two
+    for name, pair in pairs.items():
+        if not name.startswith("eye_"):
+            continue
+        beside = base.points - base.points[pair.base]
+        away = np.linalg.norm(beside, axis=1)
+        near = np.flatnonzero(away < EYE * here.frame.unit)
+        near = near[np.argsort(away[near])]
+        normals = read.normals[near] @ turn
+        patch = Patch(grown * beside[near] @ turn, normals, EYE * there.frame.unit)
+        laid = lay_patch(patch, other.surface, pair.target, normals[0])
+        if laid.off < SAME:
+            pairs[name] = replace(pair, target=laid.at)
+    if list(pairs) == ["nose_tip"]:
+        pairs["nose_tip"] = replace(pairs["nose_tip"], sure=min(DOUBTED, pairs["nose_tip"].sure))
+    return pairs
 
 
 def _face_like(here: Face, target: Mesh) -> Face:
@@ -460,8 +497,7 @@ def hints(base: Mesh, target: Mesh) -> Hints:
         there = _face_like(here, target)
     except ValueError:
         return _with_unseen(nothing, here, base, set())
-    found = paired(with_corners_of(here, base), there, base.points)
-    pairs = _sure({name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()})
+    pairs = _sure(_face_pairs(read, Reading(target), there))
     landings = {name: pair.target for name, pair in pairs.items()}
     led = rows_onto(here, there, base, landings)
     rims = Rows(list(led.values())) if led else None
