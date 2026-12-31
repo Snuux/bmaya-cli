@@ -1,0 +1,137 @@
+"""The skinning stand on two light cases, without Maya: ours keeps the limits, a spoiled skin
+breaks its own number. `stand.py` runs all the cases."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from functools import cache
+
+import numpy as np
+import pytest
+
+from skinning import stand_shapes
+from skinning.stand import WORSE_FLOOR, bound, worsened
+from skinning.stand_score import (
+    LIMITS,
+    Case,
+    Goal,
+    Layers,
+    Weights,
+    failures,
+    fingers_at,
+    moved,
+    score,
+)
+
+CELLS = {"hands": 0.9, "pieces": 2.2}
+"""Coarser than in the stand, for speed."""
+
+
+@cache
+def built(name: str) -> Case:
+    return stand_shapes.CASES[name](CELLS[name])
+
+
+@cache
+def ours(name: str) -> Weights:
+    return bound(built(name))
+
+
+def given(case: Case, verts: np.ndarray, joint: str, share: float) -> Weights:
+    """Our weights with a share of some vertices handed to a joint."""
+    weights = ours(case.name).copy()
+    weights[verts] *= 1.0 - share
+    weights[verts, case.names.index(joint)] += share
+    return weights
+
+
+def broken(case: Case, weights: Weights) -> set[str]:
+    return {text.split()[0] for text in failures(score(case, weights))}
+
+
+def held_by(case: Case, joint: str) -> np.ndarray:
+    return ours(case.name).argmax(axis=1) == case.names.index(joint)
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_our_skin_keeps_every_limit(name: str) -> None:
+    case = built(name)
+    np.testing.assert_allclose(ours(name).sum(axis=1), 1.0, atol=1e-9)
+    assert broken(case, ours(name)) == set()
+
+
+def test_a_finger_held_by_its_neighbour_is_mixed() -> None:
+    case = built("hands")
+    finger, alone = fingers_at(case)
+    index = held_by(case, "index_02_l")
+    assert alone[index].all() and len(set(finger[index])) == 1
+    assert "mixed" in broken(case, given(case, index, "middle_02_l", 0.3))
+    assert "mixed" not in broken(case, given(case, index, "index_01_l", 0.3))
+
+
+def test_a_thigh_held_by_the_other_leg_is_on_the_wrong_side() -> None:
+    case = built("pieces")
+    wrong = broken(case, given(case, held_by(case, "thigh_l"), "thigh_r", 0.2))
+    assert {"side", "far", "hip"} <= wrong
+
+
+def test_skin_of_the_shin_left_with_the_arm_is_far_and_torn() -> None:
+    case = built("pieces")
+    shin = np.flatnonzero(held_by(case, "shin_l"))[::4]
+    wrong = broken(case, given(case, shin, "hand_l", 0.9))
+    assert {"far", "torn", "knee"} <= wrong
+    assert "side" not in wrong
+
+
+def test_a_skin_without_blending_fails_where_it_bends() -> None:
+    case = built("pieces")
+    stiff = np.eye(len(case.names))[ours("pieces").argmax(axis=1)]
+    assert {"elbow", "knee", "shoulder", "hip"} <= broken(case, stiff)
+
+
+def test_the_distance_to_an_elastic_shape_is_in_percent_of_the_limb() -> None:
+    case = built("hands")
+    pose, moves = case.poses[0]
+    shape = moved(case.points, ours("hands"), moves)
+    verts = np.arange(100)
+    goal = Goal(pose.name, moves, shape + [0.0, 0.5, 0.0], verts, 2.0)
+    near = score(replace(case, goals=(goal._replace(shape=shape),)), ours("hands")).numbers
+    away = score(replace(case, goals=(goal,)), ours("hands")).numbers
+    assert near["away"] == pytest.approx(0.0, abs=1e-6)
+    assert away["away"] == away["away_max"] == pytest.approx(25.0)
+
+
+def test_skin_that_comes_out_of_its_clothes_is_seen() -> None:
+    case = stand_shapes.clothes(2.5)
+    assert case.cloth is not None
+    layers = Layers(case, case.cloth)
+    layers.look(case.points)
+    assert not layers.under.any()
+
+    swollen = case.points.copy()
+    middle = case.points[~case.cloth].mean(axis=0) * [1.0, 0.0, 1.0]
+    swollen[~case.cloth] += 0.5 * (case.points[~case.cloth] - middle) * [1.0, 0.0, 1.0]
+    layers.look(swollen)
+    assert layers.under.mean() > 0.3
+
+
+@pytest.mark.parametrize("build", [stand_shapes.THIN, stand_shapes.HEAVY], ids=["thin", "heavy"])
+def test_the_fingers_of_a_built_body_do_not_grow_together(build: stand_shapes.Build) -> None:
+    joints = stand_shapes.standing()
+    hand = joints["hand_l"][1]
+    points, quads = stand_shapes.meshed(
+        stand_shapes.Flesh(joints, build), 1.1, (hand - 15.0, hand + 15.0)
+    )
+    sides = np.sort(np.concatenate([quads[:, [k, (k + 1) % 4]] for k in range(4)]), axis=1)
+    # one for a hand cut off at the forearm, and each two fingers grown together take one away
+    assert len(points) - len(np.unique(sides, axis=0)) + len(quads) >= 1
+
+
+def test_a_number_is_worse_only_when_it_shows() -> None:
+    before = {"knee": 1.0, "loss": 10.0, "seconds": 1.0}
+    assert worsened({"knee": 1.1, "loss": 11.4, "seconds": 9.0}, before) == []
+    assert worsened({"knee": 1.2, "loss": 11.6}, before) == ["knee 1 -> 1.2", "loss 10 -> 11.6"]
+
+
+def test_every_number_has_a_limit() -> None:
+    assert set(LIMITS) == set(WORSE_FLOOR)
