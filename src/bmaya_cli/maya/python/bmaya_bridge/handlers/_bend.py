@@ -280,9 +280,15 @@ def dense_weights(cluster: str, shape: str, rig: Rig, count: int) -> np.ndarray:
 
 
 class Measured(NamedTuple):
+    """`posed` has the vertices in every pose and `moves` what it did to the space round each
+    joint, in cm of the world the skin was bound in."""
+
     report: Report
     body: bodyroles.Body
     skin: bendcheck.Skin
+    cells: list[bendcheck.Cell]
+    posed: dict[str, np.ndarray]
+    moves: dict[str, np.ndarray]
     riding: list[str]
     stuck: list[str]
 
@@ -301,18 +307,17 @@ def measure(cluster: str, shape: str, given: str) -> Measured:
     counts, corners = om.MFnMesh(dag_path(shape)).getVertices()
 
     cells = []
-    moved = 0.0
+    posed_in = {}
     moves_in = {}
     with staged(rig, body, poses, cluster, shape) as stage:
         rest = stage.points()
         skin = bendcheck.Skin(body, rest, np.array(counts), np.array(corners))
         for pose in poses:
             stage.take(pose)
-            posed = stage.points()
+            posed_in[pose.name] = stage.points()
             moves_in[pose.name] = stage.moves()
-            moved = max(moved, float(np.abs(posed - rest).max()))
-            cells += skin.measure(pose, posed, moves_in[pose.name])
-    if moved < STILL_CM:
+            cells += skin.measure(pose, posed_in[pose.name], moves_in[pose.name])
+    if max(float(np.abs(posed - rest).max()) for posed in posed_in.values()) < STILL_CM:
         raise BridgeError(
             f"'{display_name(transform_of(shape))}' does not follow its skeleton.",
             hint=f"Look at the skin '{cluster}': its envelope may be 0, or its state may be "
@@ -324,9 +329,8 @@ def measure(cluster: str, shape: str, given: str) -> Measured:
     names = [joint.name for joint in body.joints]
     riding = sorted(names[rig.paths.index(path)] for path in rig.riders)
     stuck = sorted(names[index] for index in stage.stuck)
-    return Measured(
-        report_of(cluster, shape, body, skin, poses, cells, problems), body, skin, riding, stuck
-    )
+    report = report_of(cluster, shape, body, skin, poses, cells, problems)
+    return Measured(report, body, skin, cells, posed_in, moves_in, riding, stuck)
 
 
 def problems_of(

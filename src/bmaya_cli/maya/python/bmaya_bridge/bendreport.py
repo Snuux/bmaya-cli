@@ -50,8 +50,12 @@ USUAL = {
     "spine": {"bulge": 12.0, "crease": 15.0, "stretch": 1.9},
 }
 MEASURES = ("volume", "bulge", "crease", "stretch")
+COLUMNS = (*MEASURES, "twist")
 ISSUES = {"volume": "thin", "bulge": "bulge", "crease": "crease", "stretch": "tear"}
-DIGITS = {"volume": 0, "bulge": 0, "crease": 0, "stretch": 2, "score": 1}
+# Damage of one spot, which new weights from the skin round it mend; a limb that folds flat or
+# wrings needs its weights shared out along all of its length.
+MENDED = ("tear", "bulge", "crease")
+DIGITS = {"volume": 0, "bulge": 0, "crease": 0, "stretch": 2, "twist": 1, "score": 1}
 CHANGED = 0.1
 ALIKE = 0.8
 
@@ -165,19 +169,38 @@ def shown(measure: str, value: float) -> float | int:
     return rounded(value, DIGITS[measure])
 
 
-def place_rows(report: Report) -> list[dict[str, Any]]:
-    """The worst value of each measure at each place, the worst place first. A place goes with
-    its twin when that is about as bad."""
-    found = scores(report.cells)
+def worst_at(report: Report) -> dict[str, dict[str, tuple[float, float]]]:
+    """(value, score) of each measure at its worst, by place. `twist` is the score of the worst
+    measure in a roll, whatever measure that is."""
+    rolls = {pose.name for pose in report.poses if pose.roll}
+    found: dict[str, dict[str, tuple[float, float]]] = {place.name: {} for place in report.places}
+    for (place, measure, pose), (value, at) in scores(report.cells).items():
+        entries = [(measure, value)]
+        if issue_of(measure, place, pose in rolls) == "twist":
+            entries.append(("twist", at))
+        for name, shown_value in entries:
+            if name not in found[place] or at > found[place][name][1]:
+                found[place][name] = (shown_value, at)
+    return found
+
+
+def place_rows(report: Report, old: Report | None = None) -> list[dict[str, Any]]:
+    """The worst value of each measure at each place, the worst place first; `was` holds those
+    of `old`. A place goes with its twin when that is about as bad."""
+    before = worst_at(old) if old else {}
     rows = []
-    for place in report.places:
-        row: dict[str, Any] = {"place": place.name, "score": 0.0}
-        for measure in MEASURES:
-            own = [entry for key, entry in found.items() if key[:2] == (place.name, measure)]
-            if own:
-                value, at = max(own, key=lambda entry: entry[1])
-                row[measure] = shown(measure, value)
-                row["score"] = max(row["score"], at)
+    for place, worst in worst_at(report).items():
+        row: dict[str, Any] = {"place": place, "score": score_of(worst)}
+        row.update({name: shown(name, worst[name][0]) for name in COLUMNS if name in worst})
+        if place in before:
+            row["was"] = {"score": shown("score", score_of(before[place]))}
+            row["was"].update(
+                {
+                    name: shown(name, before[place][name][0])
+                    for name in COLUMNS
+                    if name in before[place]
+                }
+            )
         rows.append(row)
     rows.sort(key=lambda row: -row["score"])
 
@@ -193,21 +216,27 @@ def place_rows(report: Report) -> list[dict[str, Any]]:
     return list(kept.values())
 
 
+def score_of(worst: dict[str, tuple[float, float]]) -> float:
+    return max((at for _, at in worst.values()), default=0.0)
+
+
 def twin_of(place: str) -> str:
     part, _, side = place.rpartition("_")
     return f"{part}_{'r' if side == 'l' else 'l'}" if part else ""
 
 
-def problem_rows(report: Report) -> list[dict[str, Any]]:
-    """The problems, the worst first. The other side goes with its twin when it is about as bad
-    in the same way."""
+def problem_rows(report: Report, old: Report | None = None) -> list[dict[str, Any]]:
+    """The problems, the worst first, numbered as on the sheet; `was` is what `old` has at the
+    same place in the same pose. The other side goes with its twin when it is about as bad in the
+    same way."""
+    before = scores(old.cells) if old else {}
     by_kind = {(problem.place, problem.issue): problem for problem in report.problems}
     told: set[tuple[str, str]] = set()
     rows = []
     for problem in report.problems:
         if (problem.place, problem.issue) in told:
             continue
-        row: dict[str, Any] = {"place": problem.place}
+        row: dict[str, Any] = {"n": len(rows) + 1, "place": problem.place}
         twin = by_kind.get((twin_of(problem.place), problem.issue))
         if twin and twin.score >= ALIKE * problem.score:
             row["also"] = twin.place
@@ -218,6 +247,11 @@ def problem_rows(report: Report) -> list[dict[str, Any]]:
             issue=problem.issue,
             pose=problem.pose,
             **{problem.measure: shown(problem.measure, problem.value)},
+        )
+        was = before.get((problem.place, problem.measure, problem.pose))
+        if was:
+            row["was"] = shown(problem.measure, was[0])
+        row.update(
             usual=shown(problem.measure, usual(problem.measure, problem.place, problem.pose)),
             score=shown("score", problem.score),
             verts=problem.verts,
@@ -225,6 +259,11 @@ def problem_rows(report: Report) -> list[dict[str, Any]]:
         )
         rows.append(row)
     return rows
+
+
+def measure_of(row: dict[str, Any]) -> str:
+    """The measure a row of `problem_rows` is about."""
+    return next(measure for measure in MEASURES if measure in row)
 
 
 def compare(old: Report, new: Report) -> dict[str, Any]:

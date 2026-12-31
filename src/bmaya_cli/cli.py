@@ -1577,7 +1577,11 @@ def build_parser() -> argparse.ArgumentParser:
         "pull them with their share of the weight.\n"
         "  --role ROLE=JOINT  names a joint that was not recognised (`joints.missing`)\n"
         "  --save FILE        writes all of it: poses, vertices, every number\n"
-        "  --against FILE     compares with such a file: what got better and what worse\n\n"
+        "  --against FILE     compares with such a file: what got better and what worse\n"
+        "  -o sheet.png       draws it: the body in the poses that hurt most, bad skin in\n"
+        "                     color, a close-up of each of the worst troubles with the bones\n"
+        "                     that pull it and their shares, the list with the numbers `n`\n"
+        "                     of `worst`, the table by place; with --against what it was\n\n"
         "--fix ZONE gives a bad place new weights, which go on smoothly from the skin round\n"
         "it. You say which joints may pull it; no other gets weight there, and nothing\n"
         "outside the zone changes. The reply compares the extreme poses before and after\n"
@@ -1620,7 +1624,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin hand_r --rebind               # this pose is the bind pose now",
             "bmaya skin body shirt --rebind --keep-shape",
             "bmaya skin body --bend --save before.json",
-            "bmaya skin body --bend --against before.json",
+            "bmaya skin body --bend -o bends.png",
+            "bmaya skin body --bend --against before.json -o bends.png",
             "bmaya skin body --bend --role forearm_l=joint12,hand_l=joint15",
             "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
             "bmaya skin body --fold knee_l            # the passage it has now",
@@ -1665,13 +1670,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="say what would spoil the skin before the bind: joints, loops, normals, sides",
     )
     skin.add_argument(
-        "-o",
-        "--output",
-        default="",
-        metavar="FILE",
-        help="with --check: draw the worst place through the skin",
-    )
-    skin.add_argument(
         "--skip",
         default="",
         metavar="JOINTS",
@@ -1704,6 +1702,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
+    )
+    skin.add_argument(
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="with --bend: a sheet of the worst troubles; with --check: the worst joint",
+    )
+    skin.add_argument(
+        "--size",
+        type=int,
+        default=0,
+        metavar="N",
+        help="with -o: width of the sheet (default 1920)",
     )
     skin.add_argument(
         "--fix", default="", metavar="ZONE", help="new weights for a place: shoulder_l:under"

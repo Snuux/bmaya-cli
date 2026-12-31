@@ -86,6 +86,15 @@ def size_of(points: np.ndarray) -> float:
     return float(np.linalg.norm(np.ptp(points, axis=0)))
 
 
+class Damage(NamedTuple):
+    """A pose element by element: how much farther each vertex is from its bones, in scene units,
+    by how many degrees each fold closed, how many times each edge grew."""
+
+    off: np.ndarray
+    folded: np.ndarray
+    grown: np.ndarray
+
+
 def segments_of(body: Body, points: np.ndarray) -> list[Segment]:
     at = np.array([joint.at for joint in body.joints])
     roles = body.roles
@@ -401,21 +410,28 @@ class Skin:
             out[own] = np.min(gaps, axis=0) - self.depth[own]
         return out
 
-    def measure(self, pose: Pose, posed: np.ndarray, moves: np.ndarray) -> list[Cell]:
-        """`posed` are the vertices in the pose, `moves` what it did to the space round each
-        joint, as `bodyposes.carried` gives it."""
+    def damage(self, posed: np.ndarray, moves: np.ndarray) -> Damage:
+        """`posed` are the vertices in a pose, `moves` what it did to the space round each joint,
+        as `bodyposes.carried` gives it."""
         normals, _ = normals_of(posed, self.triangles)
-        folded = self.fold_angles(normals) - self.angles
         lengths = np.linalg.norm(posed[self.edges[:, 0]] - posed[self.edges[:, 1]], axis=1)
-        grown = lengths / self.lengths
-        off = self.standing_off(posed, moves)
+        return Damage(
+            self.standing_off(posed, moves),
+            self.fold_angles(normals) - self.angles,
+            lengths / self.lengths,
+        )
 
+    def swelling(self, off: np.ndarray, place: str, verts: np.ndarray) -> np.ndarray:
+        """How far the vertices moved off their bones, in percent of the limb's radius."""
+        return 100.0 * off[verts] / np.maximum(self.depth[verts], self.radius[place])
+
+    def measure(self, pose: Pose, posed: np.ndarray, moves: np.ndarray) -> list[Cell]:
+        """The arguments are those of `damage`."""
+        off, folded, grown = self.damage(posed, moves)
         cells = []
         for place, verts in self.places.items():
-            index = PLACES.index(place)
-            bulge = 100.0 * off[verts] / np.maximum(self.depth[verts], self.radius[place])
-            edges = np.flatnonzero(self.edge_place == index)
-            folds = np.flatnonzero(self.fold_place == index)
+            bulge = self.swelling(off, place, verts)
+            edges, folds = self.edges_of(place)
             worst = {
                 "bulge": verts[np.argsort(-bulge)[:SHOWN]].tolist(),
                 "stretch": first_of(self.edges[edges[np.argsort(-grown[edges])[:SHOWN]]]),
@@ -425,7 +441,7 @@ class Skin:
             if place in pose.places and place in self.rims:
                 rims = self.rims[place]
                 volume = 100.0 * rims.volume(posed) / rims.volume(self.points)
-                thin = off[rims.verts] / np.maximum(self.depth[rims.verts], self.radius[place])
+                thin = self.swelling(off, place, rims.verts)
                 worst["volume"] = rims.verts[np.argsort(thin)[:SHOWN]].tolist()
             cells.append(
                 Cell(
@@ -439,6 +455,11 @@ class Skin:
                 )
             )
         return cells
+
+    def edges_of(self, place: str) -> tuple[np.ndarray, np.ndarray]:
+        """The edges of a place and its folds, as indices."""
+        index = PLACES.index(place)
+        return np.flatnonzero(self.edge_place == index), np.flatnonzero(self.fold_place == index)
 
 
 def first_of(edges: np.ndarray) -> list[int]:

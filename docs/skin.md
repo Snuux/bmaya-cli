@@ -164,13 +164,29 @@ The poses are arms up, to the side, forward, down and back, elbows at 90 and 140
 
 The scene itself is posed, so helper joints that follow the skeleton, dual quaternions and shapes a pose switches on count too. Keys, constraints, IK, locks and limits are taken off for that time and come back as they were. The frame, the selection and the undo queue stay.
 
+### The sheet
+
+`-o bends.png` draws the result into one picture, with or without `--against`:
+
+```
+bmaya skin body --bend -o bends.png
+bmaya skin body --bend --against before.json -o bends.png --size 2880
+```
+
+- The body stands in the poses that hurt its skin most, up to four. Skin that is worse than usual has a color, from pale orange at 1× to dark red at 4× and more.
+- Under them is a close-up of each of the worst troubles, at different places first. The camera takes the side the bad skin is seen from; when another limb is in the way from every side (a hand stuck in a thigh, a waist behind a hanging arm), that limb is cut away and the last line of the sheet says so. Lines lead to the spot on the body and from the names of the bones to the bones, each with its share of the weight. The dark name is the first of `bones`, the one to take weight off.
+- The list on the right has the troubles that are worse than usual, numbered as `n` in the reply; those with an orange number have a close-up, and the reply names them in `pictured`. Under it is the table by place. A number worse than usual stands on its color.
+- With `--against` the old numbers are in blue, and the lists under the table say what got worse and what better.
+
+Every number on the sheet is the rounded one from the reply. `--size` is the width of the sheet, 1920 when left out, from 1280 to 3840.
+
 ### The reply
 
 | Key | Means |
 |---|---|
 | `joints` | `roles`: how many joints were recognised. `by_shape`: those found by the build of the limb, not by name. `missing`: roles nobody fills. `no_role`: joints that move skin and were left alone. `follow_others`: helpers the scene moves by itself. `stuck`: joints that did not reach their pose. |
-| `places` | A row per part of the body, the worst first, with the worst value of each measure over all poses (for `volume`, the worst against what is usual in that pose). `also` is the other side when it is about as bad. |
-| `worst` | Each trouble at its worst pose: `spot` (the side of the joint), `usual`, `score`, `verts` and `bones`. `--limit` sets how many (default 5). |
+| `places` | A row per part of the body, the worst first, with the worst value of each measure over all poses (for `volume`, the worst against what is usual in that pose). `twist` is the score of the worst roll. With `--against`, `was` has the old numbers. `also` is the other side when it is about as bad. |
+| `worst` | Each trouble at its worst pose: `n` (its number, also on the sheet), `spot` (the side of the joint), `usual`, `score`, `verts` and `bones`; with `--against` also `was`, the old value in the same pose. `--limit` sets how many (default 5). |
 | `next` | The command to run now. |
 
 | Measure | Trouble | What it is |

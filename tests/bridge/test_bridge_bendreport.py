@@ -124,3 +124,34 @@ def test_a_place_is_as_bad_as_its_worst_measure() -> None:
     assert bendreport.place_scores(report([Cell("spine", "knee_90", None, 24.0, 15.0, 1.0)])) == {
         "spine": 2.0
     }
+
+
+def test_a_sheet_and_a_reply_count_the_troubles_the_same() -> None:
+    before = report([Cell("knee_l", "knee_90", 60.0, 11.0, 27.5, 1.6)])
+    rows = bendreport.problem_rows(
+        report(WHOLE.cells, [*WHOLE.problems, problem("spine", 1.1)]), before
+    )
+    assert [(row["n"], row["place"], row.get("also")) for row in rows] == [
+        (1, "knee_l", "knee_r"),
+        (2, "spine", None),
+    ]
+    assert rows[0]["was"] == 60 and "was" not in rows[1]
+    assert bendreport.measure_of(rows[0]) == "volume"
+
+
+def test_places_have_their_worst_roll_and_what_they_were() -> None:
+    now = report(
+        [
+            Cell("wrist_l", "wrist_down", 90.0, 1.0, 20.0, 1.2),
+            Cell("wrist_l", "forearm_roll_in", 85.0, 2.0, 30.0, 2.8),
+            Cell("spine", "forearm_roll_in", None, 24.0, 15.0, 1.0),
+        ]
+    )
+    now.poses.append(bendreport.Pose("forearm_roll_in", ["wrist_l"], True, {}))
+    old = report([Cell("wrist_l", "wrist_down", 70.0, 1.0, 20.0, 1.2)])
+    wrist, spine = bendreport.place_rows(now, old)
+    assert (wrist["place"], spine["place"]) == ("wrist_l", "spine")
+    assert wrist["twist"] == wrist["score"] > 1.0, wrist
+    assert "twist" not in spine
+    assert wrist["was"]["volume"] == 70 and "was" not in spine
+    assert "was" not in bendreport.place_rows(now)[0]

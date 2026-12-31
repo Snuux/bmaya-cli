@@ -79,9 +79,9 @@ POP_MOVE = "moves {move} {unit} in one frame, usually {usual}"
 POP_TURN = "turns {turn}° in one frame, usually {usual}°"
 
 
-def write(image: QImage) -> dict[str, Any]:
+def write(image: QImage, tag: str = "motion") -> dict[str, Any]:
     """Writes a sheet into a file and says where it is, as a reply does."""
-    path = new_image_path("motion")
+    path = new_image_path(tag)
     if not image.save(path, "PNG"):
         raise BridgeError(f"Could not write the sheet to {path}.")
     return {"path": path, "width": image.width(), "height": image.height()}
