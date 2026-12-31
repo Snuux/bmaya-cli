@@ -236,6 +236,36 @@ In a groin leave out the joints of the other leg, as the list of joints says: th
 
 The solver needs scipy, like `bmaya wrap`; `bmaya install` adds it.
 
+## Setting the width of a bend
+
+`bmaya skin NAME --fold JOINT` works on the one thing that makes most knees and elbows good or bad: how wide the skin passes from the upper bone to the lower one, and where the middle of that passage lies.
+
+```
+bmaya skin body --fold knee_l                                 # the passage it has now
+bmaya skin body --fold knee_l --width 1,1                     # as wide as the limb is thick
+bmaya skin body --fold knee_l --width 1.2,0.8 --inside 0.6,0.6 --mirror x
+bmaya undo                                                    # one step takes it back
+```
+
+| Flag | Does |
+|---|---|
+| `--fold JOINT` | The joint that bends (the shin for a knee, the hand for a wrist) or its place in `--bend`: `knee_l`, `elbow_l`, `wrist_l`, `ankle_l`. Several with commas: `index_02_l,index_03_l`. Shoulders and hips turn every way and are refused: `--fix` mends those. |
+| `--width UP,DOWN` | How far the passage reaches from its middle up the one bone and down the other, in radii of the limb. One number stands for both. |
+| `--inside UP,DOWN` | The same for the inside of the bend, where the skin folds in; the width passes evenly round the limb from one side to the other. Without it the inside is like `--width`. |
+| `--shift N` | Moves the middle down the limb by N radii, up with `--shift -0.3`. `--shift=-0.1,0.3` moves the outside and the inside apart (a pair that begins below zero needs the `=`). |
+| `--mirror x` | Does the joint of the other side too, found by its name. |
+| `--max N` | Influences per vertex, at least 4. A vertex with no room for a second bone goes whole to the one that has more of it; `notes` counts them. |
+
+With `--width` and no `--shift` the middle lies at the joint. With `--shift` or `--inside` alone, what you do not name stays as the skin has it.
+
+A narrow passage keeps the volume and folds sharply; a wide one is soft and gets thin, like a bent hose. So `thin` and `bulge` in `--bend` ask for less, `crease` and `tear` for more, and `next` says which it is. 1,1 is a fair start for a limb without helper joints. With helper joints that make half of the turn the passage between the two main bones matters less. At a finger that has one or two edge loops at the joint the width changes little: `--check` says where loops are missing.
+
+Because the widths are radii, the same call bends a child and a giant alike. `radius`, `reach` and `reach_inside` give them in scene units, counted from the joint: `[-5.1, 5.1]`.
+
+**What changes.** At every vertex the two bones divide what they held together before; their sum, all other joints and the skin of other limbs stay. A bone is its joint and the twist joints along it that move as it does, listed in `upper` and `lower`; each keeps its part of it. Joints that turn part of the way keep their weights and are listed in `kept`, and so do joints with locked weights. A weight depends on the place along the limb, so an edge loop square to the limb gets one weight, and a slanting one passes evenly.
+
+**What was there.** `was.set` gives the old passage as options. `off` is how far the real weights were from that shape on average: near 0 the options bring them back, above 0.05 only `bmaya undo` or a file from `--save` does.
+
 ## The skin of two scenes
 
 A rig edit can leave every joint where it was and still move the skin, for example when a helper joint gets another parent. So compare the skin itself:

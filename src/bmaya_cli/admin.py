@@ -170,7 +170,7 @@ def install_wrap(target: Path) -> None:
     try:
         wheel = scipylib.pinned_for(find_maya())
     except InstallError as exc:
-        print(f"`wrap`, `skin --bind` and `skin --fix` stay without scipy: {exc}")
+        print(f"`wrap`, `skin --bind`, `--fix` and `--fold` stay without scipy: {exc}")
         return
     folder = scipylib.scipy_folder(target, wheel)
     if scipylib.installed_version(folder) == wheel.version:

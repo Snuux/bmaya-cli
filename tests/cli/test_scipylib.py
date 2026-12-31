@@ -142,7 +142,7 @@ def test_an_unsupported_maya_gets_the_module_only(
     fetched = serve(monkeypatch, archive(FILES))
     use_maya(monkeypatch, version)
     out = run("install", app_dir, capsys)
-    assert "`wrap`, `skin --bind` and `skin --fix` stay without scipy" in out
+    assert "`wrap`, `skin --bind`, `--fix` and `--fold` stay without scipy" in out
     assert why in out
     assert fetched == []
     assert (app_dir / "modules" / "bmaya.mod").is_file()
