@@ -16,7 +16,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles
+from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes, bodyroles
 from bmaya_bridge.bendreport import Report
 from bmaya_bridge.bodyposes import Pose
 from bmaya_bridge.errors import BridgeError
@@ -281,7 +281,7 @@ def dense_weights(cluster: str, shape: str, rig: Rig, count: int) -> np.ndarray:
 
 class Measured(NamedTuple):
     """`posed` has the vertices in every pose and `moves` what it did to the space round each
-    joint, in cm of the world the skin was bound in."""
+    joint, in cm of the world the skin was bound in. `advice` is by place and issue."""
 
     report: Report
     body: bodyroles.Body
@@ -291,6 +291,7 @@ class Measured(NamedTuple):
     moves: dict[str, np.ndarray]
     riding: list[str]
     stuck: list[str]
+    advice: dict[tuple[str, str], bendadvice.Advice]
 
 
 def measure(cluster: str, shape: str, given: str) -> Measured:
@@ -325,12 +326,12 @@ def measure(cluster: str, shape: str, given: str) -> Measured:
         )
 
     weights = dense_weights(cluster, shape, rig, len(rest))
-    problems = problems_of(skin, cells, weights, moves_in)
+    problems, advice = problems_of(skin, cells, weights, moves_in)
     names = [joint.name for joint in body.joints]
     riding = sorted(names[rig.paths.index(path)] for path in rig.riders)
     stuck = sorted(names[index] for index in stage.stuck)
     report = report_of(cluster, shape, body, skin, poses, cells, problems)
-    return Measured(report, body, skin, cells, posed_in, moves_in, riding, stuck)
+    return Measured(report, body, skin, cells, posed_in, moves_in, riding, stuck, advice)
 
 
 def problems_of(
@@ -338,8 +339,8 @@ def problems_of(
     cells: list[bendcheck.Cell],
     weights: np.ndarray,
     moves_in: dict[str, np.ndarray],
-) -> list[bendreport.Problem]:
-    """The worst pose for each kind of trouble at each place."""
+) -> tuple[list[bendreport.Problem], dict[tuple[str, str], bendadvice.Advice]]:
+    """The worst pose for each kind of trouble at each place, and what to do about it."""
     worst: dict[tuple[str, str], tuple[float, str, bendcheck.Cell]] = {}
     for cell in cells:
         for measure in bendreport.MEASURES:
@@ -354,6 +355,7 @@ def problems_of(
 
     names = [joint.name for joint in skin.body.joints]
     problems = []
+    advice = {}
     for (place_name, kind), (at, measure, cell) in worst.items():
         verts = cell.worst[measure]
         found = bendcheck.pulls(skin, verts, weights, moves_in[cell.pose])
@@ -364,6 +366,10 @@ def problems_of(
         }
         side = bendcheck.spot(skin, place_name, verts)
         value = float(getattr(cell, measure))
+        rolled = cell.pose in bodyposes.ROLLS
+        advice[place_name, kind] = bendadvice.advise(
+            skin, weights, place_name, side, measure, at, rolled, verts, found
+        )
         problems.append(
             bendreport.Problem(
                 place_name,
@@ -377,7 +383,7 @@ def problems_of(
                 bones,
             )
         )
-    return sorted(problems, key=lambda problem: (-problem.score, problem.place))
+    return sorted(problems, key=lambda problem: (-problem.score, problem.place)), advice
 
 
 def report_of(
@@ -461,6 +467,17 @@ def joints_told(measured: Measured) -> dict[str, Any]:
     if measured.stuck:
         out["stuck"] = listing(measured.stuck, NAMES_SHOWN)
     return out
+
+
+def changes_told(changes: dict[str, Any], limit: int) -> dict[str, Any]:
+    """What `bendreport.compare` gives, its lists cut to `limit`."""
+    within = changes["within_usual"]
+    told = {
+        way: {**listing(changes[way], limit), "within_usual": within[way]}
+        for way in ("worse", "better")
+    }
+    rest = {key: value for key, value in changes.items() if key not in (*told, "within_usual")}
+    return {**told, **rest}
 
 
 def save(report: Report, path: str) -> dict[str, Any]:

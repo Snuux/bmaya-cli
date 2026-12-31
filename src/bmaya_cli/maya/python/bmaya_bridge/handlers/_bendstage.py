@@ -10,11 +10,13 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 
 from bmaya_bridge import bendlayout, bendreport, bendview
+from bmaya_bridge.bendadvice import Advice
 from bmaya_bridge.bendlayout import Card, Places
 from bmaya_bridge.bendview import Bone, Close, Figure, Shot, Stage
 from bmaya_bridge.handlers._bend import Measured
 from bmaya_bridge.handlers._bendpicture import clay_picture, heat_color
 from bmaya_bridge.handlers._board import ISSUE, MUTED, NORMAL, SMALL, Board, Color, Point
+from bmaya_bridge.handlers._common import unit_per_cm
 from bmaya_bridge.handlers._images import INK, PAPER
 from bmaya_bridge.motionlayout import HEIGHT, MARGIN, SIDE, Rect, fixed
 
@@ -41,10 +43,6 @@ WORDS = {
     "crease": "folds by {}°",
     "stretch": "stretches {} times",
 }
-SHARED_OUT = {
-    "thin": "Blend the weights over more of the limb",
-    "twist": "Spread the turn along the limb",
-}
 
 Row = dict[str, Any]
 OnSheet = Callable[[np.ndarray], Point]
@@ -52,12 +50,13 @@ OnSheet = Callable[[np.ndarray], Point]
 
 class Drawn(NamedTuple):
     """The pictures of a sheet, ready to be drawn: the close-ups in the order of the shots, the
-    bodies in the order of their poses."""
+    bodies in the order of their poses, and what to do about each shot."""
 
     shots: list[Shot]
     stages: dict[str, Stage]
     closes: list[Close]
     figures: list[Figure]
+    advice: list[Advice]
 
 
 def looked_at(measured: Measured, rows: list[Row]) -> Drawn:
@@ -78,7 +77,9 @@ def looked_at(measured: Measured, rows: list[Row]) -> Drawn:
         figures.append(bendview.figure_of(stages[pose], troubles))
         for shot, trouble in zip(own, troubles, strict=True):
             closes[shots.index(shot)] = bendview.close_up(stages[pose], rows[shot.rows[0]], trouble)
-    return Drawn(shots, stages, [closes[index] for index in range(len(shots))], figures)
+    first = [rows[shot.rows[0]] for shot in shots]
+    advice = [measured.advice[row["place"], row["issue"]] for row in first]
+    return Drawn(shots, stages, [closes[i] for i in range(len(shots))], figures, advice)
 
 
 def draw_stage(board: Board, places: Places, drawn: Drawn, rows: list[Row], scale: float) -> None:
@@ -93,10 +94,13 @@ def draw_stage(board: Board, places: Places, drawn: Drawn, rows: list[Row], scal
         draw_spot(board, spot)
     draw_captions(board, places.figures, drawn, [line[0][0] for line in lines])
 
-    for card, shot, close in zip(places.cards, drawn.shots, drawn.closes, strict=True):
+    for card, shot, close, advice in zip(
+        places.cards, drawn.shots, drawn.closes, drawn.advice, strict=True
+    ):
         own = [rows[index] for index in shot.rows]
-        draw_close(board, card.picture, drawn.stages[shot.pose], close, own[0], scale)
-        draw_words(board, card, own)
+        advised = set(advice.bones.values())
+        draw_close(board, card.picture, drawn.stages[shot.pose], close, own[0], advised, scale)
+        draw_words(board, card, own, advice)
 
 
 def figure_places(area: Rect, drawn: Drawn) -> tuple[float, list[bendlayout.FigurePlace]]:
@@ -198,7 +202,13 @@ def draw_spot(board: Board, at: Point) -> None:
 
 
 def draw_close(
-    board: Board, picture: Rect, stage: Stage, close: Close, row: Row, scale: float
+    board: Board,
+    picture: Rect,
+    stage: Stage,
+    close: Close,
+    row: Row,
+    advised: set[str],
+    scale: float,
 ) -> None:
     names = [board.short(name) for name in row["bones"]]
     names = board.cut(names, bendlayout.PLATE_MOST - 60.0)
@@ -251,12 +261,12 @@ def draw_close(
     for at in goals:
         board.dot(at, 3.4, INK)
     draw_spot(board, spot)
-    for index, (plate, name, share) in enumerate(zip(plates, names, shares, strict=True)):
-        first = index == 0
-        board.fill(plate, INK if first else (*PAPER, 240), 5)
-        color = PAPER if first else INK
+    for bone, plate, name, share in zip(row["bones"], plates, names, shares, strict=True):
+        named = bone in advised
+        board.fill(plate, INK if named else (*PAPER, 240), 5)
+        color = PAPER if named else INK
         baseline = plate.top + 15.5
-        board.text(plate.left + 8, baseline, name, SMALL, color, bold=first)
+        board.text(plate.left + 8, baseline, name, SMALL, color, bold=named)
         board.text(plate.right - 8, baseline, share, SMALL, color, bold=True, align="right")
 
 
@@ -301,7 +311,7 @@ def goal(close: Close, joint: int, stage: Stage, on_sheet: OnSheet, picture: Rec
     return x, y
 
 
-def draw_words(board: Board, card: Card, own: list[Row]) -> None:
+def draw_words(board: Board, card: Card, own: list[Row], advice: Advice) -> None:
     """Over a close-up what is wrong there, under it by how much and what to do."""
     row, head = own[0], card.head
     numbers = [each["n"] for each in own]
@@ -315,8 +325,9 @@ def draw_words(board: Board, card: Card, own: list[Row]) -> None:
     board.text(x, middle + 5.0, where(row), NORMAL, INK, room=right - x)
 
     text = card.text
-    for index, line in enumerate((words(row), advice(row, board.short))):
-        color = INK if index else MUTED
+    lines = (words(row), advice.text(board.short), command(board, advice, text.width))
+    for index, line in enumerate(lines):
+        color = INK if index == 1 else MUTED
         baseline = text.top + 17.0 + bendlayout.CARD_LINE * index
         board.text(text.left, baseline, line, TEXT_SIZE, color, room=text.width)
 
@@ -354,9 +365,14 @@ def words(row: Row) -> str:
     return f"{text}, usual {fixed(row['usual'], digits)}"
 
 
-def advice(row: Row, short: Callable[[str], str]) -> str:
-    """What to do about a trouble."""
-    if row["issue"] in SHARED_OUT:
-        return SHARED_OUT[row["issue"]]
-    text = f"Take weight off {short(next(iter(row['bones'])))}" if row["bones"] else "Smooth it"
-    return f"{text}:  --fix {row['place']}:{row['spot']}" if "spot" in row else text
+def command(board: Board, advice: Advice, room: float) -> str:
+    """The flags that mend a trouble, with … for what has no room; the reply has them whole."""
+    if advice.command == "--bind":
+        return "--bind, for the whole mesh"
+    if advice.zone.startswith("vtx:"):
+        advice = advice._replace(zone="vtx:…")
+    holders = tuple(map(board.short, advice.holders))
+    text = advice._replace(holders=holders).flags(unit_per_cm())
+    if board.width(text, TEXT_SIZE) <= room:
+        return text
+    return advice._replace(holders=("…",)).flags(unit_per_cm())

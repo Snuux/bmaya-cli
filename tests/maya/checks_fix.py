@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +14,8 @@ from body_sample import Sample
 from checks_bend import build, set_weights, with_helper
 from harness import call, expect_error
 from maya import cmds
+
+from bmaya_cli import cli
 
 ARMPIT = {"zone": "shoulder_l:under", "grow": "12"}
 ARM = ["upperarm_l", "clavicle_l", "chest", "spine_02", "spine_01"]
@@ -307,6 +310,37 @@ def check_errors() -> str:
     return "wrong zones, joints and pins say what to pass"
 
 
+def check_the_advised_command_helps() -> str:
+    """What `--bend` tells to run is run as it stands."""
+    said = []
+    for spoil, place, issue in (
+        (body_sample.torn_armpit, "shoulder_l", "tear"),
+        (body_sample.swollen_knee, "knee_l", "bulge"),
+        (body_sample.thin_elbow, "elbow_l", "thin"),
+    ):
+        build(spoil(body_sample.body()))
+        before = call("get_skin_bend", name="body", limit=100)
+        row = trouble(before, place, issue)
+        assert f"`{row['fix']}`" in before["next"], (row, before["next"])
+        given = cli.build_parser().parse_args(shlex.split(row["fix"])[1:])
+        name = given.names[0]
+        if given.fold:
+            call("fold_skin", name=name, joint=given.fold, width=given.width)
+        else:
+            call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
+        after = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
+        now = after["score"] if after else 0.0
+        assert now < 0.7 * row["score"], (row, after)
+        said.append(f"{place} {row['score']} to {now}")
+    return ", ".join(said)
+
+
+def trouble(found: dict[str, Any], place: str, issue: str) -> dict[str, Any] | None:
+    rows = found["worst"]["items"]
+    named = [row for row in rows if place in (row["place"], row.get("also"))]
+    return next((row for row in named if row["issue"] == issue), None)
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("fix_skin", check_spoiled_places_come_back),
     ("fix zones and pins", check_zones_and_pins),
@@ -314,6 +348,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("fix one leg", check_the_other_leg_is_left_alone),
     ("fix out of reach", check_joints_and_pieces_out_of_reach),
     ("fix that spoils", check_a_spoiling_fix_is_told),
+    ("fix as advised", check_the_advised_command_helps),
     ("fix other skins", check_other_skins_and_units),
     ("fix errors", check_errors),
 ]

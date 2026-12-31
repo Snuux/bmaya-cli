@@ -114,6 +114,8 @@ def check_the_sheet_says_the_same() -> str:
         wanted = [fixed(row[name], bendreport.DIGITS[name]) for name in names]
         assert cells[: len(wanted)] == wanted, (row, cells)
 
+    first = next(row for row in rows if row["n"] == pictured[0])
+    assert first["advice"] in texts, (first["advice"], texts)
     red = (pixels[:, :, 0].astype(int) - pixels[:, :, 2] > 90)[100:600, 28:1350]
     assert red.mean() > 0.002, f"no bad skin in color on the bodies: {red.mean()}"
     return f"{len(rows)} troubles and {len(told['places'])} places agree, {pictured} drawn"
@@ -128,12 +130,16 @@ def check_the_sheet_compares() -> str:
         found = bend(against=file, image=True, limit=100)
     assert_apart(words)
     texts = [word.text for word in words]
-    assert "Got better" in texts, texts
+    against = found["against"]
+    assert "Troubles that got better" in texts, texts
+    assert ("Got worse than usual" in texts) == bool(against["worse"]["total"]), texts
+    within = against["better"]["within_usual"]
+    assert any(text.endswith(f"and {within} within usual") for text in texts), (within, texts)
     knee = next(row for row in found["places"] if "knee_l" in (row["place"], row.get("also")))
     cells = following(texts, knee["place"], 12)
     assert cells[:2] == [fixed(knee["score"], 1), fixed(knee["was"]["score"], 1)], (knee, cells)
     better = found["against"]["better"]["items"][0]
-    at = texts.index(better["measure"], texts.index("Got better"))
+    at = texts.index(better["measure"], texts.index("Troubles that got better"))
     digits = bendreport.DIGITS[better["measure"]]
     said = texts[at + 1 : at + 3]
     assert said == [fixed(better["was"], digits), f"→  {fixed(better['now'], digits)}"], said

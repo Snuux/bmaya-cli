@@ -250,11 +250,10 @@ def draw_changes(board: Board, places: list[Rect], changes: dict[str, Any], agai
     for rect, name in zip(places, ("worse", "better"), strict=True):
         rows = changes[name]
         x = rect.left
-        title = f"Got {name}" if rows else f"Nothing got {name}"
+        title, note = changes_words(name, len(rows), changes["within_usual"][name])
         x += board.text(x, rect.top + 14, title, HEADING_SIZE, INK, bold=True) + 10
+        board.text(x, rect.top + 14, note)
         shown = rows[: bendlayout.CHANGES_SHOWN]
-        if len(shown) < len(rows):
-            board.text(x, rect.top + 14, f"the first {len(shown)} of {len(rows)}")
         for index, row in enumerate(shown):
             baseline = rect.top + motionlayout.HEADING + bendlayout.CHANGE_ROW * index + 14
             also = f" and {row['also']}" if "also" in row else ""
@@ -268,11 +267,23 @@ def draw_changes(board: Board, places: list[Rect], changes: dict[str, Any], agai
             board.text(rect.right, baseline, row["pose"], TEXT_SIZE, align="right", room=130)
 
 
+def changes_words(way: str, count: int, within: int) -> tuple[str, str]:
+    """The heading over the troubles that got worse or better, and what is said beside it."""
+    shown = min(count, bendlayout.CHANGES_SHOWN)
+    told = [f"the first {shown} of {count}"] if shown < count else []
+    if within:
+        told.append(f"and {within} within usual")
+    title = "Got worse than usual" if way == "worse" else "Troubles that got better"
+    if not count:
+        title = "Nothing got worse than usual" if way == "worse" else "No trouble got better"
+    return title, ", ".join(told)
+
+
 def draw_footer(board: BoneBoard, against: str, cut: list[int]) -> None:
     baseline = HEIGHT - 20
     text = (
         "Usual is what the skins of three bodies made by hand come to. "
-        "The dark name is the bone that carries the skin farthest from its own."
+        "The advice is about the bones with dark names."
     )
     if against:
         text += f" Blue is {os.path.basename(against)}."

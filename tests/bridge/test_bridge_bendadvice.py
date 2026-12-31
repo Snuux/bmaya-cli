@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import body_sample
+import numpy as np
+import pytest
+from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes
+from bmaya_bridge.bendadvice import RULES, Advice
+
+BODY = body_sample.body()
+
+
+def column(name: str) -> int:
+    return BODY.names.index(name)
+
+
+def round_joint(joint: str, reach: float) -> np.ndarray:
+    return np.linalg.norm(body_sample.off_joint(BODY, joint), axis=1) < reach
+
+
+def moved(chosen: np.ndarray, joint: str, amount: float) -> body_sample.Sample:
+    """The body with that much of the weight of the chosen skin given to one joint."""
+    weights = BODY.weights.copy()
+    weights[chosen] *= 1.0 - amount
+    weights[chosen, column(joint)] += amount
+    return BODY._replace(weights=weights)
+
+
+def advised(
+    sample: body_sample.Sample, place: str, measure: str, pose_name: str
+) -> tuple[Advice, float]:
+    """The advice for a measure of a place in a pose, and its score."""
+    body = body_sample.roles(sample)
+    skin = bendcheck.Skin(body, sample.points, np.array(sample.counts), np.array(sample.corners))
+    pose = next(pose for pose in bodyposes.poses_of(body) if pose.name == pose_name)
+    moves = bodyposes.carried(body, pose.turns)
+    cells = skin.measure(pose, body_sample.deformed(sample, body, pose), moves)
+    cell = next(cell for cell in cells if cell.place == place)
+    verts = cell.worst[measure]
+    score = bendreport.score(measure, getattr(cell, measure), place, pose_name)
+    pulls = bendcheck.pulls(skin, verts, sample.weights, moves)
+    side = bendcheck.spot(skin, place, verts)
+    rolled = pose_name in bodyposes.ROLLS
+    return (
+        bendadvice.advise(skin, sample.weights, place, side, measure, score, rolled, verts, pulls),
+        score,
+    )
+
+
+def test_a_bone_of_the_other_leg_is_taken_off_the_knee() -> None:
+    inner = round_joint("shin_l", 9.0) & (body_sample.off_joint(BODY, "shin_l")[:, 0] < 0.0)
+    advice, score = advised(moved(inner, "thigh_r", 0.4), "knee_l", "bulge", "leg_side")
+    assert score > 1.0
+    assert advice.text() in (
+        "Move weight from thigh_r to thigh_l",
+        "Move weight from thigh_r to shin_l",
+    )
+    assert advice.zone.startswith("knee_l:") and "thigh_r" not in advice.holders
+
+
+def test_an_armpit_that_stays_with_the_chest_is_given_to_the_arm() -> None:
+    advice, score = advised(body_sample.torn_armpit(BODY), "shoulder_l", "stretch", "arm_up")
+    assert score > 1.0
+    assert advice.text() == "Move weight from chest to upperarm_l"
+    assert advice.flags(1.0).startswith("--fix shoulder_l:under --grow ")
+    assert {"chest", "upperarm_l"} <= set(advice.holders)
+
+
+def test_two_bones_of_a_joint_are_blended_wider() -> None:
+    weights = BODY.weights.copy()
+    knee = round_joint("shin_l", 14.0)
+    below = weights[knee, column("shin_l")] > weights[knee, column("thigh_l")]
+    weights[knee] = 0.0
+    weights[knee, np.where(below, column("shin_l"), column("thigh_l"))] = 1.0
+    advice, score = advised(BODY._replace(weights=weights), "knee_l", "stretch", "squat")
+    assert score > 1.0
+    assert advice.words == bendadvice.BLEND
+    assert set(advice.bones.values()) == {"thigh_l", "shin_l"}
+    assert advice.flags(1.0).startswith("--fix knee_l:front --grow ")
+
+
+def test_a_hand_that_holds_the_hip_asks_for_a_new_bind() -> None:
+    outer = round_joint("thigh_l", 12.0) & (body_sample.off_joint(BODY, "thigh_l")[:, 0] > 2.0)
+    advice, _ = advised(moved(outer, "hand_l", 0.5), "hip_l", "bulge", "arm_up")
+    assert advice.text().startswith("Move weight from hand_l to ")
+    assert advice.flags(1.0) == "--bind"
+
+
+def test_a_flat_elbow_gets_a_narrower_bend() -> None:
+    advice, score = advised(body_sample.thin_elbow(BODY), "elbow_l", "volume", "elbow_140")
+    assert score > 1.2 and advice.text() == "Narrow this bend"
+    assert advice.flags(1.0) == "--fold elbow_l --width 1,1"
+
+
+@pytest.mark.parametrize(
+    ("place", "score", "mend"),
+    [
+        ("elbow_l", 1.1, ""),
+        ("knee_l", 1.4, "fold"),
+        ("hip_l", 1.4, ""),
+        ("hip_l", 2.2, "bind"),
+        ("fingers_l", 2.2, "bind"),
+    ],
+)
+def test_a_command_for_a_thin_limb_is_there_where_it_leaves_it_thicker(
+    place: str, score: float, mend: str
+) -> None:
+    cause = bendadvice.cause_of(place, "volume", score, False, 0.0, "")
+    assert RULES["volume", cause].mend == mend
+
+
+@pytest.mark.parametrize(
+    ("place", "measure", "rolled", "far", "stranger", "cause"),
+    [
+        ("knee_r", "bulge", False, 0.06, "leg_l", "other leg"),
+        ("ankle_r", "stretch", False, 0.0, "", "joint"),
+        ("ankle_r", "stretch", False, 0.1, "leg_r", "joint"),
+        ("ankle_r", "bulge", False, 0.1, "leg_r", "too far"),
+        ("neck", "bulge", False, 0.2, "", "too far"),
+        ("neck", "bulge", False, 0.2, "arm_l", "other limb"),
+        ("hip_l", "stretch", False, 0.5, "arm_l", "other limb"),
+        ("hip_l", "stretch", False, 0.1, "leg_r", "joint"),
+        ("hip_l", "stretch", False, 0.4, "leg_r", "other leg"),
+        ("spine", "crease", False, 0.1, "arm_l", "other limb"),
+        ("shoulder_l", "crease", False, 0.3, "arm_l", "too far"),
+        ("fingers_l", "bulge", False, 0.9, "arm_l", "other finger"),
+        ("elbow_l", "crease", False, 0.0, "", "deep bend"),
+        ("elbow_l", "crease", True, 0.0, "", "joint"),
+        ("wrist_l", "volume", True, 0.0, "", "roll"),
+        ("neck", "volume", True, 0.0, "", "joint"),
+    ],
+)
+def test_the_cause_of_a_trouble(
+    place: str, measure: str, rolled: bool, far: float, stranger: str, cause: str
+) -> None:
+    assert bendadvice.cause_of(place, measure, 1.5, rolled, far, stranger) == cause
+    assert (measure, cause) in RULES
+
+
+def test_every_cause_has_a_rule_for_every_measure_that_can_have_it() -> None:
+    strangers = ("", "leg_l", "leg_r", "arm_l", "arm_r")
+    for place in all_places():
+        for measure in bendreport.MEASURES:
+            for rolled in (False, True):
+                for stranger in strangers:
+                    for far, score in ((0.0, 1.2), (0.1, 3.0), (0.6, 3.0)):
+                        cause = bendadvice.cause_of(place, measure, score, rolled, far, stranger)
+                        assert (measure, cause) in RULES, (place, measure, cause)
+
+
+def all_places() -> list[str]:
+    parts = ("shoulder", "elbow", "wrist", "fingers", "hip", "knee", "ankle")
+    return ["neck", "spine", *(f"{part}_{side}" for part in parts for side in "lr")]
+
+
+def test_places_a_zone_cannot_mend_get_words_alone() -> None:
+    assert bendadvice.mends("ankle_r", "front")
+    assert not bendadvice.mends("neck", "over") and not bendadvice.mends("hip_l", "under")
+    assert not bendadvice.mends("spine", "")
+
+
+def test_a_spot_whose_surroundings_are_wrong_too_asks_for_a_new_bind() -> None:
+    """--fix takes the weights of the skin round its zone."""
+    wide = round_joint("upperarm_l", 40.0) & (BODY.points[:, 0] > 0.0)
+    advice, _ = advised(moved(wide, "lowerarm_l", 0.6), "shoulder_l", "stretch", "arm_up")
+    assert "lowerarm_l" in advice.bones.values()
+    assert advice.flags(1.0) == "--bind"
+
+
+def test_a_name_with_a_path_is_safe_in_a_shell() -> None:
+    advice = Advice("", {}, "knee_l:back", 2.0, ("a|shin", "thigh"))
+    assert advice.flags(0.01) == '--fix knee_l:back --grow 0.02 --bones "a|shin,thigh"'

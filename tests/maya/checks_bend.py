@@ -241,7 +241,7 @@ def check_save_and_compare() -> str:
     file = str(WORK_DIR / "deep" / "before.json")
     first = bend(save=file)
     assert first["saved"]["path"] == file and first["saved"]["size"] > 1000, first["saved"]
-    assert "--verts" in first["next"], first["next"]
+    assert "--fold elbow_l --width 1,1` gives the worst place" in first["next"], first["next"]
     with open(file, encoding="utf-8") as handle:
         data = json.load(handle)
     worst = data["problems"][0]
