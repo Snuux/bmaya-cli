@@ -19,6 +19,7 @@ from bmaya_bridge.wrapping.face import (
 )
 from bmaya_bridge.wrapping.frame import Frame, Seen
 from bmaya_bridge.wrapping.landmarks import Reading, hints, kind_of, match
+from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.lids import rows_onto
 from bmaya_bridge.wrapping.mesh import Mesh, Points
 from bmaya_bridge.wrapping.net import Net
@@ -329,3 +330,22 @@ def test_a_face_leads_a_wrap_without_points_by_its_sure_places_and_its_lids(hole
     assert led.marks is not None and led.rims is not None
     assert {"nose_tip", "eye_inner_l", "lid_upper_l", "lid_lower_r"} <= set(led.names)
     assert len(led.rims.rows) == len(LINES)
+
+
+def test_the_bag_of_a_mouth_stays_inside_a_head_whose_mouth_is_shut() -> None:
+    points, quads = surface_nets(head_sdf, 0.008, LOW, HIGH)
+    net = Net.of(points, np.full(len(quads), 4), np.asarray(quads).ravel())
+    fine, sides = surface_nets(lambda p: head_sdf(p, mouth=False), 0.006, LOW, HIGH)
+    shut = surface.Surface(quads_to_mesh(fine * [1.0, 1.05, 1.0], sides))
+    bag = head_sdf(points, mouth=False) < -0.0015
+    led = hints(net.mesh, shut.mesh)
+
+    def sticks_out(pocket: float) -> float:
+        laid = lay(net, shut, hints=led.marks, rims=led.rims, unseen=led.unseen, pocket=pocket)
+        near = shut.closest(laid.points[bag])
+        out = np.einsum("ij,ij->i", laid.points[bag] - near.points, shut.normals[near.triangles])
+        return float(out.max()) / HEAD_LONG
+
+    assert led.pocket > 0.1
+    assert sticks_out(led.pocket) < 0.002
+    assert sticks_out(0.0) > 0.015

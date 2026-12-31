@@ -294,7 +294,7 @@ def on_a_face(case: Case, features: list[tuple[float, float, float]]) -> Case:
     """The same head: its features on both sides have to land in place, its pocket is loose."""
     side = np.concatenate([np.array(features), np.array(features) * [-1.0, 1.0, 1.0]])
     loose = _inside_mouth(case.points)
-    return replace(case, loose=loose, symmetric=True, spots=nearest(case, side))
+    return replace(case, loose=loose, bag=loose, symmetric=True, spots=nearest(case, side))
 
 
 def finger_spots() -> Points:

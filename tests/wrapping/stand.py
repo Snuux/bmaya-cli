@@ -53,6 +53,7 @@ WORSE_SHARE = 0.15
 WORSE_FLOOR = {
     "dist95": 0.05,
     "dist_max": 0.3,
+    "out": 0.3,
     "bare": 0.5,
     "turned": 0.3,
     "folds": 0.2,

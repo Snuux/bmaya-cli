@@ -187,8 +187,11 @@ def run(
     found = hints(base.mesh, placement.whole) if marks is None and not morph else None
     if found is not None and len(found.between):
         masks = grown_together(masks or Masks(), found.between, found.lumped, len(base.points))
-    led, rims, unseen = (None,) * 3 if found is None else (found.marks, found.rims, found.unseen)
-    laid = lay(base, whole, marks, masks, morph, progress, hints=led, rims=rims, unseen=unseen)
+    by_shape: dict[str, Any] = {}
+    if found is not None:
+        by_shape = {"hints": found.marks, "rims": found.rims}
+        by_shape |= {"unseen": found.unseen, "pocket": found.pocket}
+    laid = lay(base, whole, marks, masks, morph, progress, **by_shape)
 
     free = laid.pockets.copy()
     for part in laid.riding:
