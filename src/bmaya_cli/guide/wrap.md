@@ -1,16 +1,12 @@
 # Wrapping one mesh onto another
 
-`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body).
-
-## Install
-
-`bmaya install` brings scipy, the one package that `bmaya wrap` (and `skin --bind`, `--fix`, `--fold`) needs.
+`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body). It needs scipy, as `skin --bind`, `--fix` and `--fold` do: `bmaya install` brings it.
 
 ## Which job is it
 
-Find yours, run the command, open the sheet. Do not write a solver, a projection or a shrink-wrap of your own: when the first try is not right, the reply says what to change (`fixes`).
+Find yours, run the command, open the sheet. Do not write a solver, a projection or a shrink-wrap of your own: when the first try is not right, the reply says what to change (`fixes`), or that TARGET does not fit this BASE. Not right: `bmaya undo`, then again.
 
-**A body onto a scan or a generated body**
+**A body onto a body** (a scan, a generated one)
 
 ```bash
 bmaya wrap body scan -o check.png
@@ -26,7 +22,7 @@ Look at the hands, the armpits and the face. Clothes and hair on the scan are sk
 bmaya wrap head other_head -o check.png --views front,right
 ```
 
-Eyes, teeth and brows ride along by themselves. TARGET without the neck BASE has: `--hold` the faces of the neck, and it still fits its body. A mouth or lids that are open on one mesh and shut on the other need a line along each lip or lid:
+Eyes, teeth and brows ride along. TARGET has no neck: `--hold` the faces of BASE's neck, and the head still fits its body. A mouth or lids open on one mesh and shut on the other need a line along each lip or lid:
 
 ```bash
 bmaya wrap head other_head --add face -o pairs.png            # nose, chin, ears, eyes, lips and their lines
@@ -36,27 +32,7 @@ bmaya wrap head other_head -o check.png                      # wrap with them
 
 `unseen` names the places TARGET has no opening for: set those by hand on the pairs sheet, or remove them.
 
-**A blend shape from a sculpt of the same model** (a fatter body, a face morph with other topology, a chest or a belly sculpted as a piece without the rest of the body)
-
-```bash
-bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
-```
-
-**A bigger belly, chest or bottom from another mesh**
-
-```bash
-bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png
-```
-
-`chest` is a set of faces of BASE that may change, wider than the new volume by a few loops. When the edge of the piece lies on BASE, no set is needed: use the command above, `--morph` finds the place.
-
-**A hand onto a hand**
-
-```bash
-bmaya wrap hand scan_hand -o check.png
-```
-
-The fingertips are found by themselves; `found` names them. A finger in the wrong place: `--add hands -o pairs.png`, move the pair, wrap again.
+**A hand onto a hand**: `bmaya wrap hand scan_hand -o check.png`. The fingertips are found by themselves, `found` names them. A finger in the wrong place: `--add hands -o pairs.png`, move the pair, wrap again.
 
 **A head, a hand or a foot onto a whole figure**
 
@@ -65,15 +41,24 @@ bmaya wrap hand scan -o check.png
 bmaya wrap hand scan --onto "scan.f[2000:5200]" -o check.png    # you know where: faces of TARGET, or a set of them
 ```
 
-BASE finds its place, turn and size by its shape; `fit.how` says `part`. A left hand goes onto the left hand of the figure; for the right one wrap a mirrored copy (`bmaya mirror hand --name hand_r`). When it fits several places alike, `fit.candidates` lists them and `hint` says how to choose. Something as small as an ear is seldom found on a whole head, and `fit.candidates` then lists places that are all wrong: name the faces around it with `--onto`, or set one point there.
+BASE finds its place, turn and size by its shape. A left hand goes onto the left hand of the figure; for the right one wrap a mirrored copy (`bmaya mirror hand --name hand_r`). Something as small as an ear is seldom found on a whole head, and `fit.candidates` then lists places that are all wrong: name the faces around it with `--onto`, or set one point there.
 
-**Clothes or hair onto another shape of the same thing** (a skirt onto a sculpted skirt, a hair cap onto a hair lump)
+**A bigger belly, chest or bottom, a fatter body, a face morph** (TARGET was sculpted from BASE, or is a piece that meets it)
 
 ```bash
-bmaya wrap skirt sculpted_skirt --in-place -o check.png
+bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
+bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png    # another mesh: a set of the faces that may change
 ```
 
-Hems go onto hems, thin cloth keeps both sides. Folds or locks finer than the polygons of BASE do not fit, `coarse` says so: subdivide BASE first. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
+Paint `chest` wider than the new volume by a few loops. The faces grow evenly all over it: a chest 5 times larger has quads about twice as long, so add loops to BASE first if that is too coarse. Nothing on TARGET says how skin slides around a ball: a nipple or a navel goes where a set point puts it.
+
+**Hair onto hair**: `bmaya wrap hair sculpted_hair --in-place -o check.png`. Separate locks each need their own lock on TARGET, `parts` says when they have none. A cap onto a scan with fine locks takes the outer shape only and says `coarse`.
+
+**Clothes onto the same garment in another shape**: `bmaya wrap skirt sculpted_skirt --in-place -o check.png`. Hems go onto hems. Folds finer than the polygons of BASE do not fit, `coarse` says so: subdivide BASE first. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
+
+**Thin cloth with two sides**: the same command. Each side goes onto its own; when TARGET has the outer side only, the inner one follows it at BASE's thickness. Look at the hem and inside a sleeve.
+
+**Only here, or exactly there**: `--region` or `--hold` a set of faces (Masks), `--add NAME=SPEC` for a point, `--line` for a row of edges (Points).
 
 **A rough cage onto a sculpt** (retopology: you give the loops, the wrap gives the surface)
 
@@ -85,20 +70,13 @@ Build the cage in `exec` within a few centimetres of the surface, symmetric abou
 
 **The result has to stand where TARGET stands** (to carry its colors or textures over): add `--on-target`.
 
-## The loop
+## How it works
 
-```bash
-bmaya wrap body tripo_heavy -o check.png        # wrap, report, sheet
-# open check.png; read `quality`, `problems`, `fixes`, `hint`
-bmaya undo                                       # not right: take it back
-bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a blend shape target
-```
-
-1. TARGET is placed first, BASE never moves. TARGET is turned upright, sized to BASE's height (times `--scale`), stood on BASE's floor and slid onto it. `fit` in the result gives the scale, rotation and offset used. A body that should be taller or shorter than BASE: `--scale 1.1`. A TARGET that already stands where it should (made from BASE, a scan aligned in Maya): `--in-place`.
+1. TARGET is placed first, BASE never moves. TARGET is turned upright, sized to BASE's height (times `--scale`), stood on BASE's floor and slid onto it; `fit` gives the scale, rotation and offset used. A body that should be taller or shorter than BASE: `--scale 1.1`. A TARGET that already stands where it should (made from BASE, a scan aligned in Maya): `--in-place`.
 2. When front and back fit about as well, `fit.ambiguous_facing` is true and `hint` says so: look at the sheet, and if BASE faces the wrong way, run again with `--flip`.
-3. A BASE that is a part of a model (a head, a hand, a foot, a sleeve) finds its own place instead: its turn, its size and where it lies on TARGET, which may be the same part alone or a whole figure. Nothing asks for it: an open border of BASE where it was cut off its model, with no border of TARGET to meet it, says it is a part. `fit.how` tells how TARGET was placed: `standing` (the height and floor rule of step 1), `part`, `points` (three or more set points that span BASE place a part by themselves) or `given` (`--in-place`). `fit.misfit` is how far the two are off each other as placed, 0 to 1, and `fit.clear` how many times worse the next best place fits. With a part, `--scale` makes TARGET bigger about the middle of BASE.
-4. `--onto ITEMS` names the part of TARGET to wrap onto: faces, vertices, a set of them, as for `--region`. The rest of TARGET takes no part in the placing, in the wrap or in the numbers. Use it when you know where the part is: it is faster and cannot land elsewhere.
-5. When BASE fits several places about alike (a hand on a figure with two hands alike, two heads), `fit.candidates` lists them, the one taken first: `centre` in world space, `vertex` (the nearest vertex of TARGET), `scale`, `misfit`. The hint says so. Look at the sheet; if it is the wrong one, name the right part with `--onto`, or set one point there (`--add NAME=...`, `--set NAME=vtx:ID`): a place that a set point does not agree with is left out. A mirrored fit is never taken: a left hand goes onto the left hand.
+3. A BASE that is a part of a model finds its own place instead: its turn, its size and where it lies on TARGET, which may be the same part alone or a whole figure. An open border where BASE was cut off its model, with no border of TARGET to meet it, says it is a part. `fit.how` tells how TARGET was placed: `standing` (the rule of step 1), `part`, `points` (three or more set points that span BASE place a part by themselves) or `given` (`--in-place`). `fit.misfit` is how far the two are off each other as placed, 0 to 1, and `fit.clear` how many times worse the next best place fits. With a part, `--scale` makes TARGET bigger about the middle of BASE.
+4. `--onto ITEMS` names the part of TARGET to wrap onto: faces, vertices, a set of them, as for `--region`. The rest of TARGET takes no part in the placing, in the wrap or in the numbers. It is faster and cannot land elsewhere.
+5. When BASE fits several places about alike (a figure with two hands alike), `fit.candidates` lists them, the one taken first: `centre` in world space, `vertex` (the nearest vertex of TARGET), `scale`, `misfit`. Look at the sheet; if it is the wrong one, use `--onto`, or set one point there (`--add NAME=...`, `--set NAME=vtx:ID`): a place that a set point does not agree with is left out. A mirrored fit is never taken.
 6. The result is a new mesh named `TARGET_wrap` unless `--name` gives another (`--keep mesh`, the default), a target on BASE's blend shape in front of its skin (`--keep shape`; the target's name takes letters, digits and _), or numbers only (`--keep none`). Each run is one undo step.
 7. The new mesh stands at BASE, in BASE's size: TARGET was moved to BASE for the wrap and is still where it was in the scene (`target_moved`). `--on-target` puts the new mesh onto TARGET instead. Only its transform differs: its points stay in BASE's frame, so it still fits BASE as a blend shape.
 
@@ -107,7 +85,7 @@ bmaya wrap body tripo_heavy --keep shape --name heavy   # right: store it as a b
 Distances are in percent of BASE's bounding box diagonal, so the numbers mean the same at any scene scale (on a 183 cm body 1% is about 2 cm).
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface.
-- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. For a part of a model on a bigger TARGET (a hand on a whole figure) only the part's own piece of TARGET counts. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there.
+- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). BASE can lie on TARGET everywhere and still leave a part of it bare: a finger it did not enter, a prop. For a part of a model on a bigger TARGET (a hand on a whole figure) only the part's own piece of TARGET counts. The distances stay small and only this grows. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot. Set points there. When the bare spots are folds finer than the polygons of BASE the problem is `coarse` instead: TARGET does not fit this BASE and no point mends it.
 - `edge` in `problems`: an open edge of BASE (a hem, a lip, a lid) lies on TARGET but more than 1% beside the edge of TARGET it belongs to. A line along it leads it there (see Points).
 - `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few in a deep crease (an armpit, under a big chest) are common; dozens mean a bad fit. More of them than in the run before is a step back, whatever else got better: `bmaya undo`, take out the last points, and add them one or two at a time.
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
@@ -185,23 +163,7 @@ A symmetric BASE on a symmetric TARGET comes out symmetric by itself, with point
 bmaya wrap body scan --symmetry --keep shape --name scan_sym -o check.png
 ```
 
-A TARGET sculpted from BASE itself (a morph, a blend shape taken out, BASE with a bigger belly) goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. No region to paint. TARGET may be a piece of the model: past its cut edge BASE stays as it is, and `held_vertices` counts what stayed. A set point or a line that lands elsewhere takes the skin around it along, less and less out to four times its own move; the rest still stays, and so do teeth and eyes that TARGET leaves in place.
-
-```bash
-bmaya wrap body body_fat --in-place --morph --keep shape --name fat -o check.png
-```
-
-## A part with a big new volume
-
-A belly or a chest that grows needs no option of its own. The faces get bigger all over the new volume and stay as square as it allows; neighbors differ little in size, and the change fades into the skin around it.
-
-```bash
-bmaya wrap body belly_big --in-place --morph --keep shape --name belly -o check.png     # the change is found
-bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png    # you name it
-```
-
-- The mesh stretches as much as the skin grows: a chest 5 times larger has quads about twice as long. Add loops to BASE first if that is too coarse.
-- Nothing on TARGET says how skin slides around a smooth ball. A nipple or a navel goes where you put it with a set point.
+A TARGET sculpted from BASE itself goes with `--morph`: what already lies on TARGET stays where it is and only the changed spots move, so the rest of the body does not slide along its own surface. TARGET may be a piece of the model: past its cut edge BASE stays as it is, and `held_vertices` counts what stayed. An eye the sculpt has shut goes shut on BASE too. A set point or a line that lands elsewhere takes the skin around it along, less and less out to four times its own move; the rest still stays, and so do teeth and eyes that TARGET leaves in place.
 
 ## Limits
 
