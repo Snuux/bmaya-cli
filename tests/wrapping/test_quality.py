@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from bmaya_bridge.wrapping.mesh import Mesh, adjacency, face_normals, vertex_normals
 from bmaya_bridge.wrapping.net import Net
+from bmaya_bridge.wrapping.pleats import pleats_at
 from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -143,3 +145,62 @@ def test_a_lining_that_came_through_its_cloth_is_a_problem() -> None:
     spoiled[np.flatnonzero(inner)[300:304]] -= 0.006 * out[np.flatnonzero(inner)[300:304]]
     found = measure(base, spoiled, target)
     assert "lining" in {problem["kind"] for problem in found.problems}
+
+
+def test_the_paint_leaves_out_what_was_so_on_the_base_and_what_the_target_asks_of_all() -> None:
+    """A sheet twice as long everywhere, with a sliver of a quad and a dot of one in it."""
+    x, y = np.meshgrid(np.arange(9.0), np.arange(9.0), indexing="ij")
+    points = np.stack([x.ravel(), y.ravel(), np.zeros(81)], axis=1)
+    points[41] = points[40] + [0.0, 0.01, 0.0]
+    points[50] = points[49] + [0.0, 0.01, 0.0]
+    dot = np.array([[60, 61], [69, 70]])
+    points[dot, :2] = points[60, :2] + 1e-9 * np.array([[[0, 0], [0, 1]], [[1, 0], [1, 1]]])
+    corner = (np.arange(8)[:, None] * 9 + np.arange(8)).ravel()
+    quads = np.stack([corner, corner + 9, corner + 10, corner + 1], axis=1)
+    base = Net.of(points, np.full(64, 4), quads.ravel())
+    long = points * [2.0, 1.0, 1.0]
+    long[41, 1] -= 0.0095
+    long[70, 1] += 1e-3
+    plane = Surface(Mesh.of([[-9, -9, 0], [99, -9, 0], [0, 99, 0]], [[0, 1, 2]]))
+
+    found = measure(base, long, plane)
+
+    assert found.asked == pytest.approx(2.0, rel=0.05)
+    assert found.spoiled[:27].max() < 0.05, "the stretch all of it was asked for is painted"
+    assert found.spoiled[[40, 49, 60]].max() < 0.5, "a sliver of the base is painted as spoiled"
+    long[13] += [0.0, 0.8, 0.0]
+    assert measure(base, long, plane).spoiled[13] > 0.4
+
+
+@pytest.mark.parametrize(("depth", "helps"), [(0.6, True), (2.0, False)])
+def test_folds_finer_than_the_net_say_how_wide_they_are_and_if_cutting_helps(
+    depth: float, helps: bool
+) -> None:
+    """A square sheet onto waves two apart; its own polygons are 1.5 wide."""
+    waves = np.arange(0.0, 60.01, 0.1)
+    x, y = np.meshgrid(waves, np.arange(0.0, 60.5, 1.0), indexing="ij")
+    ridges = np.stack([x.ravel(), y.ravel(), depth * np.cos(np.pi * x.ravel())], axis=1)
+    folded = Surface(Mesh(ridges, _quads_as_triangles(len(waves), 61)))
+    across = np.arange(41) * 1.5
+    x, y = np.meshgrid(across, across, indexing="ij")
+    flat = np.stack([x.ravel(), y.ravel(), np.zeros(x.size)], axis=1)
+    corner = (np.arange(40)[:, None] * 41 + np.arange(40)).ravel()
+    quads = np.stack([corner, corner + 41, corner + 42, corner + 1], axis=1)
+    base = Net.of(flat, np.full(len(quads), 4), quads.ravel())
+    onto = flat + np.stack([0 * x.ravel(), 0 * x.ravel(), depth * np.cos(np.pi * x.ravel())], 1)
+
+    folds = pleats_at(base, onto, folded.mesh, np.ones(len(flat), dtype=bool))
+
+    assert folds is not None
+    said = folds.summary()
+    long = np.linalg.norm(np.diff(ridges[::61], axis=0), axis=1).sum() / 60.0
+    assert said["width"] == pytest.approx(2.0, rel=0.1)
+    assert said["polygon"] == pytest.approx(1.5, rel=0.05)
+    assert said["surface"] == pytest.approx(long, rel=0.1)
+    assert said["times"] == (4 if helps else 0)
+
+
+def _quads_as_triangles(rows: int, columns: int) -> np.ndarray:
+    corner = (np.arange(rows - 1)[:, None] * columns + np.arange(columns - 1)).ravel()
+    a, b, c, d = corner, corner + columns, corner + columns + 1, corner + 1
+    return np.concatenate([np.stack([a, b, c], axis=1), np.stack([a, c, d], axis=1)])
