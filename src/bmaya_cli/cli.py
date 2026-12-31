@@ -1390,7 +1390,7 @@ def build_parser() -> argparse.ArgumentParser:
     rig = add(
         "rig",
         "cmd_rig",
-        "list a rig's controls: keyable attributes, limits, IK, constraints, switches",
+        "list a rig's controls, or test every limb at the end of its reach (--limits)",
         "Lists what an animator would key: transforms with curve shapes and anything that\n"
         "already has keys, or the joints when there are no controls. For each control: its\n"
         "keyable attributes, `driven` ones (fed by a constraint, a connection or an IK\n"
@@ -1398,10 +1398,48 @@ def build_parser() -> argparse.ArgumentParser:
         "rotate order and keys. Then IK handles with their pole and driver, constraints,\n"
         "switch attributes (like ik that drive ikBlend, visibility or constraint weights)\n"
         "and character sets.\n"
-        "Without a root it looks at the whole scene.",
-        examples("bmaya rig", "bmaya rig rig_ctrls", 'bmaya rig "|hunter"'),
+        "Without a root it looks at the whole scene.\n"
+        "\n"
+        "--limits moves every control that bends a limb and measures the joints. An IK control\n"
+        "goes 1.3 lengths of the limb along each world axis (`+y`) and to where the limb is well\n"
+        "bent on each side of its top (`to +y`), a pole goes 150 degrees round the limb\n"
+        "(`+around`), what turns a limb turns 120 degrees about each channel (`+rx`), all in\n"
+        "steps, out and back.\n"
+        "`worst` lists what fails, worst first:\n"
+        "  pulled    the joint left its place on its parent by `size`; `share` is of the bone,\n"
+        "            `from` where the control was when it began\n"
+        "  jump      the joint moved by `size` while the control went one small `step`\n"
+        "  not_back  on the way back the limb stood otherwise than on the way out\n"
+        "`at` is how far the control went, `with` the values that put it there, `also` the other\n"
+        "directions that fail. IK that only goes straight and a limb that stretches evenly\n"
+        "(`stretch`) are right. Controls that move the whole body or less than two bones are\n"
+        "`skipped`; --controls tests those too. The scene comes back as it was, keys included.",
+        examples(
+            "bmaya rig",
+            "bmaya rig rig_ctrls",
+            'bmaya rig "|hunter"',
+            "bmaya rig hunter --limits -o limits.png   # the worst places on one sheet",
+            "bmaya rig hunter --limits --controls hand_l_ctrl,cog_ctrl",
+            "bmaya rig hunter --limits --with arm_l_ctrl.ik=1   # with a switch held on",
+        ),
     )
     rig.add_argument("root", nargs="?", default="", help="top node of the rig")
+    rig.add_argument(
+        "--limits", action="store_true", help="take the limbs to the end of their reach"
+    )
+    rig.add_argument(
+        "--controls", default="", metavar="A,B", help="with --limits: test these controls only"
+    )
+    rig.add_argument("--limit", type=int, default=0, help="failures to list (default 10)")
+    rig.add_argument(
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="with --limits: draw the 6 worst states, or the furthest ones, into this PNG",
+    )
+    rig.add_argument("--size", type=int, default=0, help="longest side of the sheet (default 1600)")
+    add_state(rig)
 
     skin = add(
         "skin",

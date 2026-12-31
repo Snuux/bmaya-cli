@@ -25,6 +25,7 @@ from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
     listing,
+    plug_of,
     scene_kept,
     split_names,
 )
@@ -205,10 +206,6 @@ def free(joint: str, undo: list[Any]) -> None:
     for attr in KEPT_ATTRS:
         undo.append((cmds.setAttr, (f"{joint}.{attr}", *cmds.getAttr(f"{joint}.{attr}")[0]), {}))
     links.doIt()
-
-
-def plug_of(name: str) -> om.MPlug:
-    return om.MSelectionList().add(name).getPlug(0)
 
 
 def place(joint: str, matrix: om.MMatrix) -> None:

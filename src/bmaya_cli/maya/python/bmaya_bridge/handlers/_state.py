@@ -11,10 +11,12 @@ from maya import cmds
 from bmaya_bridge import statespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _material
-from bmaya_bridge.handlers._common import scene_kept, source_of, text_param
+from bmaya_bridge.handlers._common import plug_of, scene_kept, source_of, text_param
 
 TIME_CURVES = ("animCurveTL", "animCurveTA", "animCurveTU", "animCurveTT")
 INDEX = re.compile(r"\[(\d+)\]")
+SOLVER_NOISE = 1e-7
+"""Radians by which IK that solves one pose twice may differ."""
 ALONE = "visibility"
 """Setting it moves nothing else on its node, and a scene may have hundreds of nodes to hide."""
 
@@ -206,6 +208,31 @@ def parent_matched(plug: str, plugs: set[str]) -> bool:
 
 
 @contextlib.contextmanager
+def solved_kept() -> Iterator[None]:
+    """Puts back the angles IK wrote on the joints: with a handle that is off again, or with some
+    solvers, they do not come back by themselves."""
+    joints = []
+    for handle in cmds.ls(type="ikHandle") or []:
+        joints += cmds.ls(cmds.ikHandle(handle, query=True, jointList=True) or [], long=True)
+    plugs = [plug_of(f"{joint}.rotate{axis}") for joint in dict.fromkeys(joints) for axis in "XYZ"]
+    was = [plug.asDouble() for plug in plugs]
+    try:
+        yield
+    finally:
+        changed = [
+            (plug, value)
+            for plug, value in zip(plugs, was, strict=True)
+            if abs(plug.asDouble() - value) > SOLVER_NOISE and not plug.isDestination
+        ]
+        if changed:
+            solving = cmds.ikSystem(query=True, solve=True)
+            cmds.ikSystem(edit=True, solve=False)
+            for plug, value in changed:
+                plug.setDouble(value)
+            cmds.ikSystem(edit=True, solve=solving)
+
+
+@contextlib.contextmanager
 def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dict[str, Any]]:
     """Goes to the frame and holds the values, then puts the time and every value back.
 
@@ -217,7 +244,7 @@ def holding(sets: list[tuple[str, object]], frame: float | None) -> Iterator[dic
     report: dict[str, Any] = {}
     restore: list[tuple[str, object]] = []
     detached: list[tuple[str, str]] = []
-    with scene_kept():
+    with scene_kept(), solved_kept() if items else contextlib.nullcontext():
         try:
             if frame is not None:
                 cmds.currentTime(frame, update=True)

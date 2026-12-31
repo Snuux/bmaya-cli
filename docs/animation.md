@@ -152,6 +152,17 @@ On the sheet the sample is blue, under the red of the clip: a line for one, a ra
 
 `bmaya rig [ROOT]` lists what an animator keys: transforms with curve shapes and anything already keyed, or the joints when there are no controls. For each control it shows keyable attributes, `driven` ones (a key there does nothing), values that differ from the default, limits, rotate order and keys. Then IK handles with their pole and driver, constraints, switch attributes such as `ik` that drive `ikBlend`, visibility or constraint weights, and character sets.
 
+`bmaya rig [ROOT] --limits -o limits.png` tests what a finished clip does not show: what the rig does when a control is pulled further than the limb can follow.
+
+- An IK control goes 1.3 lengths of its limb along each world axis, and to where the limb is well bent on each side of its top (`to +y`). A pole goes 150 degrees round the limb to each side (`+around`). A control that turns a limb turns 120 degrees about each of its channels. Every way is walked in steps, out and back.
+- `worst` lists the failures, worst first: `pulled` (the joint left its place on its parent, by `size` and by `share` of the bone), `jump` (the joint moved by `size` while the control went one small `step`) and `not_back` (the limb stood otherwise on the way back). `at` is how far the control went, `with` the values that put it there again, `why` what moves the joint where the scene says so.
+- IK that goes straight when the target is too far is right, and so is a limb whose bones all grow alike; that one has its `stretch` in `controls`.
+- `controls` has a line for each control tested, `skipped` names those that move the whole body, less than two bones or nothing. `--controls A,B` tests the named ones whatever they move.
+- A hand taken over its pole flips the elbow in any rig, so the ways `to` a side stay clear of the pole. The straight ways do not: a flip there means that the pole stands too close to where the hand works.
+- `-o` draws up to 6 of the worst states: the limb before in blue, now in red, the joint in a ring. A rig with no failures shows its long limbs at the end of their reach.
+
+The scene comes back as it was, keyed controls included, with nothing on the undo queue. It takes about 10 seconds for a character with 50 controls; the picture of a mesh of 200 000 vertices adds as much again.
+
 ## Pictures
 
 - `bmaya shot --clip walk --trail hand_r,foot_l` draws the world path of up to 4 nodes: a dot per frame (spacing), a numbered dot per key, a ring where the node is on each tile.
