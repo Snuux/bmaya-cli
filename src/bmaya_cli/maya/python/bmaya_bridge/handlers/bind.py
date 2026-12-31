@@ -29,6 +29,7 @@ from bmaya_bridge.handlers._common import (
     split_names,
     text_param,
 )
+from bmaya_bridge.handlers._sampling import up_index
 from bmaya_bridge.handlers._skin import (
     BUDGET,
     bind_pose,
@@ -234,6 +235,7 @@ def skeleton_of(
         np.array(parents),
         places_of([world_matrix(joint) for joint in joints]),
         frozenset(index[joint] for joint in skipped),
+        up_index(),
     )
     size = float(np.ptp(points, axis=0).max())
     doubles = {

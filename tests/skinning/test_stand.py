@@ -25,6 +25,7 @@ from skinning.stand_score import (
 
 CELLS = {"hands": 0.9, "pieces": 2.2}
 """Coarser than in the stand, for speed."""
+DRESSED = 2.0
 
 
 @cache
@@ -58,6 +59,20 @@ def test_our_skin_keeps_every_limit(name: str) -> None:
     case = built(name)
     np.testing.assert_allclose(ours(name).sum(axis=1), 1.0, atol=1e-9)
     assert broken(case, ours(name)) == set()
+
+
+def test_skin_under_a_shirt_is_held_by_its_own_limb() -> None:
+    case = stand_shapes.clothes(DRESSED)
+    weights = bound(case)
+    skin, cloth = weights[~case.cloth], case.points[case.cloth]
+    arm = [case.names.index(name) for name in ("lowerarm_l", "upperarm_l")]
+    elbow = case.at[arm[0]]
+    near = np.linalg.norm(case.points[~case.cloth] - elbow, axis=1) < 7.0
+    sleeve = np.linalg.norm(cloth - elbow, axis=1) < 9.0
+
+    assert near.sum() > 50 and sleeve.sum() > 20
+    assert skin[near][:, arm].sum(axis=1).min() > 0.95
+    assert weights[case.cloth][sleeve][:, arm].sum(axis=1).min() > 0.95
 
 
 def test_a_finger_held_by_its_neighbour_is_mixed() -> None:
