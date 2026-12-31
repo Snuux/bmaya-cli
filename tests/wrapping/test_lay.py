@@ -292,6 +292,26 @@ def test_the_net_does_not_grow_into_what_is_left_free() -> None:
     assert not pulled_aside(side)
 
 
+def test_a_finger_grown_into_a_lump_stays_straight() -> None:
+    """In rows so fine that the skin of the lump beside it finds places past the side left free."""
+
+    def finger(across: int, up: int, wider: float) -> Net:
+        grid, quads = tube(across, up)
+        points = grid * [0.08, 1.0, 0.08]
+        points[points[:, 0] > 0, 0] += wider
+        return Net.of(points, np.full(len(quads), 4), np.asarray(quads).ravel())
+
+    net, lump = finger(32, 40, 0.0), Surface(finger(80, 60, 0.15).mesh)
+    free = net.points[:, 0] > 0.04
+
+    def aside(lumped: np.ndarray | None) -> float:
+        laid = lay(net, lump, masks=Masks(free=free, lumped=lumped)).points
+        return float(np.abs(laid[:, 0] - net.points[:, 0]).max())
+
+    assert aside(None) > 0.005
+    assert aside(everyone(net)) < 0.002
+
+
 def layers(*heights: float) -> Mesh:
     """Fine sheets over the unit square at these heights, all facing +z."""
     fine = sheet(30)

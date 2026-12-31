@@ -102,6 +102,8 @@ class Matched:
     between: Index
     """The vertices of the base on the sides of those fingers that face each other and in the
     valley between them: the target has no skin for them."""
+    lumped: Index
+    """The vertices of those fingers as a whole."""
     alone: list[str] = field(default_factory=list)
     """The places of those fingers, and the places of a face the target does not show: it has no
     place of its own for them."""
@@ -231,12 +233,14 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
         names = [name for name in here.places if name in there.places]
         both = {name: (here.places[name], there.places[name]) for name in names}
         pairs = _checked(read, other_read, both, None, None)
-        return Matched(pairs, [], np.empty(0, dtype=np.int64))
+        none = np.empty(0, dtype=np.int64)
+        return Matched(pairs, [], none, none)
 
     pairs = {}
     fused: list[str] = []
     alone: list[str] = []
     between = [np.empty(0, dtype=np.int64)]
+    lumped = [np.empty(0, dtype=np.int64)]
     normals = read.normals
     for side, hand in here.hands.items():
         other_side = _same_hand(base, hand, target, there.hands, side)
@@ -258,6 +262,7 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
                         for a, b in zip(group, group[1:])  # noqa: B905
                     ]
                     between += [_valley(base, normals, hand, a) for a in group[:-1]]
+                    lumped += [hand.finger(i) for i in group]
                 continue
             mine, theirs = (
                 hand.names[group[0] if fewer else k],
@@ -287,7 +292,8 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
         pairs |= {
             name: Pair(pair.base, pair.target, even * pair.sure) for name, pair in found.items()
         }
-    return Matched(pairs, fused, np.unique(np.concatenate(between)), alone)
+    free, whole = (np.unique(np.concatenate(some)) for some in (between, lumped))
+    return Matched(pairs, fused, free, whole, alone)
 
 
 def _faces(read: Reading, target: Mesh) -> Matched:
@@ -299,7 +305,8 @@ def _faces(read: Reading, target: Mesh) -> Matched:
     found = paired(here, there, read.mesh.points)
     pairs = {name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()}
     alone = [name for name in here.places if name not in pairs]
-    return Matched(pairs, [], np.empty(0, dtype=np.int64), alone)
+    none = np.empty(0, dtype=np.int64)
+    return Matched(pairs, [], none, none, alone)
 
 
 def _face_like(here: Face, target: Mesh) -> Face:
@@ -409,6 +416,7 @@ class Hints:
     names: list[str]
     fused: list[str]
     between: Index
+    lumped: Index
     rims: Rows | None
     """Lids and lips of the base with the rims of the target they are led onto."""
     unseen: Index
@@ -429,7 +437,7 @@ def hints(base: Mesh, target: Mesh) -> Hints:
     A face is led, alone or on its body: the nearest skin of another face is not the same place
     of it, an eye of the base lay 4 mm above the eye of the target on the stand."""
     none = np.empty(0, dtype=np.int64)
-    nothing = Hints(None, [], [], none, None, none)
+    nothing = Hints(None, [], [], none, none, None, none)
     if face_areas(base).sum() < ALONE * face_areas(target).sum():
         return nothing
     read = Reading(base)
@@ -437,7 +445,8 @@ def hints(base: Mesh, target: Mesh) -> Hints:
         with contextlib.suppress(ValueError):
             hands = match(read, Reading(target), "hands")
             pairs = _sure(hands.pairs)
-            return Hints(_marks(pairs), list(pairs), hands.fused, hands.between, None, none)
+            fused = hands.fused, hands.between, hands.lumped
+            return Hints(_marks(pairs), list(pairs), *fused, None, none)
     try:
         here = read.seen_face
     except ValueError:
@@ -451,7 +460,8 @@ def hints(base: Mesh, target: Mesh) -> Hints:
     landings = {name: pair.target for name, pair in pairs.items()}
     led = rows_onto(here, there, base, landings)
     rims = Rows(list(led.values())) if led else None
-    return Hints(_marks(pairs), [*pairs, *led], [], none, rims, _unseen(here, set(there.places)))
+    unseen = _unseen(here, set(there.places))
+    return replace(nothing, marks=_marks(pairs), names=[*pairs, *led], rims=rims, unseen=unseen)
 
 
 def _unseen(here: Face, shown: set[str]) -> Index:

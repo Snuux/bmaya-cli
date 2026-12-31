@@ -167,8 +167,9 @@ class _Job:
     net: Net
     keep: Mask
     pulled: Mask
-    free: Mask
-    """Left free by the caller, not because it is the inside of a mouth."""
+    unsampled: Mask
+    """No sample of the target pulls here: left free by the caller, not because it is the inside
+    of a mouth, or fingers that are one lump on the target."""
     marks: tuple[sp.csr_matrix, Points] | None
     hints: tuple[sp.csr_matrix, Points] | None
     rims: Rows | None
@@ -356,7 +357,7 @@ def _skin(
         Net(rest.points[ids], rest.counts[live], place[rest.indices[corners]]),
         asked.keep[ids],
         asked.pulled[ids],
-        np.zeros(len(ids), dtype=bool) if masks.free is None else masks.free[ids],
+        _any(len(rest.points), masks.free, masks.lumped)[ids],
         None if asked.marks is None else _rows(asked.marks, place, len(ids)),
         None if asked.hints is None else _rows(asked.hints, place, len(ids)),
         None if asked.rims is None else asked.rims.within(place),
@@ -380,6 +381,10 @@ def _skin(
 
     out[ids], alone[ids] = _solve(job, target, still, shown)
     return out, alone
+
+
+def _any(count: int, *masks: Mask | None) -> Mask:
+    return np.logical_or.reduce([np.zeros(count, bool), *(m for m in masks if m is not None)])
 
 
 def _named(keep: Mask, marks: Marks | None, mirror: Index | None) -> Mask:
@@ -441,7 +446,7 @@ def _solve(
         rim = np.zeros(len(x), dtype=bool)
         for _, hole, _ in alone():
             rim[hole] = True
-        return Pulls(net, part, job.pulled & ~rim, movable, still, borders, job.free | rim)
+        return Pulls(net, part, job.pulled & ~rim, movable, still, borders, job.unsampled | rim)
 
     pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)
@@ -494,7 +499,7 @@ def _solve(
     if crushed := borders.crushed(net, x):
         past = np.zeros(len(x), dtype=bool)
         past[np.concatenate([job.borders[a][:, :2].ravel() for a in crushed])] = True
-        asked = replace(asked, pulled=asked.pulled & ~past, free=asked.free | past)
+        asked = replace(asked, pulled=asked.pulled & ~past, unsampled=asked.unsampled | past)
         return _solve(asked, target, still, tick, refused | crushed)
 
     x = _snap(net.mesh.moved(x - job.aside), target, pulls.pulled) + job.aside
@@ -686,7 +691,7 @@ def _symmetric(base: Net, surface: Surface, marks: Marks | None, masks: Masks) -
         if apart.max() > slack:
             return masks
     twin, found = mirrored(base.mesh)
-    named = [mask for mask in (masks.keep, masks.free) if mask is not None]
+    named = [mask for mask in (masks.keep, masks.free, masks.lumped) if mask is not None]
     if found.mean() < PAIRED or any(not np.array_equal(mask, mask[twin]) for mask in named):
         return masks
-    return Masks(masks.free, masks.keep, masks.feather, twin)
+    return replace(masks, mirror=twin)

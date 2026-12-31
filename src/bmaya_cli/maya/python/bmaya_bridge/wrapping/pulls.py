@@ -82,7 +82,7 @@ class Wishes:
 
 class Pulls:
     """The target around `net`. `still` is the part of the base that is not solved, `free` the
-    vertices the target says nothing about."""
+    vertices the skin of the target beside them says nothing about."""
 
     def __init__(
         self,

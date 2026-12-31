@@ -186,7 +186,7 @@ def run(
         marks = marks.joined(*line.between(base, marks.targets, surface))
     found = hints(base.mesh, placement.whole) if marks is None and not morph else None
     if found is not None and len(found.between):
-        masks = left_free(masks or Masks(), found.between, len(base.mesh.points))
+        masks = grown_together(masks or Masks(), found.between, found.lumped, len(base.points))
     led, rims, unseen = (None,) * 3 if found is None else (found.marks, found.rims, found.unseen)
     laid = lay(base, whole, marks, masks, morph, progress, hints=led, rims=rims, unseen=unseen)
 
@@ -210,13 +210,17 @@ def run(
     return Result(laid.points, placement, quality, seconds, extra, laid.held)
 
 
-def left_free(masks: Masks, vertices: Index, count: int) -> Masks:
-    """`masks` with these vertices free as well, and their twins when the wrap is mirrored."""
+def grown_together(masks: Masks, between: Index, fingers: Index, count: int) -> Masks:
+    """`masks` for fingers that are one lump on the target: the skin `between` them is free as
+    well. Their twins are too when the wrap is mirrored."""
     free = np.zeros(count, dtype=bool) if masks.free is None else masks.free.copy()
-    free[vertices] = True
+    lumped = np.zeros(count, dtype=bool)
+    free[between] = True
+    lumped[fingers] = True
     if masks.mirror is not None:
         free |= free[masks.mirror]
-    return replace(masks, free=free)
+        lumped |= lumped[masks.mirror]
+    return replace(masks, free=free, lumped=lumped)
 
 
 def _named(parts: list[Index], points: Points) -> dict[str, Any]:
