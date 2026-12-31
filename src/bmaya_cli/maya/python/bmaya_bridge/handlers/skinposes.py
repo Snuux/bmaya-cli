@@ -32,6 +32,7 @@ from bmaya_bridge.handlers._common import (
 )
 from bmaya_bridge.handlers._heat import Painted
 from bmaya_bridge.handlers._rows import Box, plan_rows
+from bmaya_bridge.handlers._skin import strongest_joint
 from bmaya_bridge.handlers.mesh import has_geometry, meshes_under, name_alone, target_meshes
 from bmaya_bridge.handlers.views import MAX_WORK
 from bmaya_bridge.nearest import Surface
@@ -391,21 +392,6 @@ def look_again(
     return Found(pair, index, state, vertex, place.value, was, at, place.span, whole)
 
 
-def joint_of(shape: str, vertex: int) -> str:
-    """The joint that moves the vertex most."""
-    clusters = _skin.clusters_of(shape)
-    if not clusters:
-        return ""
-    component = om.MFnSingleIndexedComponent()
-    one = component.create(om.MFn.kMeshVertComponent)
-    component.addElement(vertex)
-    skin = _skin.skin_fn(clusters[0])
-    weights, _ = skin.getWeights(dag_path(shape), one)
-    if not len(weights):
-        return ""
-    return skin.influenceObjects()[int(np.argmax(np.array(weights)))].partialPathName()
-
-
 def row_of(found: Found, saved: Saved) -> dict[str, Any]:
     per_cm = unit_per_cm()
     row: dict[str, Any] = {
@@ -417,7 +403,7 @@ def row_of(found: Found, saved: Saved) -> dict[str, Any]:
         "was": rnd_list(found.was * per_cm),
         "span": rnd(found.span * per_cm, 2),
     }
-    joint = joint_of(found.pair.shape, found.vertex)
+    joint = strongest_joint(found.pair.shape, found.vertex)
     if joint:
         row["near"] = joint
         now = parents_of([found.pair.shape]).get(leaf(joint), "")
@@ -618,11 +604,15 @@ def tiles(title: str, each: Found, own: int, shown: Shown) -> list[_gapsheet.Pic
     close = np.linalg.norm(points - each.at, axis=1) <= each.span
     around = points[close & (offs[own] >= 0.5 * each.distance)]
     around = around if len(around) else each.at[None]
-    view = _gapsheet.best_view(around, each.at - each.was, new, box)
+    view = _gapsheet.best_view(
+        [_gapsheet.Look(around, new), _gapsheet.Look(each.was[None], old)],
+        each.at - each.was,
+        box,
+    )
 
     unit = cmds.currentUnit(query=True, linear=True)
     size = f"{_gapsheet.short(each.distance * unit_per_cm())} {unit} off"
-    near = joint_of(each.pair.shape, each.vertex)
+    near = strongest_joint(each.pair.shape, each.vertex)
     where = f"vertex {each.vertex}" + (f" near {near}" if near else "")
     before = [_gapsheet.Ring(each.was)]
     after = [_gapsheet.Ring(each.at, start=each.was)]

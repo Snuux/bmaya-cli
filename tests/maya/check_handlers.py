@@ -1155,7 +1155,8 @@ def check_diff_mesh() -> str:
         assert changed["topology_changed"] is True and changed["against"] == copy, changed
         assert changed["before"]["verts"] == 8 and changed["after"]["verts"] == 26, changed
         unpaired = call("diff_mesh", name=box, against=copy, image=True)
-        assert "path" not in unpaired and "--compare diff_copy" in unpaired["note"], unpaired
+        assert unpaired["path"] and "--compare diff_copy" in unpaired["next"], unpaired
+        assert unpaired["surface"]["to_other"]["max"] > 0, unpaired
         cmds.delete(copy)
 
         expect_error("diff_mesh", "one mesh at a time", name="props")

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import re
 import time
 from typing import Any, NamedTuple
@@ -9,15 +8,12 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import clients, meshcheck, skinweights, uvcheck
+from bmaya_bridge import clients, meshcheck, uvcheck
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers._common import (
-    bool_param,
     cm_per_unit,
     dag_path,
     display_name,
-    hex_color,
-    int_param,
     resolve,
     rnd,
     rnd_list,
@@ -29,7 +25,6 @@ from bmaya_bridge.handlers._common import (
 from bmaya_bridge.handlers._rows import read_corner_normals
 from bmaya_bridge.handlers._shapes import facts_of, locked_normals, shape_problems
 from bmaya_bridge.handlers._skin import BUDGET, audit_skin, clusters_of
-from bmaya_bridge.handlers._zone import required
 from bmaya_bridge.meshcheck import Face, Vec
 
 MAX_MESHES = 50
@@ -668,129 +663,6 @@ def compare_marks(before: Mark, after: Mark) -> dict[str, Any]:
     if result["uv_changed"]:
         result["uv"] = uv
     return result
-
-
-def move_summary(before: list[Vec], after: list[Vec], tolerance: float) -> dict[str, Any]:
-    found = meshcheck.moves(before, after, tolerance)
-    summary: dict[str, Any] = {"verts": len(before), "moved": found.moved}
-    if found.box:
-        summary["max_move"] = rnd(found.max_move)
-        summary["moved_box"] = rnd_list(found.box[0] + found.box[1])
-    return summary
-
-
-def zone_moves(shape: str, spec: str, before: Mark, after: Mark) -> dict[str, Any]:
-    """The moves inside a zone and outside it: an edit meant for one part that reached the
-    rest shows under `outside`."""
-    inside = required(shape, spec)
-    kept = set(inside)
-    outside = [vertex for vertex in range(len(after.points)) if vertex not in kept]
-    tolerance = max(1e-9, MOVE_TOLERANCE * max(size_of(after.points) + [0.0]))
-    zone = move_summary(
-        [before.points[vertex] for vertex in inside],
-        [after.points[vertex] for vertex in inside],
-        tolerance,
-    )
-    zone["zone"] = spec
-    zone["outside"] = move_summary(
-        [before.points[vertex] for vertex in outside],
-        [after.points[vertex] for vertex in outside],
-        tolerance,
-    )
-    return zone
-
-
-def diff_mesh(params: dict[str, Any]) -> dict[str, Any]:
-    name = text_param(params, "name")
-    shape = single_mesh(name)
-    against = text_param(params, "against")
-    if bool_param(params, "mark"):
-        if against:
-            raise BridgeError(
-                "--mark and --against do not go together.",
-                hint="--mark remembers the mesh as it is; --against compares two meshes now.",
-            )
-        taken = take_mark(shape)
-        return {
-            "name": taken.name,
-            "marked": mark_stats(taken),
-            "next": f"edit the mesh, then `bmaya diff {name}` shows what changed",
-        }
-    after = read_mark(shape)
-    if against:
-        before = read_mark(single_mesh(against))
-    else:
-        found = MARKS.get(mark_key(shape))
-        if found is None:
-            raise BridgeError(
-                f"'{name}' has no mark to compare with.",
-                hint=f"Take one before the edit: bmaya diff {name} --mark. To compare two "
-                f"meshes as they are: bmaya diff {name} --against OTHER.",
-            )
-        before = in_current_unit(found)
-    result = {"name": after.name, "against": before.name if against else "mark"}
-    result.update(compare_marks(before, after))
-    zone = text_param(params, "zone")
-    if zone and not result["topology_changed"]:
-        result["zone"] = zone_moves(shape, zone, before, after)
-    if bool_param(params, "image"):
-        draw_moves(shape, before, after, result, params, against)
-    return result
-
-
-def draw_moves(
-    shape: str,
-    before: Mark,
-    after: Mark,
-    result: dict[str, Any],
-    params: dict[str, Any],
-    against: str,
-) -> None:
-    """The views sheet of the mesh with each vertex colored by how far it moved, on a
-    square-root scale so small moves still show beside a big one. A picture that cannot be
-    drawn becomes a note: the numbers stay."""
-    from bmaya_bridge.handlers.views import get_model_views  # views imports this module
-
-    name = result["name"]
-    if result["topology_changed"]:
-        other = against or "mark"
-        result["note"] = (
-            f"no picture: the topology changed, so vertices do not pair up. "
-            f"bmaya views {name} --compare {other} -o diff.png draws both shapes"
-        )
-        return
-    size = max(size_of(after.points) + [0.0])
-    shares = meshcheck.move_shares(before.points, after.points, max(1e-9, MOVE_TOLERANCE * size))
-    unit = cmds.currentUnit(query=True, linear=True)
-    longest = result.get("max_move", 0.0)
-    legend = [{"name": "did not move", "color": hex_color(skinweights.heat(0.0))}]
-    if longest:
-        legend += [
-            {"name": f"{rnd(longest / 25.0)} {unit}", "color": hex_color(skinweights.heat(0.2))},
-            {"name": f"{rnd(longest / 4.0)} {unit}", "color": hex_color(skinweights.heat(0.5))},
-            {"name": f"{rnd(longest)} {unit}", "color": hex_color(skinweights.heat(1.0))},
-        ]
-    try:
-        sheet = get_model_views(
-            {
-                "names": shape,
-                "views": text_param(params, "views"),
-                "style": "parts",
-                "max_size": int_param(params, "max_size", 0, 0, 4000),
-            },
-            paint={shape: [skinweights.heat(math.sqrt(share)) for share in shares]},
-            paint_legend=legend,
-        )
-    except BridgeError as error:
-        result["note"] = (
-            f"no picture: {error.message} Draw fewer views or a smaller sheet: "
-            f"bmaya diff {name} -o moved.png --views front --size 800"
-        )
-        return
-    for key in ("path", "width", "height", "views"):
-        result[key] = sheet[key]
-    if sheet.get("note"):
-        result["note"] = sheet["note"]
 
 
 def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:

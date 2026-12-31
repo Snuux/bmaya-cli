@@ -519,9 +519,9 @@ POSE_FILE = ".npz"
 def cmd_diff(args: argparse.Namespace) -> int:
     if args.save or args.against.lower().endswith(POSE_FILE):
         return diff_scenes(args)
-    if args.frames or args.clip or args.row or args.limit:
+    if args.frames or args.clip or args.row:
         raise usage(
-            "--frames, --clip, --row and --limit go with --save FILE.npz or --against FILE.npz.",
+            "--frames, --clip and --row go with --save FILE.npz.",
             "bmaya diff --clip walk --save before.npz",
         )
     if not args.name:
@@ -544,6 +544,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
         "views": args.views,
         "max_size": args.size,
         "zone": args.zone,
+        "limit": args.limit,
     }
     if args.mark and args.zone:
         raise usage(

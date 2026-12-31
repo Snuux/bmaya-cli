@@ -892,6 +892,13 @@ def build_parser() -> argparse.ArgumentParser:
         "-o draws the mesh from several sides like `bmaya views`, each vertex colored by how\n"
         "far it moved: blue for not at all, through green and yellow, to red for the longest\n"
         "move. Use it to see that an edit stayed where it should.\n\n"
+        "Other faces (a retopology against its source, a mesh after `reduce`): vertices do not\n"
+        "pair up, so the two surfaces are measured, also in the middle of faces. `surface` has\n"
+        "the usual and the largest distance from NAME to OTHER and back. `worst` lists separate\n"
+        "places, largest first: the distance, the vertex, how wide the place is and whether NAME\n"
+        "is `inside` or `outside` OTHER there (`beside`: past an open edge). `issues` names a\n"
+        "small place that stands out even when the rest fits. -o colors NAME by the distance and\n"
+        "draws the two worst places of both meshes from one camera.\n\n"
         "--zone ZONE adds `zone`: the moves inside a part of the mesh and, under `outside`,\n"
         "the moves everywhere else, so an edit meant for one part that reached the rest shows\n"
         "as a count. A zone is a joint (the vertices it and the joints below it move by half or\n"
@@ -911,6 +918,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya diff crate               # after it",
             "bmaya diff crate -o moved.png --views front,top",
             "bmaya diff crate --against crate_backup",
+            "bmaya diff retopo --against scan -o off.png    # where the new mesh leaves its source",
             "bmaya diff body --zone breast_l+breast_r   # did the edit stay on the chest?",
             "bmaya diff --clip walk,run --save before.npz    # in the scene before the rig edit",
             "bmaya diff --against before.npz -o worst.png    # in the scene after it",
@@ -945,7 +953,10 @@ def build_parser() -> argparse.ArgumentParser:
         help='with --save: a pose with these values held, "leg_l_ctrl.ty=40 cog.ty=-10"; repeat',
     )
     diff.add_argument(
-        "--limit", type=int, default=0, help="places to list with --against (default 10)"
+        "--limit",
+        type=int,
+        default=0,
+        help="places to list in `worst` (default 5, with a FILE.npz 10)",
     )
     diff.add_argument(
         "-o", "--output", default="", metavar="FILE", help="draw the moves into this PNG"
