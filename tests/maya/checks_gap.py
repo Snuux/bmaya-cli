@@ -73,6 +73,7 @@ def check_mark_and_place() -> str:
     cmds.move(200, 0, 0, "open")
     away = call("diff_mesh", name="open", against="body")
     assert "stand" in away["issues"][0] and len(away["issues"]) == 1, away["issues"]
+    assert not {"surface", "worst", "next"} & set(away), away
     cmds.file(new=True, force=True)
     return f"{reduced['surface']['to_other']['max']} m after a reduce, {hole['issues'][0]}"
 
@@ -97,7 +98,28 @@ def check_joint_of_a_skin() -> str:
     return near["issues"][0]
 
 
+def check_place_inside_a_long_face() -> str:
+    """The nearest vertex of a face a metre long says little about a dent in its middle."""
+    cmds.file(new=True, force=True)
+    plank = {"width": 120, "height": 20, "axis": (0, 1, 0), "constructionHistory": False}
+    cmds.polyPlane(name="plank", subdivisionsX=1, subdivisionsY=2, **plank)
+    cmds.polyPlane(name="dented", subdivisionsX=60, subdivisionsY=10, **plank)
+    middle = "dented.vtx[{}]".format(61 * 3 + 30)
+    cmds.move(0, 2, 0, middle, relative=True)
+    found = call("diff_mesh", name="plank", against="dented")
+    first = found["worst"]["items"][0]
+    assert abs(first["face_long"] - np.hypot(120, 10)) < 0.1 and first["face"] in (0, 1), first
+    corners = cmds.polyListComponentConversion(f"plank.f[{first['face']}]", toVertex=True)
+    low = cmds.exactWorldBoundingBox(corners)
+    assert low[2] <= cmds.pointPosition(middle)[2] <= low[5], (first, low)
+    assert f"inside face {first['face']}" in found["issues"][0], found["issues"]
+    assert "--fit near:" in found["next"], found["next"]
+    cmds.file(new=True, force=True)
+    return found["issues"][0]
+
+
 CHECKS = [
+    ("diff_mesh inside a long face", check_place_inside_a_long_face),
     ("diff_mesh surfaces", check_small_place),
     ("diff_mesh surfaces of a mark", check_mark_and_place),
     ("diff_mesh surfaces of a skin", check_joint_of_a_skin),
