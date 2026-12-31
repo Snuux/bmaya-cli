@@ -24,6 +24,7 @@ class StateStore:
     def __init__(self, home: Path, label: str) -> None:
         self.directory = home / STATE_DIR
         self.path = self.directory / f"{label}.json"
+        self.late_path = self.directory / f"{label}.late"
 
     def load(self) -> ClientState:
         try:
@@ -59,10 +60,34 @@ class StateStore:
             except OSError:
                 pass
 
+    def keep_picture(self, session_id: str, picture: dict[str, object] | None) -> None:
+        """Where the picture of a command still running is to land, for `bmaya wait`; the
+        bridge holds one late job per client, so one note per session is enough."""
+        notes = self._pictures()
+        if picture is None and notes.pop(session_id, None) is None:
+            return
+        if picture is not None:
+            notes[session_id] = picture
+        try:
+            self.directory.mkdir(parents=True, exist_ok=True)
+            self.late_path.write_text(json.dumps(notes, separators=(",", ":")), encoding="utf-8")
+        except OSError:
+            logger.info("could not save the late picture to %s", self.late_path)
+
+    def late_picture(self, session_id: str) -> dict[str, object] | None:
+        return self._pictures().get(session_id)
+
+    def _pictures(self) -> dict[str, dict[str, object]]:
+        try:
+            data = json.loads(self.late_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
     def prune(self) -> None:
         cutoff = time.time() - KEEP_SECONDS
         try:
-            entries = list(self.directory.glob("*.json"))
+            entries = [*self.directory.glob("*.json"), *self.directory.glob("*.late")]
         except OSError:
             return
         for entry in entries:

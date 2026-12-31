@@ -169,6 +169,17 @@ def test_errors_read_as_message_and_hint(home: Path, spawn: Spawn) -> None:
     )
 
 
+def test_a_late_picture_lands_where_it_was_asked(home: Path, spawn: Spawn) -> None:
+    spawn(timeout=0.5)
+    asked = home / "out" / "sheet.png"
+    slow = bmaya(home, "views", "crate", "-o", str(asked), "--wait", "0")
+    assert slow.code == 3 and not asked.exists()
+
+    late = bmaya(home, "wait")
+    assert late.code == 0, late.err
+    assert late.json["path"] == asked.as_posix() and asked.read_bytes().startswith(b"\x89PNG")
+
+
 def test_timeout_reply_then_session_recovers(home: Path, spawn: Spawn) -> None:
     spawn(timeout=0.5)
     go = home / "go"

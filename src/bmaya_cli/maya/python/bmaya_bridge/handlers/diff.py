@@ -180,7 +180,8 @@ def draw_moves(
 
 class Spot(NamedTuple):
     """A place where the surfaces come apart. `own` is true when it was found from the mesh itself;
-    `side` says where the mesh is, seen from the other one."""
+    `side` says where the mesh is, seen from the other one. `at` is on the mesh, often inside a
+    face; `off` is how far from it the nearest `vertex` is."""
 
     place: surfacegap.Place
     own: bool
@@ -188,6 +189,7 @@ class Spot(NamedTuple):
     vertex: int
     at: np.ndarray
     other_at: np.ndarray
+    off: float
 
 
 class Two(NamedTuple):
@@ -236,12 +238,13 @@ def way(side: surfacegap.Side) -> dict[str, float]:
 
 
 def place_row(shape: str, two: Two, spot: Spot) -> dict[str, Any]:
-    """`at` is on the mesh itself, `other_at` on the other one."""
+    """`at` is on the mesh itself, `other_at` on the other one; `distance` is between the two."""
     per_cm = unit_per_cm()
     row: dict[str, Any] = {
         "distance": rnd(spot.place.value * per_cm),
         "side": spot.side,
         "vertex": spot.vertex,
+        "vertex_off": rnd(spot.off * per_cm, 2),
         "at": rnd_list(spot.at * per_cm),
         "other_at": rnd_list(spot.other_at * per_cm),
         "span": rnd(spot.place.span * per_cm, 2),
@@ -266,8 +269,9 @@ def spots_of(two: Two, gap: surfacegap.Gap, limit: int) -> list[Spot]:
         else:
             where = "outside" if (lean > 0.0) == own else "inside"
         at, other_at = (sample, hit) if own else (hit, sample)
-        vertex = int(np.linalg.norm(two.mesh.points - at, axis=1).argmin())
-        found.append(Spot(place, own, where, vertex, at, other_at))
+        away = np.linalg.norm(two.mesh.points - at, axis=1)
+        vertex = int(away.argmin())
+        found.append(Spot(place, own, where, vertex, at, other_at, float(away[vertex])))
     return found
 
 
@@ -323,14 +327,14 @@ def compare_surfaces(
 def place_text(two: Two, row: dict[str, Any], unit: str) -> str:
     past = f"past the edge of {two.other}"
     where = past if row["side"] == "beside" else f"{row['side']} {two.other}"
-    text = f"{two.name} is {row['distance']} {unit} {where} at vertex {row['vertex']}"
+    spot = f"at vertex {row['vertex']}"
+    if row["vertex_off"]:
+        spot = f"{row['vertex_off']} {unit} from vertex {row['vertex']}"
+    text = f"{two.name} is {row['distance']} {unit} {where} {spot}"
     if "near" in row:
         text += f" near {row['near']}"
     if row["side"] == "beside" and row["from"] == two.other:
-        text = (
-            f"{two.other} goes {row['distance']} {unit} past the edge of {two.name} at vertex "
-            f"{row['vertex']}"
-        )
+        text = f"{two.other} goes {row['distance']} {unit} past the edge of {two.name} {spot}"
     if row["from"] == two.other:
         return f"{text} of {two.name}; the place, {row['span']} {unit} wide, is on {two.other}"
     return f"{text}, a place {row['span']} {unit} wide"

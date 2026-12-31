@@ -140,6 +140,8 @@ class SessionManager:
         self._late_client: BridgeClient | None = None
         # A command went to a Maya, so its journal has it.
         self.sent = False
+        # Where the picture of the next command is to land, should the bridge time out.
+        self.picture: dict[str, object] | None = None
         self.autostarted: Session | None = None
         self._store = store
         # Each command is its own process, so what a long-lived server would keep in memory
@@ -296,7 +298,24 @@ class SessionManager:
                     raise
                 return session, self._late_reply(client)
         except BridgeConnectionError as exc:
+            if exc.timed_out:
+                self._keep_picture(session, command)
             raise self._explain_failure(session, exc) from exc
+        except BridgeCommandError as error:
+            if error.type == "Timeout":
+                self._keep_picture(session, command)
+            raise
+
+    def _keep_picture(self, session: Session, command: str) -> None:
+        if command != "late_result" and self._store is not None:
+            self._store.keep_picture(session.id, self.picture)
+
+    def late_picture(self, session: Session) -> dict[str, object] | None:
+        return None if self._store is None else self._store.late_picture(session.id)
+
+    def drop_picture(self, session: Session) -> None:
+        if self._store is not None:
+            self._store.keep_picture(session.id, None)
 
     def kill(self, force: bool, wait: float) -> dict[str, Any]:
         """Ends a windowless Maya from outside. Nothing here waits for a reply: a C++ command

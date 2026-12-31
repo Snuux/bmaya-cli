@@ -1,6 +1,7 @@
 import argparse
 import difflib
 import importlib
+import itertools
 import re
 import sys
 import time
@@ -196,6 +197,8 @@ class Parser(argparse.ArgumentParser):
             choices = wrong[2].replace("'", "").split(", ")
             near = styles.get(wrong[1]) or nearest(wrong[1], choices)
             hint = f"did you mean `{near}`?" if near else ""
+        elif message == "argument --compare: expected one argument":
+            hint = compare_call(Parser.argv)
         self.fail(message, hint)
 
     def meant(self, word: str) -> str:
@@ -218,6 +221,15 @@ class Parser(argparse.ArgumentParser):
         listed = "the commands" if self.commands else "its options, with examples"
         help_line = f"`{self.prog} --help` lists {listed}."
         self.exit(2, f"error: {message}\nhint: {f'{hint} {help_line}'.strip()}\n")
+
+
+def compare_call(argv: Sequence[str]) -> str:
+    """The call that was meant by `views A B --compare`: the other mesh follows the option."""
+    after = list(argv)[list(argv).index("views") + 1 :]
+    names = list(itertools.takewhile(lambda word: not word.startswith("-"), after))
+    if len(names) < 2:
+        return "--compare takes the other mesh or `mark`: `bmaya views NAME --compare OTHER`."
+    return f"--compare takes the second mesh: `bmaya views {names[0]} --compare {names[1]}`."
 
 
 class CodeOnce(argparse.Action):
@@ -380,7 +392,8 @@ def build_parser() -> argparse.ArgumentParser:
         "list the scene: file, units, fps, selection, nodes; materials; texture paths",
         "Prints the scene file, unit, up axis, fps, frame range, the selection and the nodes.\n"
         "Without filters the nodes are the top-level ones. `shown` and `total` say how many\n"
-        "matched.\n\n"
+        "matched. `sets` lists the object sets somebody made: how many members, of what, on\n"
+        "which nodes.\n\n"
         "--materials lists the materials instead: type, colour as it looks on screen and as\n"
         "stored in the rendering space (`space`), texture file and whether it is found, the\n"
         "nodes it is on (`faces` when only on some faces), and how many are on nothing\n"
@@ -2218,9 +2231,9 @@ def build_parser() -> argparse.ArgumentParser:
         "Undoes your last steps, one per `bmaya exec`, `remesh`, `reduce` or `cleanup`\n"
         "call. It stops at a change made by\n"
         "another client or by the user in the Maya window: the result then carries\n"
-        "`blocked_by`, and with nothing undone it is an error. Ask the user before going\n"
-        "on. --force also undoes changes the user made in the Maya window on top of your\n"
-        "step; it never touches another client's steps.",
+        "`blocked_by`, and with nothing undone it is an error. `top` names the step now on top\n"
+        "of the queue. Ask the user before going on. --force also undoes changes the user made\n"
+        "in the Maya window on top of your step; it never touches another client's steps.",
         examples("bmaya undo", "bmaya undo 3"),
     )
     undo.add_argument("steps", nargs="?", type=int, default=1, help="how many steps (default 1)")
@@ -2422,7 +2435,8 @@ def build_parser() -> argparse.ArgumentParser:
         "and prints its result, or its error, as that command would have, with the same exit\n"
         "codes; still running after --wait seconds gives exit code 3 again, so repeat it.\n"
         "Only your last such command is kept, until a `bmaya wait` has printed it. A picture\n"
-        "it made stays at the `path` in its result, not at -o.",
+        "it made lands where -o of that command asked. A film (`playblast`, `motion -o\n"
+        "FILE.mp4`) is not put together by it: run that command again once Maya is idle.",
         examples(
             "bmaya wait",
             "bmaya wait --wait 580    # when your tool call may run 10 minutes",
