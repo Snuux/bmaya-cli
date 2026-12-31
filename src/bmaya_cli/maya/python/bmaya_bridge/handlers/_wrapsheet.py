@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
@@ -11,7 +12,7 @@ from maya import cmds
 from numpy.typing import NDArray
 
 from bmaya_bridge import softrender
-from bmaya_bridge.handlers import _images, _sampling, _state, viewport
+from bmaya_bridge.handlers import _images, _sampling, _state, _wraptarget, viewport
 from bmaya_bridge.handlers._common import (
     hex_color,
     int_param,
@@ -41,12 +42,16 @@ LOCAL = 0.6
 """A changed part longer than this share of the mesh is the whole mesh."""
 CLOSE = 0.1
 """Half the size of the box around the worst spot, as a share of the mesh."""
+ASKED = 1.2
+"""From here on the legend says that all of the mesh had to stretch."""
 LOOKED_AT = 200
 """How many vertices are enough to tell from where a spot is seen."""
 FACING = 0.3
 """A view that meets the surface at a sharper angle (cosine) shows nothing of it."""
 SAME_SPOT = 0.02
 """Problems closer than this share of the diagonal get one label on the sheet."""
+SHEET = 2000
+"""The longest side of the result's sheet: two rows of the result and two of TARGET."""
 CALM_COLOR = (225, 228, 232)
 UNEVEN_COLOR = (250, 190, 70)
 SPOILED_COLOR = (215, 40, 40)
@@ -95,7 +100,8 @@ def add_spot(spots: list[tuple[Any, str]], where: Any, text: str, near: float) -
 def draw(
     summary: dict[str, Any], result: Result, rest: Mesh, base: str, params: dict[str, Any]
 ) -> None:
-    """Views of the wrapped mesh, and under them the part that changed, or the worst spot, close.
+    """Views of the wrapped mesh over the same views of the target, and under them the part that
+    changed, the first problem or the worst spot, close, again on both.
 
     A vertex is colored when a polygon around it lost its shape, or when it is off the target.
     """
@@ -111,14 +117,16 @@ def draw(
 
     views = text_param(params, "views") or "front,right,back"
     laid = rest.moved(to_world(result.points, base))
-    what, close = close_up(result, laid, to_world(rest.points, base))
+    first = next((np.asarray(where) for where, _ in spots), None)
+    what, close = close_up(result, laid, to_world(rest.points, base), first)
     near_labels = [label for label in labels if inside(np.array([label[0]]), close)[0]]
-    close_views = facing_views(laid, close, len(parse_views(views)))
-    common = {
-        "names": shape,
-        "style": "parts",
-        "max_size": int_param(params, "max_size", 0, 0, 4000),
-    }
+    asked = parse_views(views)
+    close_views = facing_views(laid, close, len(asked))
+    columns = _wraptarget.columns_of(len(asked))
+    lines = 4 * math.ceil(len(asked) / columns)
+    longest = int_param(params, "max_size", 0, 0, 4000) or SHEET
+    tile = min(max(longest // max(lines, columns), math.ceil(400 / columns)), 2000 // columns)
+    common = {"names": shape, "style": "parts", "max_size": tile * columns}
     kept = summary.get("shape")
     weight = f"{kept['node']}.weight[{kept['index']}]" if kept else ""
     # the new target sits at weight 0; the sheet must show it at 1, without an undo step
@@ -135,12 +143,23 @@ def draw(
                 marks=dots(near_labels),
                 labels=near_labels,
                 paint={shape: paint},
-                paint_legend=legend,
             )
         finally:
             if weight:
                 cmds.setAttr(weight, 0.0)
-    rows = [_images.load_opaque(sheet["path"]) for sheet in (whole, near)]
+    goal = result.placement.target
+    goal = goal.moved(to_world(goal.points, base))
+    everything = box_of(laid.points.min(axis=0), laid.points.max(axis=0))
+    with scene_kept(), undo_off():
+        beside = _wraptarget.row_of(goal, asked, tile, everything, laid.points)
+        beside_near = _wraptarget.row_of(goal, close_views.split(","), tile, close, None)
+    rows = [
+        _images.load_opaque(whole["path"]),
+        beside,
+        _images.load_opaque(near["path"]),
+        beside_near,
+        _images.legend_strip(legend, tile * columns, tile),
+    ]
     path = _images.new_image_path("wrap")
     width, height = _images.compose_sheet(
         [("", row) for row in rows],
@@ -182,6 +201,9 @@ def condition(
         {"name": "stretched or unlike the next", "color": hex_color(UNEVEN_COLOR)},
         {"name": "spoiled", "color": hex_color(SPOILED_COLOR)},
     ]
+    if quality.asked > ASKED:
+        times = f"TARGET is {quality.asked:.1f} times longer one way all over: not counted"
+        legend.append({"name": times, "color": ""})
     if off.any():
         legend.append({"name": f"{far} {unit} off TARGET", "color": hex_color(OFF_COLOR)})
     if result.held.any():
@@ -203,15 +225,17 @@ def problem_spots(
     return spots, numbers
 
 
-def close_up(result: Result, laid: Mesh, before: Points) -> tuple[str, Box]:
+def close_up(result: Result, laid: Mesh, before: Points, first: Points | None) -> tuple[str, Box]:
     """What to draw close and its box in the world: the part that changed when the rest of the
-    mesh stayed, else the most spoiled spot."""
+    mesh stayed, else the first problem, else the most spoiled spot."""
     points = laid.points
     moved = np.linalg.norm(points - before, axis=1)
     changed = points[moved > CHANGED * moved.max()]
     size = float(np.ptp(points, axis=0).max())
     if len(changed) and np.ptp(changed, axis=0).max() < LOCAL * size:
         return "what changed", box_of(changed.min(axis=0), changed.max(axis=0))
+    if first is not None:
+        return "the first problem", box_of(first - CLOSE * size, first + CLOSE * size)
     worst = np.argsort(-np.maximum(result.quality.spoiled, result.quality.distances / OFF_FULL))
     asked = worst[:LOOKED_AT]
     in_sight = asked[np.any(list(seen(laid, asked).values()), axis=0)]

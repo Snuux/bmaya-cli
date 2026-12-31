@@ -528,6 +528,29 @@ def check_wrap_grown() -> str:
     )
 
 
+def check_wrap_sheet() -> str:
+    """TARGET stands under the result on the sheet, and a stretch all over is said in words."""
+    from bmaya_bridge.handlers import _images
+
+    with meshes():
+        cmds.scale(1.0, 2.2, 1.0, TARGET)
+        reply = call("wrap_mesh", **IN_PLACE, image=True, max_size=1200)
+        picture = _images.load_opaque(reply["path"])
+        assert (picture.width(), picture.height()) == (reply["width"], reply["height"]), reply
+        data = np.frombuffer(picture.constBits(), dtype=np.uint8)
+        pixels = data.reshape(picture.height(), -1, 4)[:, : picture.width(), :3].astype(int)
+        bluer = (
+            (pixels[..., 0] - pixels[..., 2] > 12)
+            & (pixels.min(axis=2) > 110)
+            & (pixels.max(axis=2) < 225)
+        )
+        rows = np.flatnonzero(bluer.mean(axis=1) > 0.05) / picture.height()
+        assert 0.15 < rows.min() < 0.35 and rows.max() > 0.7, (rows.min(), rows.max())
+        assert reply["height"] <= 1300 and len(reply["views"]) == 3, reply
+        Path(reply["path"]).unlink()
+    return f"the target is drawn over {len(rows) / len(pixels):.0%} of the sheet's height"
+
+
 def add_mesh(name: str, mesh: object, scale: float = 100.0) -> str:
     """A mesh of the wrap's test shapes in the scene, in centimeters."""
     points = [om.MPoint(*(scale * point)) for point in mesh.points]  # type: ignore[attr-defined]
@@ -715,6 +738,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap masks", check_wrap_masks),
     ("wrap riding parts", check_wrap_riding),
     ("wrap lays a grown part evenly", check_wrap_grown),
+    ("wrap sheet shows the target", check_wrap_sheet),
     ("wrap a part of a model", check_wrap_part),
     ("wrap hints", check_wrap_hints),
     ("wrap_points", check_wrap_points),
