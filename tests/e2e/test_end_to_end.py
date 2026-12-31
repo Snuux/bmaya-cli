@@ -171,11 +171,15 @@ def test_errors_read_as_message_and_hint(home: Path, spawn: Spawn) -> None:
 
 def test_timeout_reply_then_session_recovers(home: Path, spawn: Spawn) -> None:
     spawn(timeout=0.5)
-    slow = bmaya(home, "exec", "--wait", "0", "import time\ntime.sleep(2.5)\nresult = 'slow'")
+    go = home / "go"
+    until_told = f"while not os.path.exists({str(go)!r}):\n    time.sleep(0.05)"
+    code = f"import os, time\n{until_told}\nresult = 'slow'"
+    slow = bmaya(home, "exec", "--wait", "0", code)
     assert slow.code == 3
     assert "still running in Maya after 0 seconds" in slow.err
     assert "do not send it again" in slow.err
     assert bmaya(home, "sessions").json["sessions"][0]["busy"] is True
+    go.touch()
     assert bmaya(home, "wait").json["result"] == "slow"
     assert bmaya(home, "wait").code == 1
     blocked = bmaya(home, "exec", "import time\ntime.sleep(1.5)\nresult = 'back'")
