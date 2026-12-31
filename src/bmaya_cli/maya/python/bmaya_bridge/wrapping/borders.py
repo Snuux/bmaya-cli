@@ -34,6 +34,10 @@ SAME_WAY = 0.5
 A plain sleeve near the rolled end of another has -0.5, and turned itself inside out."""
 FOLDED = -0.8
 """Cloth ends in a fold where its two sides look this much apart, as the cosine: 143 degrees."""
+SQUARE = 0.5
+"""Or it ends in a strip of faces, as Extrude leaves it: 60 degrees and more to the side,"""
+NARROW = 0.5
+"""and narrower than this share of the faces beside it."""
 HEM_EDGES = 8
 """A fold shorter than this many edges is a crease, not a hem."""
 CRUSHED = 0.5
@@ -59,8 +63,10 @@ def rims(surface: Surface) -> list[Index]:
 
 
 def hems(surface: Surface) -> list[Index]:
-    """The folds where cloth with two sides ends, each as its edges like `rims`: on a target that
-    has the outer side only, the cloth ends in an open border there."""
+    """Where cloth with two sides ends, in a fold or in a narrow strip of faces between them, each
+    as its edges like `rims`: on a target that has the outer side only, the cloth ends in an open
+    border there. A strip goes all the way round, a crease on a body does not; of its two edges the
+    longer one counts, on the outer side."""
     triangles = surface.mesh.triangles
     corner = np.stack([np.roll(triangles, -turn, axis=1) for turn in range(3)], axis=2)
     sides = corner.reshape(-1, 3)
@@ -71,7 +77,26 @@ def hems(surface: Surface) -> list[Index]:
     same = key[order][1:] == key[order][:-1]
     first, second = order[:-1][same], order[1:][same]
     turned = np.einsum("ij,ij->i", surface.normals[owner[first]], surface.normals[owner[second]])
-    edges = sides[first[turned < FOLDED]]
+    folds = _chains(sides[first[turned < FOLDED]], n)
+
+    square = np.abs(turned) < SQUARE
+    side = np.concatenate([first[square], second[square]])
+    strip = np.concatenate([second[square], first[square]])
+    beyond = sides[strip, 2]
+    ends = _narrow(surface, sides[side], beyond) & _backs(surface, owner[side], beyond)
+    strips = [one for one in _chains(sides[side[ends]], n) if _closed(one)]
+    over = [np.unique(beyond[ends][np.isin(sides[side[ends], 0], one[:, :2])]) for one in strips]
+    length = _lengths([surface.mesh.points[one] for one in strips]) if strips else np.empty(0)
+    outer = []
+    for a, one in enumerate(strips):
+        facing = [b for b, other in enumerate(strips) if np.isin(other[:, :2], over[a]).any()]
+        if all((length[a], -a) >= (length[b], -b) for b in facing):
+            outer.append(one)
+    return folds + outer
+
+
+def _chains(edges: Index, n: int) -> list[Index]:
+    """The edges that hang together, without the short ones."""
     if not len(edges):
         return []
     graph = sp.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), (n, n))
@@ -79,6 +104,39 @@ def hems(surface: Surface) -> list[Index]:
     chain = label[edges[:, 0]]
     long = [edges[chain == name] for name in np.unique(chain)]
     return [fold for fold in long if len(fold) >= HEM_EDGES]
+
+
+def _closed(edges: Index) -> bool:
+    """Whether the edges lead back to where they start."""
+    _, count = np.unique(edges[:, :2], return_counts=True)
+    return bool((count > 1).all())
+
+
+def _narrow(surface: Surface, edges: Index, beyond: Index) -> Mask:
+    """Whether the corner `beyond` each edge is much nearer to it than the corner on its side."""
+    points = surface.mesh.points
+    along = points[edges[:, 1]] - points[edges[:, 0]]
+    across = np.cross(along, points[beyond] - points[edges[:, 0]])
+    beside = np.cross(along, points[edges[:, 2]] - points[edges[:, 0]])
+    return np.asarray(
+        np.linalg.norm(across, axis=1) < NARROW * np.linalg.norm(beside, axis=1), dtype=bool
+    )
+
+
+def _backs(surface: Surface, faces: Index, corners: Index) -> Mask:
+    """Whether a face at each of these corners looks away from the face of its row."""
+    triangles = surface.mesh.triangles
+    order = np.argsort(triangles.ravel(), kind="stable")
+    counts = np.bincount(triangles.ravel(), minlength=len(surface.mesh.points))
+    starts = np.cumsum(counts) - counts
+    many = counts[corners]
+    row = np.repeat(np.arange(len(corners)), many)
+    step = np.arange(many.sum()) - np.repeat(np.cumsum(many) - many, many)
+    around = order[starts[corners][row] + step] // 3
+    away = np.einsum("ij,ij->i", surface.normals[around], surface.normals[faces[row]]) < FOLDED
+    out = np.zeros(len(corners), dtype=bool)
+    out[row[away]] = True
+    return out
 
 
 @dataclass(frozen=True)
