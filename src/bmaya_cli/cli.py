@@ -540,7 +540,9 @@ def build_parser() -> argparse.ArgumentParser:
         "range for one frame): a dot per frame, so spacing shows, a bigger dot with its\n"
         "number on each key, and a ring where the node is on each tile.\n\n"
         "--fit frames the named nodes on every frame of the shot with a temporary copy of\n"
-        "the camera, which keeps its direction; the camera itself is not touched.\n\n"
+        "the camera, which keeps its direction; the camera itself is not touched. A set\n"
+        "frames its members (vertices, faces, objects); a zone as in `views --fit`\n"
+        "(near:knee_l:5; vtx:ids only in a scene that shows one mesh).\n\n"
         '--camera "at=X,Y,Z to=X,Y,Z fov=DEG" shoots from a place instead of a camera node:\n'
         "where it stands, the point it looks at, and the horizontal angle (default about 54)\n"
         "or width=SIZE for an orthographic view. It is upright in the scene's up axis; looking\n"
@@ -598,8 +600,8 @@ def build_parser() -> argparse.ArgumentParser:
     shot.add_argument(
         "--fit",
         default="",
-        metavar="A,B",
-        help="frame these nodes on every frame, looking the camera's way",
+        metavar="A,B|ZONE",
+        help="frame nodes, sets or a zone on every frame, looking the camera's way",
     )
     shot.add_argument(
         "--only",
@@ -686,8 +688,9 @@ def build_parser() -> argparse.ArgumentParser:
         'those values for one row (spaces between them; an empty --row "" is the scene as\n'
         "it is; up to 8), --frames or --clip gives a row per frame (thinned to 8). The scene\n"
         "goes back afterwards. --fit frames the views on nodes and everything under them,\n"
-        "or on a zone, and the place fills most of the tile however small it is: a joint\n"
-        "frames the vertices it and its children move (thigh_l=0.2 for another share),\n"
+        "on a set (its vertices, faces or objects) or on a zone, and the place fills most of\n"
+        "the tile however small it is: a joint frames the vertices it and its children move\n"
+        "(thigh_l=0.2 for another share),\n"
         "vtx:0:20,45 vertex numbers, near:knee_l:5 a ball around a node; join zones with +.",
         examples(
             "bmaya views crate -o crate.png",
@@ -780,7 +783,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="with --style zebra: check every blend shape, a row per broken one",
     )
     views.add_argument(
-        "--fit", default="", metavar="A,B|ZONE", help="frame the views on these nodes or a zone"
+        "--fit",
+        default="",
+        metavar="A,B|ZONE",
+        help="frame the views on these nodes, sets or a zone",
     )
 
     playblast = add(
@@ -830,7 +836,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     playblast.add_argument("--trail", default="", metavar="A,B", help="draw these nodes' paths")
     playblast.add_argument(
-        "--fit", default="", metavar="A,B", help="keep these nodes in view on every frame"
+        "--fit",
+        default="",
+        metavar="A,B|ZONE",
+        help="keep these nodes, sets or a zone in view on every frame",
     )
     playblast.add_argument(
         "--only",

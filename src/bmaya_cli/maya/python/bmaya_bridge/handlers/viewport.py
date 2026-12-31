@@ -12,16 +12,16 @@ if TYPE_CHECKING:
 import maya.api.OpenMayaRender as omr
 from maya import cmds
 
-from bmaya_bridge import framespec
+from bmaya_bridge import framespec, zonespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _sequence
 from bmaya_bridge.handlers._common import (
-    display_name,
     fps,
     frame,
     int_param,
     resolve,
     scene_kept,
+    split_names,
     text_param,
 )
 from bmaya_bridge.handlers._images import (
@@ -46,9 +46,11 @@ from bmaya_bridge.handlers._state import holding
 from bmaya_bridge.handlers._timeline import resolve_frames
 from bmaya_bridge.handlers.framing import (
     FIT_SAMPLES,
+    FitTarget,
     camera_info,
     fit_frames,
     fit_nodes,
+    fit_target,
     fitted_camera,
     placed_camera,
 )
@@ -380,13 +382,13 @@ def view_camera() -> str:
 
 @contextlib.contextmanager
 def framed(
-    camera_path: str, nodes: list[str], samples: list[float], shape: tuple[int, int]
+    camera_path: str, target: FitTarget | None, samples: list[float], shape: tuple[int, int]
 ) -> Iterator[str]:
-    """The camera to shoot through: the given one, or a copy that frames `nodes`."""
-    if not nodes:
+    """The camera to shoot through: the given one, or a copy that frames the target."""
+    if not target:
         yield camera_path
         return
-    with fitted_camera(camera_path or view_camera(), nodes, samples, shape) as copy:
+    with fitted_camera(camera_path or view_camera(), target, samples, shape) as copy:
         yield copy
 
 
@@ -403,7 +405,8 @@ def shoot_frames(
     aspect = parse_aspect(text_param(params, "aspect"))
     light = parse_light(text_param(params, "light"))
     trail_paths = trail_nodes(text_param(params, "trail"))
-    fit_paths = fit_nodes(text_param(params, "fit"))
+    fit_text = text_param(params, "fit")
+    target = fit_target(fit_text) if fit_text else None
     only = fit_nodes(text_param(params, "only"))
     camera_path = camera_transform(camera) if camera else ""
     offscreen = bool(cmds.about(batch=True))
@@ -420,7 +423,7 @@ def shoot_frames(
             camera_path = camera_path or default_camera()
         shape = aspect or (render_resolution() if offscreen else view_size(model_panel()))
         with (
-            framed(camera_path, fit_paths, fit_samples, shape) as shooting,
+            framed(camera_path, target, fit_samples, shape) as shooting,
             picture_settings(params),
         ):
             if offscreen:
@@ -440,8 +443,8 @@ def shoot_frames(
     result["up"] = cmds.upAxis(query=True, axis=True)
     if offscreen:
         result["offscreen"] = True
-    if fit_paths:
-        result["fitted"] = [display_name(path) for path in fit_paths]
+    if fit_text:
+        result["fitted"] = [fit_text] if zonespec.is_zone(fit_text) else split_names(fit_text)
     if only:
         result["only"] = {"hidden": len(hidden)}
     return result

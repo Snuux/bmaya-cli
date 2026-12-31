@@ -302,6 +302,45 @@ def check_fit_cuts_nothing() -> str:
         cmds.delete(chip, screen)
 
 
+def check_fit_sets() -> str:
+    """A set frames its members, vertices, faces, nodes and sets alike; nothing to frame is said."""
+    left = cmds.polyCube(name="fit_left", width=2, height=2, depth=2)[0]
+    right = cmds.polyCube(name="fit_right", width=2, height=2, depth=2)[0]
+    cmds.move(0, 500, 0, left)
+    cmds.move(10, 500, 0, right)
+    cmds.select(clear=True)
+    made = [
+        cmds.sets(f"{left}.vtx[0:3]", name="fit_vertices"),
+        cmds.sets(f"{right}.f[0]", name="fit_faces"),
+        cmds.sets(left, right, name="fit_objects"),
+        cmds.sets(name="fit_empty", empty=True),
+    ]
+    made.append(cmds.sets("fit_vertices", "fit_faces", name="fit_nest"))
+    cases = {
+        "fit_vertices": (0, 500, 1),
+        "fit_faces": (10, 500, 1),
+        "fit_objects": (5, 500, 0),
+        "fit_nest": (5, 500, 1),
+        "fit_left,fit_right": (5, 500, 0),
+        f"near:{left}:2": (0, 500, 0),
+    }
+    try:
+        for fit, middle in cases.items():
+            shot = assert_read_only("get_viewport_screenshot", fit=fit, max_size=200)
+            off = np.abs(np.array(shot["camera"]["target"]) - middle).max()
+            assert off < 0.1, f"{fit}: the shot looks at {shot['camera']['target']}, not {middle}"
+            assert_read_only("get_model_views", names=f"{left},{right}", fit=fit, views="front")
+        sheet = call("get_model_views", names=f"{left},{right}", fit="fit_faces", views="front")
+        assert sheet["size"][:2] == [2, 2] and sheet["size"][2] <= 1, sheet["size"]
+        for command in ("get_viewport_screenshot", "get_model_views"):
+            expect_error(command, "holds nothing to frame", fit="fit_empty")
+            expect_error(command, "holds nothing to frame", fit="lambert1")
+        expect_error("get_viewport_screenshot", "names vertex numbers", fit="vtx:0:3")
+        return "sets of vertices, faces, objects and sets are framed; an empty one is refused"
+    finally:
+        cmds.delete(left, right, *[name for name in made if cmds.objExists(name)])
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("views large texture", check_new_large_texture),
     ("views dense mesh", check_views_dense),
@@ -312,4 +351,5 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("fit far from origin", check_fit_far_from_origin),
     ("fit small place", check_fit_small_place),
     ("fit cuts nothing", check_fit_cuts_nothing),
+    ("fit sets", check_fit_sets),
 ]
