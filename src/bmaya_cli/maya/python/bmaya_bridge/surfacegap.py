@@ -40,7 +40,7 @@ class Fine(NamedTuple):
 
 class Place(NamedTuple):
     """A place where a value is high: the number of its highest sample, and how far the samples
-    over half of that reach."""
+    over half of that reach. In `worst_places` only those the surface joins to it count."""
 
     sample: int
     value: float
@@ -60,12 +60,14 @@ class Side(NamedTuple):
 
 class Gap(NamedTuple):
     """`there` goes from the first mesh to the second, `back` from the second to the first;
-    `paint` has the largest distance met at every point of `fine`, the first mesh."""
+    `paint` has the largest distance met at every point of `fine`, the first mesh. `cut` is the
+    second mesh, where the samples of `back` are."""
 
     fine: Fine
     there: Side
     back: Side
     paint: np.ndarray
+    cut: Fine
 
 
 def diagonal(points: np.ndarray) -> float:
@@ -154,7 +156,7 @@ def between(one: Mesh, other: Mesh) -> Gap:
     if len(middles):
         np.maximum.at(paint, fine.triangles.ravel(), np.repeat(middles, 3))
     np.maximum.at(paint, grid_points(fine, one, back.hits), back.distances)
-    return Gap(fine, there, back, paint)
+    return Gap(fine, there, back, paint, cut)
 
 
 def grid_points(fine: Fine, mesh: Mesh, hits: Hits) -> np.ndarray:
@@ -214,11 +216,42 @@ def worst_places(gap: Gap, least: float, limit: int) -> list[tuple[Side, Place]]
     found = []
     first = len(gap.there.spots)
     for place in places(spots, values, least, size, limit):
-        if place.sample < first:
-            found.append((gap.there, place))
-        else:
-            found.append((gap.back, place._replace(sample=place.sample - first)))
+        side, fine, sample = gap.there, gap.fine, place.sample
+        if sample >= first:
+            side, fine, sample = gap.back, gap.cut, sample - first
+        span = spot_size(fine, side.distances, sample, HALF * place.value)
+        found.append((side, Place(sample, place.value, span)))
     return found
+
+
+def spot_size(fine: Fine, distances: np.ndarray, sample: int, least: float) -> float:
+    """How wide the spot of a sample is: the part of the surface around it that is `least` or
+    further off and joined to it. What lies near in space but not on the surface does not count."""
+    count = len(fine.points)
+    if sample >= count:
+        corners = fine.triangles[sample - count]
+        sample = int(corners[distances[corners].argmax()])
+        if distances[sample] < least:
+            return diagonal(fine.points[corners])
+
+    # A cut triangle has points of its own along its sides: those on one spot are one point.
+    step = max(diagonal(fine.points) * 1e-7, 1e-12)
+    _, first, welded = np.unique(
+        np.round(fine.points / step), axis=0, return_index=True, return_inverse=True
+    )
+    welded = welded.ravel()
+    over = distances[:count][first] >= least
+    triangles = welded[fine.triangles]
+    triangles = triangles[over[triangles].sum(axis=1) >= 2]
+
+    reached = np.zeros(len(first), dtype=bool)
+    reached[welded[sample]] = True
+    while True:
+        met = triangles[reached[triangles].any(axis=1)].ravel()
+        new = met[over[met] & ~reached[met]]
+        if not len(new):
+            return diagonal(fine.points[first[reached]])
+        reached[new] = True
 
 
 def places(
