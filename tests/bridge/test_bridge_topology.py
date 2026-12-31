@@ -198,3 +198,26 @@ def test_a_finger_bent_at_its_knuckles_keeps_both_joints() -> None:
         tubes = topology.tubes(found)
         assert len(tubes) == 1, bend
         assert len(topology.joint_loops(tubes[0])) == 2, (bend, tubes[0].runs)
+
+
+def test_a_mesh_without_loops_says_what_cuts_them() -> None:
+    """An all-quad skirt with an unmerged seam was told that a triangulated mesh has no loops."""
+    turn = [2.0 * math.pi * side / SIDES for side in range(SIDES + 1)]
+    points = [
+        (math.cos(angle % (2.0 * math.pi)), float(row), math.sin(angle % (2.0 * math.pi)))
+        for row in range(4)
+        for angle in turn
+    ]
+    wide = SIDES + 1
+    corners = [row * wide + side for row in range(3) for side in range(SIDES)]
+    quads = [[a, a + 1, a + 1 + wide, a + wide] for a in corners]
+    assert topology.loops(points, quads) == []
+    assert topology.seam_edges(points, quads) == 6
+    assert "6 open edges lie on one another" in topology.why_no_loops(points, quads)
+
+    flat = [(float(at % wide), float(at // wide), 0.0) for at in range(4 * wide)]
+    assert topology.seam_edges(flat, quads) == 0
+    assert "open sheet" in topology.why_no_loops(flat, quads)
+
+    cut = [half for a, b, c, d in quads for half in ([a, b, c], [a, c, d])]
+    assert "0% of the faces here are quads" in topology.why_no_loops(points, cut)

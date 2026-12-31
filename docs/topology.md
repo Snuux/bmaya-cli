@@ -19,7 +19,7 @@ Tubes are ordered along the shortest tree that joins their loops' centres, so a 
 
 A run is a stretch of loops spaced alike and tighter than around it: gaps within `--gap` times the closest of them (1.2 by default) make one run when the gaps on both sides of them are wider. So two very close loops at a shoulder crease do not hide the run at the elbow of the same tube. Modelers put three close loops around a knuckle, an elbow or a wrist, so the middle one of such a run is where the joint bends. A run of one loop marks no joint, and neither does a tube whose loops are all evenly spaced: it is one run, and nothing in it stands out.
 
-Loops need quads: a triangulated mesh has none, and `note` says so.
+When there is no closed loop, `note` says why: the faces are not quads, an unmerged seam cuts every loop, the mesh is an open sheet, or the loops run into vertices with another number of edges.
 
 ## Joints between loops
 
