@@ -44,6 +44,9 @@ CHOICES = 4
 TIE = 1e-4
 BALL = {"shoulder": 2.0}
 USUAL_BALL = 1.9
+LEAST_FULL = 0.045
+"""The skin in the ball holds this share of it at least, or its volume tells nothing: a patch on
+one side of a joint is a flat bowl that any bend empties. Limbs hold 0.06 and more."""
 NEAREST = 12
 # Shares of a place's skin or edges taken as its worst part.
 WORST_SKIN = 0.03
@@ -68,9 +71,10 @@ class Segment(NamedTuple):
 
 class Cell(NamedTuple):
     """One place in one pose. `volume` is the percent that is left, None in a pose of another
-    joint; `bulge` how far the worst skin moved off its bones, in percent of the limb's radius;
-    `crease` by how many degrees the sharpest edges folded; `stretch` how many times the worst
-    edges grew. `worst` holds the vertices behind each measure, the worst first."""
+    joint and where too little skin stands round the joint to tell; `bulge` how far the worst
+    skin moved off its bones, in percent of the limb's radius; `crease` by how many degrees the
+    sharpest edges folded; `stretch` how many times the worst edges grew. `worst` holds the
+    vertices behind each measure, the worst first."""
 
     place: str
     pose: str
@@ -373,11 +377,15 @@ class Skin:
             gaps = np.linalg.norm(self.points - centre, axis=1)
             near = float(np.sort(gaps[own])[:NEAREST].mean())
             self.radius[place] = max(near, 1e-6)
-            part = place.partition("_")[0]
-            inside = own & (gaps < BALL.get(part, USUAL_BALL) * near)
+            reach = BALL.get(place.partition("_")[0], USUAL_BALL) * near
+            inside = own & (gaps < reach)
+            ball = 4.0 / 3.0 * np.pi * reach**3
         kept = self.triangles[inside[self.triangles].all(axis=1)]
-        if len(kept) >= FEWEST:
-            self.rims[place] = Rims(kept, len(self.points))
+        if len(kept) < FEWEST:
+            return
+        rims = Rims(kept, len(self.points))
+        if centre is None or abs(rims.volume(self.points)) > LEAST_FULL * ball:
+            self.rims[place] = rims
 
     def neighbours(self) -> list[list[int]]:
         """For every bone the bones it touches, itself first."""

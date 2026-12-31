@@ -112,8 +112,8 @@ def plan(body: Body, kinds: Iterable[str], own: Collection[int] = ()) -> Plan:
     return Plan(builder.helpers, builder.skipped)
 
 
-def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[str, float]:
-    """The bends that keep all of their volume as they are, with how much that is: the mean of
+def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[str, str]:
+    """The bends a helper has nothing to give, with the reason. How full they are is the mean of
     both sides, so that a body does not get a helper on one side only."""
     body = skin.body
     poses = {pose.name: pose for pose in bodyposes.poses_of(body)}
@@ -126,13 +126,12 @@ def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[st
         moves = bodyposes.carried(body, pose.turns)
         blended = (weights @ moves.reshape(-1, 16)).reshape(-1, 4, 4)
         posed = np.einsum("ni,nik->nk", flat, blended)[:, :3]
-        kept = [
-            cell.volume
-            for cell in skin.measure(pose, posed, moves)
-            if cell.volume is not None and cell.place.startswith(kind)
-        ]
+        cells = [cell for cell in skin.measure(pose, posed, moves) if cell.place.startswith(kind)]
+        kept = [cell.volume for cell in cells if cell.volume is not None]
         if kept and np.mean(kept) >= FULL:
-            found[kind] = float(np.mean(kept))
+            found[kind] = f"full already, {np.mean(kept):.0f} % volume"
+        elif cells and not kept:
+            found[kind] = "too little skin round the joint to lose volume"
     return found
 
 

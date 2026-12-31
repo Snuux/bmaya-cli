@@ -204,7 +204,7 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 
 | Measure | Trouble | What it is |
 |---|---|---|
-| `volume` | `thin` | Percent of the volume round the joint that is left. |
+| `volume` | `thin` | Percent of the volume round the joint that is left. A mesh with only a patch of skin at the joint, or a sleeve that ends there, has no such number. |
 | `bulge` | `bulge` | How far the skin moved off its bones, in percent of the limb's radius. A swollen knee can keep its volume, so this is measured on its own. |
 | `crease` | `crease` | By how many degrees the sharpest edges folded. |
 | `stretch` | `tear` | How many times the worst edges grew. |
@@ -423,7 +423,7 @@ What `bmaya skin body --helpers` keeps of the volume, on a built body and on a g
 
 **A folded limb stays round.** The half joint gives back a part of the volume, not all of it: with more, the row of vertices in the middle goes out alone, and the knee comes to a point. A bend that keeps all of its volume already gets no helper; `skipped` says so.
 
-**The reply** lists the new `helpers` with their parent, their `share` of the turn (below 0 for a joint that lags behind the bone it is on) and how many vertices they hold. `skipped` says why a place got none, for example because the rig has a helper there or the bend is full. A second mesh on the same skeleton, like a suit, takes the joints that are there: run the command for it too.
+**The reply** lists the new `helpers` with their parent, their `share` of the turn (below 0 for a joint that lags behind the bone it is on) and how many vertices they hold. `skipped` says why a place got none, for example because the rig has a helper there, the bend is full or there is too little skin round the joint. A second mesh on the same skeleton, like a suit, takes the joints that are there: run the command for it too.
 
 **`--helpers off`** gives every vertex the weights it had before, to the last digit. What the artist painted before `--helpers` stays as it is, unless you free it (`--helpers --free ZONE`). A vertex that was painted since keeps that, and only the helper's share goes back to its two bones (`by_hand.given_back` counts those). A joint that another mesh still uses stays. Helpers that came with the rig are not touched.
 
