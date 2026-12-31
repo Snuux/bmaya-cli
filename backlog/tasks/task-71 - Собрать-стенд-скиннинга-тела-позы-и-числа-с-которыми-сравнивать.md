@@ -1,9 +1,15 @@
 ---
 id: TASK-71
 title: 'Собрать стенд скиннинга: тела, позы и числа, с которыми сравнивать'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-25T13:18:06Z'
+updated_date: '2026-12-31T15:36:08Z'
+field_updated_at:
+  status: '2026-12-31T15:36:08.525Z'
+  assignee: '2026-12-31T15:36:08.525Z'
+  content: '2026-12-31T15:36:08.525Z'
 labels:
   - skin
 milestone: m-7
@@ -19,6 +25,9 @@ ordinal: 68000
 workflow_history:
   - at: '2026-12-25T13:18:12Z'
     status: To Do
+  - at: '2026-12-31T15:36:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -37,3 +46,9 @@ workflow_history:
 - [ ] #4 Одна команда печатает таблицу: что прошло, что нет, что стало хуже. Независимые случаи считаются одновременно
 - [ ] #5 В репозитории нет моделей владельца, их имён и путей. Простые случаи идут в обычном pytest
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+По образцу tests/wrapping/stand.py: tests/skinning/stand.py, простые тела кодом, модели владельца в notes/skin-stand через BMAYA_SKIN_STAND. Пороги пишутся до правок привязки из готовых скинов.
+<!-- SECTION:PLAN:END -->

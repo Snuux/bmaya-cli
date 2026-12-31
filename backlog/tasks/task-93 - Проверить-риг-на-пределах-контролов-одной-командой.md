@@ -1,9 +1,15 @@
 ---
 id: TASK-93
 title: Проверить риг на пределах контролов одной командой
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:25:36Z'
+updated_date: '2026-12-31T15:35:57Z'
+field_updated_at:
+  status: '2026-12-31T15:35:57.029Z'
+  assignee: '2026-12-31T15:35:57.029Z'
+  content: '2026-12-31T15:35:57.029Z'
 labels:
   - animation
 milestone: m-8
@@ -14,6 +20,9 @@ ordinal: 90000
 workflow_history:
   - at: '2026-12-31T10:25:39Z'
     status: To Do
+  - at: '2026-12-31T15:35:57Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -30,3 +39,9 @@ workflow_history:
 - [ ] #4 В проверках Maya риг с вырванным плечом и риг с прыжком локтя дают замечания, исправный риг не даёт
 - [ ] #5 `guide anim`, `docs/commands.md` и `--help` описывают проверку
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Ключ у `rig`: уводит контролы конечностей за длину и обратно по осям шагами, меряет отход сустава от родителя и скачок между шагами, возвращает сцену без следа в undo, лист худших состояний.
+<!-- SECTION:PLAN:END -->

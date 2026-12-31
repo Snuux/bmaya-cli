@@ -1,9 +1,15 @@
 ---
 id: TASK-90
 title: Навык ремесла ставится вместе с bmaya и говорит, что проверить перед показом
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:24:52Z'
+updated_date: '2026-12-31T15:36:31Z'
+field_updated_at:
+  status: '2026-12-31T15:36:31.658Z'
+  assignee: '2026-12-31T15:36:31.658Z'
+  content: '2026-12-31T15:36:31.658Z'
 labels:
   - guide
 milestone: m-8
@@ -14,6 +20,9 @@ ordinal: 87000
 workflow_history:
   - at: '2026-12-31T10:24:54Z'
     status: To Do
+  - at: '2026-12-31T15:36:31Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -30,3 +39,9 @@ workflow_history:
 - [ ] #4 Навык короткий и разбит по моментам работы: до первой правки, после правки, перед показом, после «не то»
 - [ ] #5 Свежий агент с просьбой улучшить форму на модели с заранее внесённым браком находит его своей проверкой и чинит либо называет первой строкой
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Второй навык в репозитории рядом с bmaya, agents.py ставит и убирает оба. Текст по моментам: до первой правки, после правки, перед показом, после «не то».
+<!-- SECTION:PLAN:END -->
