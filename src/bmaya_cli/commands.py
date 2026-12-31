@@ -171,6 +171,7 @@ STATEFUL = frozenset(
         "get_topology",
         "get_uv",
         "get_skin_info",
+        "check_rig_limits",
         "export_fbx",
         "export_gltf",
     }
@@ -764,7 +765,25 @@ def cmd_anim(args: argparse.Namespace) -> int:
 
 
 def cmd_rig(args: argparse.Namespace) -> int:
-    return forward(args, "get_rig_info", {"root": args.root})
+    if not args.limits:
+        held = args.at or args.with_values
+        if args.controls or args.limit or args.size or args.output or held:
+            raise usage(
+                "--controls, --limit, --size, --at, --with and -o go with --limits.",
+                "bmaya rig ROOT --limits -o limits.png",
+            )
+        return forward(args, "get_rig_info", {"root": args.root})
+    params = {
+        "root": args.root,
+        "controls": args.controls,
+        "limit": args.limit,
+        "image": bool(args.output),
+        "max_size": args.size,
+    }
+    if not args.output:
+        return forward(args, "check_rig_limits", params)
+    deliver_png(args, *call_session(args, "check_rig_limits", params))
+    return EXIT_OK
 
 
 def usage(message: str, hint: str, logged: str = "") -> CommandFailed:

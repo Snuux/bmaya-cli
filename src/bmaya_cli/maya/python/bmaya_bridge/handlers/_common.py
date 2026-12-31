@@ -55,6 +55,10 @@ def dag_path(node: str) -> om.MDagPath:
     return selection.getDagPath(0)
 
 
+def plug_of(name: str) -> om.MPlug:
+    return om.MSelectionList().add(name).getPlug(0)
+
+
 def hex_color(color: tuple[int, int, int]) -> str:
     return "#{:02x}{:02x}{:02x}".format(*color)
 
