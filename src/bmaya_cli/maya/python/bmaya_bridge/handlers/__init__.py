@@ -17,6 +17,7 @@ from bmaya_bridge.handlers import (
     game_export,
     lod,
     mesh,
+    meshsave,
     mirror,
     modeling,
     motion,
@@ -94,6 +95,7 @@ UNRECORDED: dict[str, Handler] = {
     "save_skin_weights": without_undo(skin.save_skin_weights),
     "export_fbx": without_undo(stateful(export.export_fbx)),
     "export_gltf": without_undo(stateful(export.export_gltf)),
+    "export_mesh": without_undo(meshsave.export_mesh),
     "plan_game_export": without_undo(game_export.plan_game_export),
     "export_game_file": without_undo(game_export.export_game_file),
 }
