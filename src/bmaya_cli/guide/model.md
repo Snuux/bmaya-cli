@@ -19,9 +19,9 @@ The shape belongs to the user: new loops go onto it, it does not bend toward you
 3. Find the places of the loops on the shape: `bmaya views SRC --style clay --fit ZONE` and `bmaya topo` show where a knee, an elbow or a knuckle is thinnest and where it folds. The joints of a rig are only a second opinion, they are often beside the form. Three loops or more where it bends, closed rings around limbs, fingers, eyes and the mouth.
 4. Show a rough draft of the whole beside the source early, before the small forms: `bmaya views NEW --compare SRC -o draft.png`.
 5. Every version, the last one too, goes through the same four checks against `SRC`, not against the version before:
-   - `bmaya views NEW --compare SRC -o both.png`: the silhouette, and what became softer.
+   - `bmaya views NEW --compare SRC --style clay -o both.png`: the silhouette, and what became softer.
    - `bmaya diff NEW --against SRC -o off.png`: how far the surface is off. Go to the largest place, the mean hides a wrist 3 mm too deep.
-   - `bmaya views NEW --style zebra -o zebra.png`, and close up with `--fit`: fingers, armpits, groin, eyelids, ears. Loops can look even and still shade badly.
+   - `bmaya views NEW --compare SRC --style zebra -o zebra.png`: `breaks` are the places `SRC` does not have. Close up with `--fit`: fingers, armpits, groin, eyelids, ears. Loops can look even and still shade badly.
    - `bmaya audit NEW`: quads where quads were meant, no folded or inside-out faces, soft and hard edges as asked.
 6. Bad loops at the eyes, the mouth or a joint are laid again, not nudged. After the second "not that" about one place ask for a reference picture.
 
@@ -75,7 +75,7 @@ cmds.delete(mesh)
 
 - `bmaya audit NAME --symmetry x` checks that every vertex has a twin across the plane through the mesh's pivot and gives a few that have none. Run it after editing one side of a mirrored model.
 - `bmaya diff NAME --mark` remembers a mesh; `bmaya diff NAME` after the edit gives counts, size, area and volume before and after, and for an unchanged topology how many vertices moved, how far, the box they are in, and `uv_changed`. `--against OTHER` compares two meshes. `bmaya diff crate -o moved.png` colors each vertex by how far it moved, blue none to red most: look at it after an edit meant to stay local. `--zone` (`bmaya guide look`) counts moves outside a part.
-- `bmaya views NAME --compare OTHER -o both.png` draws a mesh beside another in each view, with a third tile of both silhouettes over each other (grey both, blue only NAME, orange only OTHER) and `compare.differ`, the share of pixels where they disagree. `--compare mark` compares with the `diff --mark` of the mesh: before and after an edit.
+- `bmaya views NAME --compare OTHER -o both.png` draws a mesh beside another in each view, with a third tile of both silhouettes over each other (grey both, blue only NAME, orange only OTHER) and `compare.differ`, the share of pixels where they disagree. `--compare mark` compares with the `diff --mark` of the mesh: before and after an edit. `--style clay` shows both forms in grey, `--style zebra` both in stripes and lists only the breaks NAME adds; `--fit` frames one place of NAME on both.
 - `bmaya topo NAME` reads the edge flow: closed loops around tubes (fingers, arms) with centres and radii, the tubes they make, and joint places, the middle loop of each run of three or more close loops. `-o loops.png` draws them, `--tubes 0,3` frames a close-up. Use it instead of writing a loop walker.
 - `bmaya remesh NAME --to tris --edge 0.5` rebuilds the mesh as even triangles; `--to quads --faces 800` runs Retopologize. UVs and skin weights are lost: remesh before unwrapping and skinning, or remesh a copy and `bmaya skin COPY --copy-from OLD`.
 - `bmaya reduce NAME --tris 5000` (or `--percent 50`) lowers the triangle count and keeps the shape; `--keep-uvs`, `--keep-borders`, `--keep-hard-edges`, `--keep-quads` pin what matters.

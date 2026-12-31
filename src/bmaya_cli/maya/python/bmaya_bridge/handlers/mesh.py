@@ -6,6 +6,7 @@ import time
 from typing import Any, NamedTuple
 
 import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds
 
 from bmaya_bridge import clients, meshcheck, skinweights, uvcheck
@@ -25,6 +26,7 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
+from bmaya_bridge.handlers._rows import read_corner_normals
 from bmaya_bridge.handlers._shapes import facts_of, locked_normals, shape_problems
 from bmaya_bridge.handlers._skin import BUDGET, audit_skin, clusters_of
 from bmaya_bridge.handlers._zone import required
@@ -507,6 +509,8 @@ class Mark(NamedTuple):
     uv_set: str
     corners: list[tuple[float, float] | None]
     unit_cm: float
+    normals: np.ndarray
+    triangle_corners: list[int]
 
 
 MARKS: dict[tuple[str, str], Mark] = {}
@@ -582,6 +586,8 @@ def read_mark(shape: str) -> Mark:
         uv_set,
         corner_uvs(mesh, uv_set),
         cm_per_unit(),
+        read_corner_normals(shape),
+        list(mesh.getTriangleOffsets()[1]),
     )
 
 

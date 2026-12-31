@@ -49,7 +49,7 @@ A mesh with no geometry (a skinned mesh whose Orig shape was deleted) is left ou
 | Stripes widen | It is close to flat. A flat face in a straight-on view is one even tone. |
 | A jump exactly on an edge | A hard edge. |
 
-The stripes follow the normal of every face corner, so hard edges and locked normals show as they do in a game. Normal maps are not in the picture. A face seen from behind is dark, as in `parts`. Edges are not drawn, and `--section`, `--compare` and `--light` are refused. `--row`, `--with`, `--at`, `--frames` and `--clip` draw the shape and the normals of the pose:
+The stripes follow the normal of every face corner, so hard edges and locked normals show as they do in a game. Normal maps are not in the picture. A face seen from behind is dark, as in `parts`. Edges are not drawn, and `--section` and `--light` are refused. `--row`, `--with`, `--at`, `--frames` and `--clip` draw the shape and the normals of the pose:
 
 ```bash
 bmaya views head --style zebra --views front,right,persp -o zebra.png
@@ -125,9 +125,13 @@ bmaya views body --row "" --row "foot_l.rx=60" --row "foot_l.rx=82" --views righ
 bmaya views body --clip walk --views right --style silhouette -o walk.png
 ```
 
-`bmaya views NAME --compare OTHER -o both.png` draws, for each view, NAME, then OTHER, then both silhouettes over each other: grey where both cover, blue where only NAME does, orange where only OTHER does, the colors of their own tiles. OTHER is moved so the centers of the two boxes meet; `compare.moved` says how far, in scene units. `compare.differ` is, per view, the share of covered pixels where the two disagree: 0 for the same outline. Styles `parts`, `xray` and `silhouette`; no `--section` or `--light`.
+`bmaya views NAME --compare OTHER -o both.png` draws, for each view, NAME, then OTHER, then both silhouettes over each other: grey where both cover, blue where only NAME does, orange where only OTHER does, the colors of their own tiles. OTHER is moved so the centers of the two boxes meet; `compare.moved` says how far, in scene units. `compare.differ` is, per view, the share of covered pixels where the two disagree: 0 for the same outline. Styles `parts`, `xray`, `silhouette`, `clay` and `zebra`; no `--section`, `--light`, `--row`, `--frames` or `--shapes`.
 
-`--compare mark` compares one mesh with its `bmaya diff --mark`: the shape before and after an edit, from the same sides, each where it was (nothing is moved).
+With `--style zebra` the reply's `breaks` and the rings on the tiles of NAME are only the places NAME has and OTHER, moved as in the picture, does not: no vertex of an OTHER break lies within 2% of OTHER's longest side. `compare.breaks.both` counts the places of NAME that OTHER has too.
+
+`--fit ZONE` frames a place of NAME, and OTHER and the overlay are drawn in the same frame, so `differ` is for what is in it. A silhouette close-up inside the outline of both reads 0.
+
+`--compare mark` compares one mesh with its `bmaya diff --mark`, with the normals it had: the shape before and after an edit, from the same sides, each where it was (nothing is moved).
 
 ## Numbers
 
