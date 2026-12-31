@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections import Counter
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -372,12 +373,42 @@ def picture(file: Path) -> dict[str, Any]:
     return {"path": file.as_posix(), "width": width, "height": height, "picture": block}
 
 
+def mesh_data(file: Path) -> dict[str, Any]:
+    """What a mesh data file of `bmaya export` holds."""
+    hint = "`bmaya export FILE.json MESH` writes one."
+    try:
+        data = json.loads(file.read_text(encoding="utf-8-sig"))
+        if data["format"] != "bmaya-mesh":
+            raise KeyError("format")
+        meshes = [
+            {
+                "name": mesh["name"],
+                "verts": len(mesh["points"]),
+                "faces": len(mesh["faces"]),
+                "tris": sum(len(face) - 2 for face in mesh["faces"]),
+                "uv_sets": [entry["name"] for entry in mesh["uv_sets"]],
+                "materials": [entry["name"] for entry in mesh["materials"]],
+                "targets": [
+                    target["name"] for node in mesh["blend_shapes"] for target in node["targets"]
+                ],
+            }
+            for mesh in data["meshes"]
+        ]
+        found = {"format": data["format"], "unit": data["unit"], "up": data["up"]}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise ModelFileError(f"Not a bmaya mesh file: {file.name}", hint) from exc
+    return {**found, "meshes": listing(meshes, DEFAULT_LIMIT)}
+
+
 def cmd_inspect(args: argparse.Namespace) -> int:
     from bmaya_cli.commands import EXIT_OK, emit
 
     file = Path(args.path)
     if file.suffix.lower() == ".png":
         emit(picture(file))
+        return EXIT_OK
+    if file.suffix.lower() == ".json":
+        emit(mesh_data(file))
         return EXIT_OK
     limit = max(1, min(args.limit or DEFAULT_LIMIT, MAX_LIMIT))
     emit(report(read(file), limit, args.axes))

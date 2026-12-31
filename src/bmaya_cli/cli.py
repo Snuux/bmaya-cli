@@ -1806,6 +1806,10 @@ def build_parser() -> argparse.ArgumentParser:
         "lists what is missing or wrong in it, like a mesh that came out empty or with other\n"
         "triangles, flat shading, materials or vertex colours than the scene has, joints that\n"
         "are not there, a take with the wrong frames or keys baked at another frame rate.\n"
+        "FILE.json writes the named meshes (all without names) as data that plain Python\n"
+        "reads: points, faces, UV sets, hard edges, materials and blend shapes, with vertex\n"
+        "numbers as in Maya; a deformed mesh is saved as it is under its deformers, and skin\n"
+        "weights stay out (`bmaya skin --save`).\n"
         "--game-exporter exports the way the scene's Game Exporter nodes are set up, like\n"
         "their Export button: their paths, sets and presets, a file per clip with one take\n"
         "each. Without a NODE it runs every node in the scene; --clip NAME runs one clip.\n"
@@ -1813,6 +1817,7 @@ def build_parser() -> argparse.ArgumentParser:
         "the copies, for engines that look for them there.",
         examples(
             "bmaya export hero.fbx",
+            "bmaya export work/body.json body                  # one mesh as data",
             "bmaya export out/bush.glb bush_a --with bush_a.t=0,0,0   # at the origin",
             "bmaya export out/walk.fbx --preset unreal --selection --animation --start 0 --end 24",
             "bmaya export out/walk.fbx --preset godot --selection --clip zombie_walk",
@@ -1824,7 +1829,11 @@ def build_parser() -> argparse.ArgumentParser:
         module="exporting",
     )
     export.add_argument(
-        "path", metavar="FILE", nargs="?", default="", help="target .fbx, .glb or .gltf file"
+        "path",
+        metavar="FILE",
+        nargs="?",
+        default="",
+        help="target .fbx, .glb, .gltf, or .json (mesh data)",
     )
     export.add_argument(
         "names", metavar="NAME", nargs="*", help="nodes to export, right after FILE"
@@ -1880,7 +1889,9 @@ def build_parser() -> argparse.ArgumentParser:
         "`issues` lists empty meshes, unweighted vertices, glTF vertices repeated instead of\n"
         "shared, joint names used twice and missing textures.\n"
         "Reads binary .fbx (7.1 and newer), .glb and .gltf. Positions are in the file's unit;\n"
-        "`unit_scale` is that unit in centimetres (100 for a glTF, which is in metres).\n\n"
+        "`unit_scale` is that unit in centimetres (100 for a glTF, which is in metres).\n"
+        "A .json mesh file of `bmaya export` lists its meshes with their counts, UV sets,\n"
+        "materials and blend shape targets.\n\n"
         "A .png that bmaya wrote prints its width and height and what it remembers of how it\n"
         "was taken: the bmaya version, the command, the scene file name, frames, unit, up axis,\n"
         "camera, light, view transform and --with items. `bmaya shot --camera PICTURE.png`\n"
@@ -1894,7 +1905,9 @@ def build_parser() -> argparse.ArgumentParser:
         module="modelfile",
         for_maya=False,
     )
-    inspect.add_argument("path", metavar="FILE", help=".fbx, .glb, .gltf, or a bmaya .png")
+    inspect.add_argument(
+        "path", metavar="FILE", help=".fbx, .glb, .gltf, or a bmaya .png or mesh .json"
+    )
     inspect.add_argument(
         "--axes", action="store_true", help="add the x, y and z axis of every joint"
     )

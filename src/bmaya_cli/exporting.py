@@ -18,6 +18,7 @@ from bmaya_cli.commands import (
     absolute,
     check_echoes,
     emit,
+    forward,
     manager_for,
     note_autostart,
     timed_out,
@@ -33,6 +34,9 @@ ALL_NODES = "*"
 FILE_ONLY_FLAGS = ("preset", "selection", "animation", "start", "end", "clips")
 GLTF_SUFFIXES = (".glb", ".gltf")
 FBX_ONLY_FLAGS = ("preset", "copy_textures")
+MESH_SUFFIX = ".json"
+# A data file is the meshes as they are: nothing about takes, presets or checks applies.
+NOT_FOR_DATA = (*FBX_ONLY_FLAGS, *FILE_ONLY_FLAGS, "clip", "ignore_checks", "at", "with_values")
 UDIM_TOKENS = ("<udim>", "<uvtile>", "<f>", "u<u>_v<v>")
 
 
@@ -60,6 +64,10 @@ def export_file(args: argparse.Namespace, params: dict[str, Any]) -> dict[str, A
         note_autostart(manager)
     check_echoes("export_fbx", params, reply)
     return checked(reply, back)
+
+
+def is_mesh_data(path: str) -> bool:
+    return Path(path).suffix.lower() == MESH_SUFFIX
 
 
 def is_gltf(path: str) -> bool:
@@ -109,6 +117,16 @@ def check_arguments(args: argparse.Namespace) -> None:
             "Give node names or --selection, not both.",
             "Names right after FILE export those nodes; --selection exports what is selected.",
         )
+    if is_mesh_data(args.path):
+        flags = dict.fromkeys(flag for flag in NOT_FOR_DATA if flag != "selection")
+        used = [flag for flag in flags if getattr(args, flag, None)]
+        if used:
+            names = ", ".join("--" + flag.replace("_values", "").replace("_", "-") for flag in used)
+            raise usage(
+                f"{names} cannot go with a .json mesh file.",
+                "It holds meshes as data: name them after FILE.json, or pass --selection.",
+            )
+        return
     if is_gltf(args.path):
         used = [flag for flag in FBX_ONLY_FLAGS if getattr(args, flag)]
         if used:
@@ -266,6 +284,13 @@ def cmd_export(args: argparse.Namespace) -> int:
     if args.game_exporter:
         emit(export_game(args))
         return EXIT_OK
+    if is_mesh_data(args.path):
+        data = {
+            "path": absolute(args.path),
+            "names": ",".join(args.names),
+            "selection_only": args.selection,
+        }
+        return forward(args, "export_mesh", data)
     params = {
         "path": absolute(args.path),
         "names": ",".join(args.names),

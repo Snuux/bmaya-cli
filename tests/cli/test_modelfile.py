@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from bmaya_cli import cli, sessions
-from bmaya_cli.contents import Contents, Joint, Mesh, Take, Texture, shared_gap
+from bmaya_cli import cli, modelfile, sessions
+from bmaya_cli.contents import Contents, Joint, Mesh, ModelFileError, Take, Texture, shared_gap
 from bmaya_cli.gltfcontents import rate_of
 from bmaya_cli.modelfile import at_scene_rate, compare, issues_of, report
 
@@ -218,3 +218,24 @@ def test_read_layout_sends_the_uvs_unrounded_with_the_set_name() -> None:
     raw = read_fbx_layouts(FIXTURES / "crate.fbx")[0]
     assert layout["set"] == "map1"
     assert layout["uvs"] == [[u, v] for u, v in raw.uvs]
+
+
+def test_inspect_reads_a_mesh_data_file(tmp_path: Path) -> None:
+    mesh = {
+        "name": "quad",
+        "points": [[0, 0, 0]] * 4,
+        "faces": [[0, 1, 2, 3]],
+        "uv_sets": [{"name": "map1"}],
+        "materials": [{"name": "red"}],
+        "blend_shapes": [{"targets": [{"name": "up"}]}],
+    }
+    path = tmp_path / "quad.json"
+    header = {"format": "bmaya-mesh", "unit": "cm", "up": "y"}
+    path.write_text(json.dumps({**header, "meshes": [mesh]}), encoding="utf-8")
+
+    entry = modelfile.mesh_data(path)["meshes"]["items"][0]
+
+    assert (entry["verts"], entry["tris"], entry["targets"]) == (4, 2, ["up"])
+    path.write_text("[1, 2]", encoding="utf-8")
+    with pytest.raises(ModelFileError):
+        modelfile.mesh_data(path)
