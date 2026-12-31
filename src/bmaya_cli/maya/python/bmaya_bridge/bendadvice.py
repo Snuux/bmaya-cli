@@ -10,6 +10,7 @@ from typing import NamedTuple
 import numpy as np
 
 from bmaya_bridge.bendcheck import Skin, verts_at
+from bmaya_bridge.bodyposes import ROLLS
 from bmaya_bridge.bodyroles import SIDES, Body
 
 BEYOND = 1.2
@@ -47,7 +48,8 @@ class Rule(NamedTuple):
     """`words` names bones as {far}, {home}, {one} and {other}. `mend` is the command that does
     it: "side" is --fix of that side of the joint, by the bones that hold skin round it, "spot"
     --fix of the vertices, by the bone they belong to, "fold" --fold of the joint, "half" and
-    "twist" --helpers, "bind" --bind for the whole mesh, "" none."""
+    "twist" --helpers, "shape" --shape of the place in that pose, "bind" --bind for the whole
+    mesh, "" none."""
 
     words: str
     mend: str
@@ -76,11 +78,23 @@ RULES = {
     ("volume", "wide bend"): Rule("Narrow this bend", "fold"),
     ("volume", "flat"): Rule("Bind anew, or add a shape for this pose", "bind"),
     ("volume", "thin bend"): Rule("Let a helper joint take half of the bend", "half"),
+    ("crease", "one pose"): Rule(SHAPE, "shape"),
+    ("volume", "one pose"): Rule(SHAPE, "shape"),
     ("volume", "joint"): Rule(SHAPE, ""),
     ("volume", "roll"): Rule("Let a twist joint take part of the turn", "twist"),
 }
 DEEP = ("elbow", "knee")
 BENDS = ("elbow", "knee", "wrist", "ankle")
+SHAPES = {
+    ("shoulder", "volume"): ("arm_back",),
+    ("hip", "volume"): ("leg_side",),
+    ("wrist", "volume"): ("wrist_up",),
+    ("ankle", "volume"): ("foot_down",),
+    ("elbow", "crease"): ("elbow_90",),
+    ("knee", "crease"): ("knee_90",),
+}
+"""The poses where `--shape` made the trouble smaller on every skin it was run on. In deeper bends
+of an elbow or a knee, and with an arm or a leg in front, it did nothing for some, or refused."""
 WHOLE = ("fingers", "spine")
 """Places without sides, whose skin has no good border to take weights from."""
 
@@ -177,7 +191,7 @@ def advise(
     side: str,
     measure: str,
     score: float,
-    rolled: bool,
+    pose: str,
     verts: list[int],
     pulls: list[tuple[int, float]],
     missing: Collection[str],
@@ -201,7 +215,7 @@ def advise(
     ]
     stranger = limb_of(skin.body, far[0][0]) if far else ""
     foreign = sum(share for _, share in far)
-    cause = cause_of(place, measure, score, rolled, foreign, stranger, missing)
+    cause = cause_of(place, measure, score, pose, foreign, stranger, missing)
     rule = RULES[measure, cause]
 
     one, other = most_on(skin, weights, spot)
@@ -233,6 +247,8 @@ def advise(
         return Advice(rule.words, bones, command=f"--fold {place} --width {WIDTH}")
     elif rule.mend == "half":
         return Advice(rule.words, bones, command=f"--helpers {place.partition('_')[0]}")
+    elif rule.mend == "shape":
+        return Advice(rule.words, bones, command=f"--shape {place}={pose}")
     elif rule.mend == "twist":
         near = np.isin(np.arange(len(skin.points)), skin.places[place])
         _, most = TWISTED[place.partition("_")[0]]
@@ -260,7 +276,7 @@ def cause_of(
     place: str,
     measure: str,
     score: float,
-    rolled: bool,
+    pose: str,
     far: float,
     stranger: str,
     missing: Collection[str],
@@ -268,8 +284,10 @@ def cause_of(
     """`far` is the weight of the bones that have no business there, `stranger` the limb of the
     first of them, "" for the trunk."""
     own = limb_of_place(place)
+    part, _, side = place.partition("_")
+    rolled = pose in ROLLS
+    shaped = score > USUAL and pose in SHAPES.get((part, measure), ())
     if measure == "volume":
-        part, _, side = place.partition("_")
         if rolled and own:
             bone, _ = TWISTED.get(part, ("", 0.0))
             return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
@@ -277,8 +295,11 @@ def cause_of(
             if score > FOLDED:
                 return "wide bend"
             helps = score > USUAL and part in DEEP and place in missing
-            return "thin bend" if helps else "joint"
-        return "flat" if score > FLAT else "joint"
+            if helps:
+                return "thin bend"
+        elif score > FLAT:
+            return "flat"
+        return "one pose" if shaped else "joint"
     near = stranger in ("", own)
     twin = not near and own[:3] == stranger[:3]
     if far >= SLIGHT and not near and not twin:
@@ -287,7 +308,9 @@ def cause_of(
         if twin:
             return "other leg"
         return "other finger" if place.startswith("fingers") else "too far"
-    if measure == "crease" and not rolled and place.partition("_")[0] in DEEP:
+    if shaped:
+        return "one pose"
+    if measure == "crease" and not rolled and part in DEEP:
         return "deep bend"
     return "joint"
 

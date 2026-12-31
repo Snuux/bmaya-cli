@@ -10,7 +10,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _dress, _keep
+from bmaya_bridge.handlers import _dress, _keep, _shapenodes
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -86,6 +86,9 @@ def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[st
     if found.unused:
         entry["unused"] = listing(found.unused, NAMES_SHOWN)
     entry.update(_keep.report(skin.cluster, shape))
+    shapes = _shapenodes.report(shape, skin.names, _keep.dense(skin.rows, skin.names))
+    if shapes:
+        entry["shapes"] = listing(shapes, NAMES_SHOWN)
     entry["issues"] = skin_issues(skin.cluster, shape, found, budget)
     picked = skinweights.samples(found)
     if picked:

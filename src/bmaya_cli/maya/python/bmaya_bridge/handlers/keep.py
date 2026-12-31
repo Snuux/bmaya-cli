@@ -13,7 +13,7 @@ from maya import cmds
 
 from bmaya_bridge import skincarry, skinmemory, skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _dress, _keep, _scipy, helpers
+from bmaya_bridge.handlers import _dress, _keep, _scipy, _shapenodes, helpers
 from bmaya_bridge.handlers._common import (
     dag_path,
     few,
@@ -32,6 +32,7 @@ from bmaya_bridge.handlers.bind import bind_skin
 from bmaya_bridge.handlers.fix import fix_skin
 from bmaya_bridge.handlers.fold import fold_skin
 from bmaya_bridge.handlers.mesh import single_mesh
+from bmaya_bridge.handlers.shape import shape_skin
 from bmaya_bridge.handlers.skin import edit_skin, skinned_mesh
 from bmaya_bridge.skinmemory import AUTO, Step
 from bmaya_bridge.surfacegap import Mesh
@@ -42,6 +43,7 @@ RUN: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "fix_skin": fix_skin,
     "fold_skin": fold_skin,
     "helper_joints": helpers.helper_joints,
+    "shape_skin": shape_skin,
     "edit_skin": edit_skin,
 }
 JOINTS_SHOWN = 5
@@ -133,6 +135,8 @@ def replay_skin(params: dict[str, Any]) -> dict[str, Any]:
     if now.held.any() or hand:
         result["by_hand"] = _keep.told_kept(now, now.held) | hand
         issues += hand_issues(name, source, result["by_hand"])
+    if not same:
+        issues += shape_issues(name, source, old)
     result["issues"] = issues
     result["next"] = (
         f"`bmaya skin {name} --bend` measures how it bends; `bmaya undo` takes all of it back"
@@ -307,3 +311,15 @@ def hand_issues(name: str, source: str, told: dict[str, Any]) -> list[str]:
             "skin any more: the other joints had what they have there scaled up"
         )
     return said
+
+
+def shape_issues(name: str, source: str, old: Kept) -> list[str]:
+    made = _shapenodes.made_shapes(old.shape)
+    count = len(old.weights)
+    sculpted = [one.name for one in made if _shapenodes.sculpted(one, count)]
+    if not sculpted:
+        return []
+    return [
+        f"{few(sculpted, JOINTS_SHOWN)} was sculpted by hand on {source}; {name} has it as bmaya "
+        "makes it"
+    ]

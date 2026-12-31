@@ -809,6 +809,11 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--helpers", "elbow", "--size", "900"],
         ["skin", "a", "--helpers", "elbow", "--replay"],
         ["skin", "a", "--helpers", "off", "--free", "all"],
+        ["skin", "--shape", "knee_l"],
+        ["skin", "a", "b", "--shape", "knee_l"],
+        ["skin", "a", "--shape", "knee_l", "--fold", "knee_l"],
+        ["skin", "a", "--shape", "knee_l", "--max", "4"],
+        ["skin", "a", "--shape", "knee_l", "--replay"],
     ],
 )
 def test_skin_refuses_flags_that_do_not_go_together(
@@ -1008,6 +1013,20 @@ def test_skin_fold_reads_without_numbers_and_edits_with_them(
     }
     # A middle at the joint is a number too.
     assert run(capsys, "skin", "body", "--fold", "knee_l", "--shift", "0")[1]["got"]["shift"] == "0"
+
+
+def test_skin_shape_takes_a_side_and_roles(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("shape_skin"))
+    asked = ["--shape", "hip_l=squat", "--mirror", "x", "--role", "thigh_l=j3", "--limit", "4"]
+    assert run(capsys, "skin", "body", *asked)[1]["got"] == {
+        "name": "body",
+        "shape": "hip_l=squat",
+        "mirror": "x",
+        "role": "thigh_l=j3",
+        "limit": 4,
+    }
 
 
 def test_hand_work_is_freed_and_steps_are_done_again(

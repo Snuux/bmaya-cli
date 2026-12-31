@@ -1,6 +1,6 @@
 # Wrapping one mesh onto another
 
-`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body). It needs scipy, as `skin --bind`, `--fix` and `--fold` do: `bmaya install` brings it.
+`bmaya wrap BASE TARGET` bends BASE onto the surface of TARGET, as ZWrap or Wrap3 do: BASE keeps its vertex order, UVs and topology, TARGET can be anything (a scan, a dense triangle soup from a generator, another artist's body). It needs scipy, as `skin --bind`, `--fix`, `--fold` and `--shape` do: `bmaya install` brings it.
 
 ## Which job is it
 

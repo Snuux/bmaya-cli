@@ -19,6 +19,7 @@
 | `issues`, `sample` | What a game engine trips on, with a few vertex numbers per kind. |
 | `rows` | With `--verts 0:20,57`: the weights of those vertices. |
 | `by_hand` | The vertices the artist painted since bmaya's last edit: `verts`, `where` (patches, each with a vertex and the joint that holds most), `lost_joints`. `null` when bmaya cannot tell. See [Hand work](#hand-work). |
+| `shapes` | The corrective shapes of [`--shape`](#corrective-shapes): `made_for`, how far each is on now (`at`), `stale` when the weights under it are others now, `by_hand` when it was sculpted since. |
 | `steps` | The edits that made this skin, as the options of `bmaya skin`. `--replay` does them again. |
 
 The issues are:
@@ -215,14 +216,14 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 |---|---|---|
 | A joint that has no business there: another limb, another finger, a neck that holds the skull | Move its weight to the joint the skin belongs to | `--fix` of the spot or of that side of the joint; `--bind` for a joint of another limb, or when the skin round it is held from afar too |
 | A tear or a crease between the two joints that meet there | Blend them wider | `--fix` of that side of the joint |
-| A crease inside a deeply bent elbow or knee | A shape for this pose | |
+| A crease inside a deeply bent elbow or knee | A shape for this pose | [`--shape`](#corrective-shapes) of an elbow or a knee at 90 degrees; none in deeper bends |
 | `bulge` with no such joint | More weight to the joint the skin belongs to | `--fix` of that side of the joint |
 | `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`; none when it is only a little thin |
-| `thin` elsewhere | A shape for this pose; when it is very thin, bind anew | `--bind` when very thin |
+| `thin` elsewhere, wrists and ankles too when little is missing | A shape for this pose; when it is very thin, bind anew | `--shape` of a shoulder with the arm behind, a hip with the leg to the side, a wrist bent up, an ankle with the foot down; `--bind` when very thin |
 | `thin` elbow or knee that is only a little thin | A helper joint that takes half of the bend | `--helpers elbow` or `knee`, where it has none yet |
 | `twist` that loses volume | A twist joint that takes part of the turn | `--helpers twist`, for a wrist or shoulder that has none yet; none where much of the skin there is held from afar: it would crease |
 
-A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights but for [hand work](#hand-work). In a skin bmaya did not make (`by_hand: null`) it cannot tell hand work, and those weights go too: ask first. `next` says which of the two it is.
+A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. For the other poses `--shape` can be tried: it helps some skins there and refuses when it would do harm. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights but for [hand work](#hand-work). In a skin bmaya did not make (`by_hand: null`) it cannot tell hand work, and those weights go too: ask first. `next` says which of the two it is. It names the weights first, helper joints after them, shapes last.
 
 `score` puts the measures on one scale: 1 is what the hand-made skins of three bodies come to in that place on average (`usual`), 2 is twice as bad. Single places of those three score up to 3, so a high score says where to look first and is no verdict. For a verdict compare with your own `before.json`.
 
@@ -320,6 +321,35 @@ Because the widths are radii, the same call bends a child and a giant alike. `ra
 
 **What was there.** `was.set` gives the old passage as options. `off` is how far the real weights were from that shape on average: near 0 the options bring them back, above 0.05 only `bmaya undo` or a file from `--save` does.
 
+## Corrective shapes
+
+Some bends cannot be right with weights alone: an elbow at 140 degrees ends flat, a raised shoulder sinks in, the seat thins out in a squat. `bmaya skin NAME --shape PLACE` makes a blend shape target that gives the skin back what the bend took.
+
+```
+bmaya skin body --shape elbow_l --mirror x      # in the pose that is worst there
+bmaya skin body --shape hip_l=squat             # in a pose of --bend
+bmaya skin body --shape knee_l=110              # at an angle
+bmaya undo                                      # one step takes it back
+```
+
+| Flag | Does |
+|---|---|
+| `--shape PLACE` | `shoulder_l`, `elbow_l`, `wrist_l`, `hip_l`, `knee_l`, `ankle_l`, or the joint that bends there. `=POSE` is a pose of `--bend`; `=DEGREES` an angle, for elbows and knees counted from a straight limb, for wrists and ankles from the bind pose. |
+| `--mirror x` | Makes the same shape across the plane x = 0. |
+| `--role`, `--limit` | As with `--bend`. |
+
+**What it aims at.** The flesh round the joint is let go like rubber: it stays on its bones and settles where it is strained least. That form is a goal, not the truth, so only the part round the joint is taken, smoothed and faded into the skin beside. Fifteen shapes of it, softer and weaker ones, are tried; the one that comes nearest without corners wins. Then all poses of `--bend` that feel it are measured, and it is felt less far from its pose until none of them gets worse than hand-made skins are. `in_pose` has the place before and after: the distance `from_elastic`, volume, bulge, crease and stretch, and `verts_inside`, the vertices that lie in other skin, as in a deep fold.
+
+**When it refuses.** The error names the measure that would get worse, and nothing changes. Usual reasons: too few edge loops, so that a fuller form only folds sharper; skin torn or held by wrong joints next to the place (`--fix` or `--fold` first); clothes and other thin meshes, which have no inside (give them the shapes of the body with `bmaya transfer BODY SHIRT --follow`); dual quaternion skinning. Fingers, the neck and the spine take no shape.
+
+**How it comes in.** The weight follows the direction in which the bone points, seen from the joint above, not rotate channels: no Euler flips, a twist does not touch it, and keys, IK, constraints and a turned character all work. `comes_in.degrees` says from which bend it starts and where it is whole; bent much further, it fades again. In Maya these are two vector products, an angle and a curve, so the scene opens without bmaya.
+
+**The target** sits before the skin, in the blend shape that is there already (a face, say) or in a new `body_blendShape`. Its name is the pose and the side, `elbow_140_l`. Other targets and their weights stay. `max_move` is how far it moves the skin in the pose. It can be sculpted further with Maya's tools: bend the joint, press Edit in the Shape Editor. A target that was sculpted is never replaced; rename it to have a new one made beside it.
+
+**Order.** Shapes come last. They are made on top of whatever deforms the skin, so weights or helper joints that change later leave them `stale`: `bmaya skin body` says so and names the call that makes the shape anew. `--replay` makes them again after the binds and folds. A second shape for the same joint is made on top of the first.
+
+**Export.** `bmaya export FILE.fbx --animation` and `FILE.glb --animation` write the target and its weight, baked per frame. An engine that blends poses itself plays the baked curve, it does not drive the shape from the joint. A clip of the Game Exporter carries the curve only when its selection set has the mesh in it, not just the joints. `bmaya views --style zebra --shapes` cannot set a driven weight and lists these targets as `unchecked`: pose the joint instead, with `--with shin_l.rx=120`.
+
 ## Hand work
 
 An artist corrects a bind with a brush. The next `--bind`, `--fix`, `--fold` or `--helpers` keeps what was painted:
@@ -346,12 +376,13 @@ bmaya skin body_new --replay body            # the skin of body on a mesh with o
 bmaya skin body --replay                     # the same steps again on one mesh
 ```
 
-`--replay OLD` does the steps of OLD on a mesh without a skin that stands at the same place: the bind on the same joints, then the fixes, folds, helper joints and edits. The hand work of OLD goes to the same places of the surface, only where the surface faces the same way, so it does not jump from finger to finger. Vertex numbers in the steps are found by place too. The reply lists every step with the vertices it `changed` and the `verdict` on the bends.
+`--replay OLD` does the steps of OLD on a mesh without a skin that stands at the same place: the bind on the same joints, then the fixes, folds, helper joints, shapes and edits. The hand work of OLD goes to the same places of the surface, only where the surface faces the same way, so it does not jump from finger to finger. Vertex numbers in the steps are found by place too. The reply lists every step with the vertices it `changed` and the `verdict` on the bends.
 
 `issues` names what did not go over:
 - a step that could not be done, with the reason; the others are done;
 - hand work with no place on the new mesh (`by_hand.no_place`);
-- hand work that was on a joint which is gone.
+- hand work that was on a joint which is gone;
+- a corrective shape that was sculpted by hand on OLD: the new mesh gets it as bmaya makes it.
 
 OLD has to be bound by bmaya and stand at its bind pose. For a skin that came from elsewhere there is nothing to do again: `--copy-from OLD` takes its weights as they are.
 
