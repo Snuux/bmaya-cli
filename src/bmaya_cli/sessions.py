@@ -104,9 +104,8 @@ class Session:
             "busy": self.busy,
             "clients": self.clients,
             "current": current,
+            "headless": self.headless,
         }
-        if self.headless:
-            info["headless"] = True
         if self.dialog:
             info["dialog"] = self.dialog
         return info

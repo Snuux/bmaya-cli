@@ -105,6 +105,21 @@ GUESSED_COMMANDS = {
     "pose": ("bones --bind",),
 }
 
+# Pages of the manual that were taken for commands, with what does the work they describe.
+PAGE_COMMANDS = {
+    "look": "`bmaya shot` and `bmaya views` take pictures",
+    "code": "`bmaya exec` runs Python",
+}
+
+# Options asked of the wrong command.
+ELSEWHERE = {
+    ("shot", "--style"): "styles are drawn by `bmaya views NAME --style STYLE`; "
+    "`shot` renders the scene as it is, with --light and --camera.",
+}
+
+# argparse takes `-10:5` for an option, and `--frames -10:5` fails; it does not take `-10`.
+NEGATIVE_FRAMES = re.compile(r"-\.?\d")
+
 
 def nearest(word: str, names: Iterable[str]) -> str:
     found = difflib.get_close_matches(word, list(names), n=1, cutoff=0.75)
@@ -120,6 +135,7 @@ class Parser(argparse.ArgumentParser):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)  # type: ignore[arg-type]
         self.commands: dict[str, Parser] = {}
+        self._negative_number_matcher = NEGATIVE_FRAMES
 
     def parse_args(  # type: ignore[override]
         self, args: Sequence[str] | None = None, namespace: argparse.Namespace | None = None
@@ -130,11 +146,15 @@ class Parser(argparse.ArgumentParser):
             command = self.commands.get(getattr(parsed, "command", None) or "", self)
             options = [name for action in command._actions for name in action.option_strings]
             flags = [word for word in extra if word.startswith("-")]
-            near = nearest(flags[0], options) if flags else ""
+            flag = flags[0].partition("=")[0] if flags else ""
+            near = nearest(flag, options) if flag else ""
             from bmaya_cli.refusals import note_unrecognized
 
             note_unrecognized(command.prog, extra, Parser.argv)
-            command.fail(f"unrecognized arguments: {' '.join(extra)}", near and f"`{near}`")
+            hint = ELSEWHERE.get((getattr(parsed, "command", None) or "", flag), "")
+            if near and not hint:
+                hint = f"did you mean `{near}`?"
+            command.fail(f"unrecognized arguments: {' '.join(extra)}", hint)
         name = getattr(parsed, "command", None)
         if name in self.commands:
             from bmaya_cli.uses import uses_of
@@ -147,17 +167,22 @@ class Parser(argparse.ArgumentParser):
 
         note_usage(self.prog, message, Parser.argv)
         wrong = re.search(r"invalid choice: '([^']*)'", message)
-        names: tuple[str, ...] = ()
-        if wrong and self.commands:
-            names = GUESSED_COMMANDS.get(wrong[1]) or (nearest(wrong[1], self.commands),)
-        self.fail(message, " or ".join(f"`{self.prog} {name}`" for name in names if name))
+        self.fail(message, self.meant(wrong[1]) if wrong and self.commands else "")
 
-    def fail(self, message: str, near: str) -> NoReturn:
+    def meant(self, word: str) -> str:
+        """What to call instead of a word that is no command."""
+        if word in TOPICS:
+            page = f"`{word}` is a page of the manual: `{self.prog} guide {word}`."
+            does = PAGE_COMMANDS.get(word)
+            return f"{page} {does}." if does else page
+        names = GUESSED_COMMANDS.get(word) or (nearest(word, self.commands),)
+        near = " or ".join(f"`{self.prog} {name}`" for name in names if name)
+        return f"did you mean {near}?" if near else ""
+
+    def fail(self, message: str, hint: str) -> NoReturn:
         listed = "the commands" if self.commands else "its options, with examples"
-        hint = f"`{self.prog} --help` lists {listed}."
-        if near:
-            hint = f"did you mean {near}? {hint}"
-        self.exit(2, f"error: {message}\nhint: {hint}\n")
+        help_line = f"`{self.prog} --help` lists {listed}."
+        self.exit(2, f"error: {message}\nhint: {f'{hint} {help_line}'.strip()}\n")
 
 
 class CodeOnce(argparse.Action):
@@ -207,8 +232,7 @@ def add_frames(command: argparse.ArgumentParser, what: str) -> None:
         "--frames",
         default="",
         metavar="SPEC",
-        help=f"{what}: 1,12,24 or a range 0:30 or 0:30:2 (both ends included); "
-        "negative frames as --frames=-10:20",
+        help=f"{what}: 1,12,24 or a range 0:30, -10:20 or 0:30:2 (both ends included)",
     )
     group.add_argument(
         "--clip",

@@ -109,7 +109,7 @@ def check_views_dense() -> str:
             expect_error("get_model_views", "--style shaded", names=dense, style=style)
         expect_error("get_model_views", "--style weights", names=dense, joint="head")
         expect_error("get_model_views", "--style shaded", names=dense, light="soft")
-        expect_error("get_model_views", "fewer --views", names=dense, compare=other)
+        expect_error("get_model_views", "One view is too many already", names=dense, compare=other)
         few = call("get_model_views", names=dense, views="top", max_size=400)
         assert few["style"] == "parts", few
     finally:

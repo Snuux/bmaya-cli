@@ -424,7 +424,7 @@ def test_sessions_report_clients_and_headless(home: Path, make_bridge: BridgeFac
     manager = SessionManager(home, label="test-1")
     session = manager.list_sessions()["sessions"][0]
     assert session["clients"] == 2
-    assert "headless" not in session
+    assert session["headless"] is False
 
 
 def test_launch_keeps_the_newest_logs_and_those_of_a_running_maya(

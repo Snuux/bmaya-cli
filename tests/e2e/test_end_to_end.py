@@ -124,6 +124,7 @@ def test_normal_call_and_session_listing(home: Path, spawn: Spawn) -> None:
                 "busy": False,
                 "clients": 0,
                 "current": False,
+                "headless": False,
             }
         ],
         "current": None,

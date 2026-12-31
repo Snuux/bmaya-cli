@@ -4,7 +4,7 @@ An agent writes keys with `bmaya exec` and `maya.cmds` like any other change. Wh
 
 ## Frames and clips
 
-Every command that takes frames reads the same spec: `1,12,24`, a range `0:30` (both ends included) or `0:30:2`. Frame 0 is a frame. Negative frames go as `--frames=-10:20`.
+Every command that takes frames reads the same spec: `1,12,24`, a range `0:30` (both ends included) or `0:30:2`. Frame 0 is a frame. Frames before 0 are written the same way: `--frames -10:20`.
 
 `--clip NAME` takes a clip's range instead. Clips are read from the Game Exporter (`gameFbxExporter` `animClips`) and from time slider bookmarks; `bmaya clip` lists them. `bmaya export --clip NAME` bakes one clip.
 

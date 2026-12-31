@@ -166,12 +166,30 @@ class Asking:
             else:
                 zone[_zone.required(self.subject.shape, part)] = True
         if not zone.any():
+            self.refuse_empty_sides(spec)
             raise BridgeError(
                 "No zone to fix.",
                 hint="Name a place that `bmaya skin MESH --bend` lists (shoulder_l, or "
                 "shoulder_l:under for the armpit), vtx:0:20,45, near:JOINT:RADIUS or selection.",
             )
         return zone
+
+    def refuse_empty_sides(self, spec: str) -> None:
+        """Tells where a place has vertices when the side that was named has none."""
+        for part in (piece.strip() for piece in spec.split("+")):
+            place, _, side = part.partition(":")
+            if side and place in bendcheck.PLACES:
+                raise BridgeError(
+                    f"No vertex of '{self.subject.name}' lies on the side '{side}' of '{place}'.",
+                    hint=f"{self.sides_with_verts(place)} Or take the place whole: {place}.",
+                )
+
+    def sides_with_verts(self, place: str) -> str:
+        assert self.before is not None
+        skin = self.before.skin
+        counts = {side: len(bendcheck.verts_at(skin, place, side)) for side in ways(skin, place)}
+        filled = [f"{place}:{side} ({count})" for side, count in counts.items() if count]
+        return f"Sides with vertices: {', '.join(filled)}."
 
     def picked(self) -> list[int]:
         if not self.selected:
@@ -192,11 +210,12 @@ class Asking:
             )
         if not side:
             return self.before.skin.places[place]
-        sides = list(bendcheck.ways_from(self.before.skin, place))
+        sides = ways(self.before.skin, place)
         if side not in sides:
+            whole = f"It has no sides, take it whole: --fix {place}."
             raise BridgeError(
                 f"'{place}' has no side '{side}'.",
-                hint=f"Sides of {place}: {', '.join(sides) or 'none, take it whole'}.",
+                hint=self.sides_with_verts(place) if sides else whole,
             )
         return bendcheck.verts_at(self.before.skin, place, side)
 
@@ -312,6 +331,10 @@ class Asking:
                 hint="Fix the other side in a call of its own, with its own --bones.",
             )
         return joints.index(other)
+
+
+def ways(skin: bendcheck.Skin, place: str) -> list[str]:
+    return list(bendcheck.ways_from(skin, place))
 
 
 def ring(subject: Subject, zone: np.ndarray) -> np.ndarray:

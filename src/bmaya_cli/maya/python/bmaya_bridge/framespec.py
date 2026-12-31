@@ -8,8 +8,7 @@ from bmaya_bridge.statespec import number
 MAX_FRAMES = 5000
 SPEC_HINT = (
     "Use 1,12,24, a range 0:30 (both ends included), 0:30:2 for every second frame, "
-    "or --clip NAME (`bmaya anim` lists the clips). Negative frames need an equals sign: "
-    "--frames=-10:20."
+    "or --clip NAME (`bmaya anim` lists the clips). Frames before 0 are fine: -10:20."
 )
 
 

@@ -264,6 +264,22 @@ def check_other_skins_and_units() -> str:
     return f"a rope posed and in meters: {found['zone']['verts']} vertices"
 
 
+def a_side_without_verts() -> tuple[str, str]:
+    """A side of a place of the body that holds nothing, and one of the same place that does."""
+    from bmaya_bridge import bendcheck
+    from bmaya_bridge.handlers import _bend
+
+    shape = cmds.listRelatives("body", shapes=True, noIntermediate=True, fullPath=True)[0]
+    skin = _bend.measure(cmds.ls(type="skinCluster")[0], shape, "").skin
+    for place in skin.places:
+        sides = bendcheck.ways_from(skin, place)
+        empty = [side for side in sides if not len(bendcheck.verts_at(skin, place, side))]
+        filled = [side for side in sides if side not in empty]
+        if empty and filled:
+            return f"{place}:{empty[0]}", f"{place}:{filled[0]}"
+    raise AssertionError("every side of the body holds vertices, the check has nothing to name")
+
+
 def check_errors() -> str:
     build(body_sample.body())
     before = weights()[0]
@@ -280,6 +296,11 @@ def check_errors() -> str:
         ("ROLE=JOINT", {"zone": "elbow_l", "bones": "chest", "role": "elbow=chest"}),
     ):
         expect_error("fix_skin", contains, name="body", **params)
+    empty, filled = a_side_without_verts()
+    hint = expect_error("fix_skin", filled, name="body", zone=empty, bones="chest").hint
+    assert f"{empty} (" not in hint, f"{empty} has no vertices, but the hint names it: {hint}"
+    fix(["chest"], zone=filled)
+    cmds.undo()
     assert (weights()[0] == before).all(), "a refused fix changed the skin"
     cmds.polyCube(name="crate")
     expect_error("fix_skin", "--bind", name="crate", zone="vtx:0", bones="chest")

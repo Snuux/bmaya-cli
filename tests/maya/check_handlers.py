@@ -934,6 +934,28 @@ def check_material_views(outer: str, inner: str) -> None:
         cmds.delete("views_red", "views_green", "views_redSG", "views_greenSG")
 
 
+def triangles_of(*meshes: str) -> int:
+    return sum(cmds.polyEvaluate(mesh, triangle=True) for mesh in meshes)
+
+
+def check_named_alone() -> None:
+    """The names a refusal offers are taken, for two shapes under one transform and one nested."""
+    outer = cmds.polyCube(name="alone_outer")[0]
+    second = cmds.polyCube(name="alone_second")[0]
+    shape = cmds.listRelatives(second, shapes=True)[0]
+    cmds.parent(shape, outer, shape=True, relative=True)
+    cmds.delete(second)
+    inner = cmds.parent(cmds.polyCube(name="alone_inner")[0], outer)[0]
+    try:
+        hint = expect_error("diff_mesh", "alone_inner", name=outer).hint
+        offered = hint.removeprefix("Name one of them: ").rstrip(".").split(", ")
+        assert len(set(offered)) == 3 and inner in offered, hint
+        for name in offered:
+            assert call("diff_mesh", name=name, mark=True)["marked"], name
+    finally:
+        cmds.delete(outer)
+
+
 def check_compare_views(outer: str) -> None:
     from bmaya_bridge.handlers import views_compare
 
@@ -982,6 +1004,17 @@ def check_compare_views(outer: str) -> None:
         # Three entries under each other in a legend 300 px wide.
         assert tall["width"] <= 800 and tall["height"] < 890, tall
 
+        saved = views_compare.MAX_WORK
+        try:
+            views_compare.MAX_WORK = 3 * 2 * triangles_of(outer, wide)
+            expect_error("get_model_views", "--views front,right.", names=outer, compare=wide)
+            views_compare.MAX_WORK = 1
+            hint = expect_error(
+                "get_model_views", "--style shaded", names=outer, compare=wide, views="front"
+            ).hint
+            assert "fewer" not in hint and wide in hint, hint
+        finally:
+            views_compare.MAX_WORK = saved
         expect_error("get_model_views", "no mark", names=wide, compare="mark")
         expect_error(
             "get_model_views", "--compare draws", names=outer, compare=wide, style="shaded"
@@ -1122,6 +1155,7 @@ def check_diff_mesh() -> str:
         cmds.delete(copy)
 
         expect_error("diff_mesh", "one mesh at a time", name="props")
+        check_named_alone()
         expect_error("diff_mesh", "--against", name=box, mark=True, against=box)
     finally:
         cmds.delete(box)

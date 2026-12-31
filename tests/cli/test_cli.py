@@ -38,6 +38,13 @@ def test_command_flags_parse() -> None:
     assert (before.session, before.client) == ("7", "me")
 
 
+@pytest.mark.parametrize("spec", ["-10:5", "-10", "-10,0,5", "-10:5:3"])
+def test_frames_before_zero_need_no_equals_sign(spec: str) -> None:
+    parser = build_parser()
+    assert parser.parse_args(["shot", "--frames", spec, "-o", "a.png"]).frames == spec
+    assert parser.parse_args(["motion", "hero", f"--frames={spec}"]).frames == spec
+
+
 def test_unknown_command_is_rejected() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args(["reinstall"])
@@ -56,6 +63,15 @@ def test_unknown_command_is_rejected() -> None:
         ),
         (["textures", "--missing"], "hint: did you mean `bmaya scene --textures`?"),
         (["pose", "hand", "--bind"], "hint: did you mean `bmaya bones --bind`?"),
+        (
+            ["look", "crate"],
+            "hint: `look` is a page of the manual: `bmaya guide look`. "
+            "`bmaya shot` and `bmaya views` take pictures. `bmaya --help` lists",
+        ),
+        (["model"], "hint: `model` is a page of the manual: `bmaya guide model`."),
+        (["shot", "--style", "wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
+        (["shot", "--style=wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
+        (["shot", "--fitt=crate"], "hint: did you mean `--fit`?"),
         (["exec", "-c", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "-c", "x", "y"], "hint: `bmaya exec --help` lists"),

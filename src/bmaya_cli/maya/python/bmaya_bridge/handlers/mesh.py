@@ -521,6 +521,13 @@ def has_geometry(shape: str) -> bool:
         return False
 
 
+def name_alone(mesh: str) -> str:
+    """The name that stands for this mesh only: its transform's, or its own when the transform
+    holds other meshes too."""
+    transform = transform_of(mesh)
+    return display_name(transform if meshes_under(transform) == [mesh] else mesh)
+
+
 def single_mesh(name: str) -> str:
     meshes = meshes_under(resolve(name))
     if not meshes:
@@ -528,10 +535,9 @@ def single_mesh(name: str) -> str:
             f"'{name}' has no mesh.", hint="`bmaya scene --type mesh` lists the meshes."
         )
     if len(meshes) > 1:
-        parents = cmds.listRelatives(meshes[:8], parent=True, fullPath=True) or []
         raise BridgeError(
             f"'{name}' holds {len(meshes)} meshes; this works on one mesh at a time.",
-            hint="Name one of them: " + ", ".join(display_name(parent) for parent in parents) + ".",
+            hint="Name one of them: " + ", ".join(name_alone(mesh) for mesh in meshes[:8]) + ".",
         )
     if not has_geometry(meshes[0]):
         raise BridgeError(

@@ -135,6 +135,20 @@ def overlay(first: softrender.Canvas, second: softrender.Canvas) -> tuple[softre
     return out, (int((one != two).sum()) / float(covered) if covered else 0.0)
 
 
+def lighter(params: dict[str, Any], views: list[str], most: int) -> str:
+    """A call that can be done; `most` is how many views of these meshes can be drawn."""
+    if most:
+        return f"Pass fewer --views, like --views {','.join(views[:most])}."
+    first, second = (text_param(params, key).replace(",", " ") for key in ("names", "compare"))
+    if second == "mark":
+        return f"One view is too many already. `bmaya diff {first}` measures the edit in numbers."
+    return (
+        "One view is too many already. Name a part of each, or draw them one after the other "
+        f"from the same side: bmaya views {first} --style shaded --views {views[0]}, then the "
+        f"same with {second}."
+    )
+
+
 def compare_views(params: dict[str, Any]) -> dict[str, Any]:
     style = parse_style(text_param(params, "style"))
     if style not in COMPARE_STYLES:
@@ -187,7 +201,7 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
     if triangles * len(views) * 3 > MAX_WORK:
         raise BridgeError(
             f"{triangles} triangles in {len(views)} views are too many to compare in time.",
-            hint="Pass fewer --views, like --views front,right.",
+            hint=lighter(params, views, MAX_WORK // (triangles * 3)),
         )
     if wire and not softrender.wire_fits(triangles, tile):
         wire = False

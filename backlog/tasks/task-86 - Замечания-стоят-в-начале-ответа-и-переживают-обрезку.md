@@ -1,9 +1,15 @@
 ---
 id: TASK-86
 title: Замечания стоят в начале ответа и переживают обрезку
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:24:12Z'
+updated_date: '2026-12-31T12:09:31Z'
+field_updated_at:
+  status: '2026-12-31T12:01:30.053Z'
+  assignee: '2026-12-31T12:01:30.053Z'
+  content: '2026-12-31T12:09:31.261Z'
 labels:
   - cli
 milestone: m-8
@@ -14,6 +20,9 @@ ordinal: 83000
 workflow_history:
   - at: '2026-12-31T10:24:14Z'
     status: To Do
+  - at: '2026-12-31T12:01:30Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -29,3 +38,12 @@ workflow_history:
 - [ ] #3 Состав полей и их значения не изменились
 - [ ] #4 `docs/commands.md` и `guide` говорят, что замечания идут первыми
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Снять порядок полей настоящих ответов восьми команд с Maya без окна.
+2. Порядок задать в одном месте: печать ответа в CLI (commands.emit) через модуль replies.py. Сначала path и name, потом ok, issues, problems, fixes, note, totals, next, hint, worst, breaks, дальше как было; внутри списков так же. Значения, порядок в списках и result скрипта exec не трогать.
+3. Тест на каждую команду через настоящий CLI, один раз сломать.
+4. Строка в docs/commands.md и guide core.
+<!-- SECTION:PLAN:END -->

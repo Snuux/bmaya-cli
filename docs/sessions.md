@@ -15,7 +15,7 @@ bmaya sessions
 ```
 
 ```json
-{"sessions":[{"id":"4120","scene":"C:/work/hero_rig.ma","maya_version":"2027","busy":false,"clients":1,"current":false},{"id":"7788","scene":"C:/work/props_kit.ma","maya_version":"2027","busy":false,"clients":2,"current":false}],"current":null,"client":"claude-48d81738"}
+{"sessions":[{"id":"4120","scene":"C:/work/hero_rig.ma","maya_version":"2027","busy":false,"clients":1,"current":false,"headless":false},{"id":"7788","scene":"C:/work/props_kit.ma","maya_version":"2027","busy":false,"clients":2,"current":false,"headless":false}],"current":null,"client":"claude-48d81738"}
 ```
 
 ```bash
