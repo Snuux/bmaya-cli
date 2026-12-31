@@ -42,6 +42,7 @@ from bmaya_bridge.handlers.mesh import (
     take_mark,
 )
 from bmaya_bridge.meshcheck import Face, Vec
+from bmaya_bridge.nearest import Surface
 
 MOST_TRIANGLES = 1_500_000
 PLACES = 5
@@ -52,6 +53,8 @@ NOTED = 1e-3
 LARGE = 5e-3
 STANDS_OUT = 3.0
 """Times the distance that 95 of 100 samples are under."""
+FAR_INSIDE = 0.02
+"""So far from every vertex, as a share of the size of the mesh, a place is told by its face."""
 BESIDE = 0.3
 """Below this cosine to the surface a point lies past an open edge and not over the surface."""
 OVERVIEW = ("front", "right", "back", "left")
@@ -126,7 +129,13 @@ def diff_mesh(params: dict[str, Any]) -> dict[str, Any]:
         result["zone"] = zone_moves(shape, zone, before, after)
     if result["topology_changed"]:
         other = before.name if against else "the mark"
-        two = Two(after.name, other, surface_of(after, shape), surface_of(before, other_shape))
+        two = Two(
+            after.name,
+            other,
+            surface_of(after, shape),
+            surface_of(before, other_shape),
+            after.faces,
+        )
         compare_surfaces(shape, two, result, params, before.name if against else "mark")
     elif bool_param(params, "image"):
         draw_moves(shape, before, after, result, params)
@@ -181,7 +190,8 @@ def draw_moves(
 class Spot(NamedTuple):
     """A place where the surfaces come apart. `own` is true when it was found from the mesh itself;
     `side` says where the mesh is, seen from the other one. `at` is on the mesh, often inside a
-    face; `off` is how far from it the nearest `vertex` is."""
+    face; `off` is how far from it the nearest `vertex` is. Far inside a big face the vertex says
+    little: `face` is that face and `long` its size."""
 
     place: surfacegap.Place
     own: bool
@@ -190,6 +200,8 @@ class Spot(NamedTuple):
     at: np.ndarray
     other_at: np.ndarray
     off: float
+    face: int = -1
+    long: float = 0.0
 
 
 class Two(NamedTuple):
@@ -199,6 +211,8 @@ class Two(NamedTuple):
     other: str
     mesh: surfacegap.Mesh
     against: surfacegap.Mesh
+    faces: list[Face]
+    """Of the mesh, as the corners of each."""
 
 
 def fan(faces: list[Face]) -> np.ndarray:
@@ -250,6 +264,9 @@ def place_row(shape: str, two: Two, spot: Spot) -> dict[str, Any]:
         "span": rnd(spot.place.span * per_cm, 2),
         "from": two.name if spot.own else two.other,
     }
+    if spot.face >= 0:
+        row["face"] = spot.face
+        row["face_long"] = rnd(spot.long * per_cm, 2)
     joint = strongest_joint(shape, spot.vertex)
     if joint:
         row["near"] = joint
@@ -271,8 +288,20 @@ def spots_of(two: Two, gap: surfacegap.Gap, limit: int) -> list[Spot]:
         at, other_at = (sample, hit) if own else (hit, sample)
         away = np.linalg.norm(two.mesh.points - at, axis=1)
         vertex = int(away.argmin())
-        found.append(Spot(place, own, where, vertex, at, other_at, float(away[vertex])))
+        spot = Spot(place, own, where, vertex, at, other_at, float(away[vertex]))
+        if spot.off > FAR_INSIDE * size:
+            face, long = face_at(two, at)
+            spot = spot._replace(face=face, long=long)
+        found.append(spot)
     return found
+
+
+def face_at(two: Two, at: np.ndarray) -> tuple[int, float]:
+    """The face of the mesh a place is in, and how long it is."""
+    triangle = Surface(*two.mesh).closest(at[None]).triangles[0]
+    ends = np.cumsum([len(face) - 2 for face in two.faces])
+    face = int(np.searchsorted(ends, triangle, side="right"))
+    return face, surfacegap.diagonal(two.mesh.points[list(two.faces[face])])
 
 
 def compare_surfaces(
@@ -289,6 +318,12 @@ def compare_surfaces(
         return
     unit = cmds.currentUnit(query=True, linear=True)
     per_cm = unit_per_cm()
+    if away := apart_by(two.mesh, two.against):
+        result["issues"] = [
+            f"{two.name} and {two.other} stand {rnd(away * per_cm)} {unit} apart, so no distances "
+            "are given: move a copy of one onto the other and compare again"
+        ]
+        return
     gap = surfacegap.between(two.mesh, two.against)
     found = spots_of(two, gap, int_param(params, "limit", PLACES, 1, 50))
     rows = [place_row(shape, two, spot) for spot in found]
@@ -297,24 +332,20 @@ def compare_surfaces(
 
     size = surfacegap.diagonal(two.mesh.points)
     _, most, _ = surfacegap.usual(np.concatenate([gap.there.distances, gap.back.distances]))
-    away = apart_by(two.mesh, two.against)
     issues = []
-    if away:
-        issues.append(
-            f"{two.name} and {two.other} stand {rnd(away * per_cm)} {unit} apart: the distances "
-            "say nothing until both are in one place"
-        )
-    else:
-        for spot, row in zip(found, rows, strict=True):
-            value = spot.place.value
-            if value >= LARGE * size or (value >= NOTED * size and value >= STANDS_OUT * most):
-                issues.append(place_text(two, row, unit))
+    for spot, row in zip(found, rows, strict=True):
+        value = spot.place.value
+        if value >= LARGE * size or (value >= NOTED * size and value >= STANDS_OUT * most):
+            issues.append(place_text(two, row, unit))
     if issues:
         result["issues"] = issues
-    if rows and not away:
+    if rows:
         first = rows[0]
+        fit = f"vtx:{first['vertex']}"
+        if "face" in first:
+            fit = f"near:{','.join(f'{each:g}' for each in first['at'])}:{first['face_long']:g}"
         result["next"] = (
-            f"`bmaya views {two.name} --compare {redo} --fit vtx:{first['vertex']} -o place.png` "
+            f"`bmaya views {two.name} --compare {redo} --fit {fit} -o place.png` "
             "shows the worst place from more sides."
         )
     if bool_param(params, "image"):
@@ -330,6 +361,8 @@ def place_text(two: Two, row: dict[str, Any], unit: str) -> str:
     spot = f"at vertex {row['vertex']}"
     if row["vertex_off"]:
         spot = f"{row['vertex_off']} {unit} from vertex {row['vertex']}"
+    if "face" in row:
+        spot = f"inside face {row['face']}, which is {row['face_long']} {unit} long,"
     text = f"{two.name} is {row['distance']} {unit} {where} {spot}"
     if "near" in row:
         text += f" near {row['near']}"
