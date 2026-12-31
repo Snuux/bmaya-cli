@@ -331,6 +331,8 @@ def place_text(two: Two, row: dict[str, Any], unit: str) -> str:
             f"{two.other} goes {row['distance']} {unit} past the edge of {two.name} at vertex "
             f"{row['vertex']}"
         )
+    if row["from"] == two.other:
+        return f"{text} of {two.name}; the place, {row['span']} {unit} wide, is on {two.other}"
     return f"{text}, a place {row['span']} {unit} wide"
 
 

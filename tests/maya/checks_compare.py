@@ -223,6 +223,38 @@ def check_near_point() -> str:
     return "near:X,Y,Z:R frames as near:vertex:R does; a long list is shortened in the reply"
 
 
+def check_diff_span() -> str:
+    """A spike on one strip, another strip close by that is all off: the spike stays narrow."""
+
+    def strips(name: str) -> str:
+        made = [
+            cmds.polyPlane(w=40, h=1, sx=40, sy=2, ch=False, name=f"{name}{index}")[0]
+            for index in range(2)
+        ]
+        cmds.move(0, 0, 1.5, made[1])
+        return cmds.polyUnite(made, ch=False, name=name)[0]
+
+    new, source = strips("span_new"), strips("span_source")
+    try:
+        cmds.polyTriangulate(source, ch=False)
+        points = np.array(
+            cmds.xform(source + ".vtx[*]", query=True, worldSpace=True, translation=True)
+        ).reshape(-1, 3)
+        far = [f"{source}.vtx[{number}]" for number in np.flatnonzero(points[:, 2] > 0.8)]
+        cmds.move(0, 0.6, 0, far, relative=True)
+        spike = int(np.linalg.norm(points - (0.0, 0.0, 0.0), axis=1).argmin())
+        cmds.move(0, 1, 0, f"{source}.vtx[{spike}]", relative=True)
+
+        reply = call("diff_mesh", name=new, against=source)
+        worst = reply["worst"]["items"][0]
+        assert abs(worst["distance"] - 1.0) < 0.05 and worst["from"] == source, worst
+        assert worst["span"] < 4, worst
+        assert f"is on {source}" in reply["issues"][0], reply["issues"]
+    finally:
+        cmds.delete(new, source)
+    return "a spike beside a strip that is all off is reported as wide as the spike"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare clay", check_compare_clay),
     ("compare zebra breaks", check_compare_zebra_breaks),
@@ -231,5 +263,6 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare in place", check_compare_in_place),
     ("compare dense", check_compare_dense),
     ("near point", check_near_point),
+    ("diff span", check_diff_span),
     ("zone near vertex", check_zone_near_a_vertex),
 ]
