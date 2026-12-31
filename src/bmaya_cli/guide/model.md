@@ -128,7 +128,8 @@ cmds.delete("half", constructionHistory=True)
 
 ```python
 # edge loop, fill a hole, bridge two border edges, weld close vertices
-cmds.polySplitRing("box.e[4]", splitType=1, weight=0.5)
+ring = cmds.polySelect("box", edgeRing=4, noSelection=True, asSelectString=True)  # the whole ring: one edge cuts nothing
+cmds.polySplitRing(ring, splitType=1, weight=0.5)
 cmds.polyCloseBorder("box")
 cmds.polyBridgeEdge("strips.e[3]", "strips.e[6]", divisions=0)
 cmds.polyMergeVertex("box", distance=0.001)
