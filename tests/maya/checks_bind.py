@@ -112,7 +112,7 @@ def check_bind_skin() -> str:
         assert reply["ends"]["items"] == ["bt_crown"], reply
         assert reply["unreached"]["total"] <= 1, reply
         assert "views bind_body --style weights --joint " in reply["next"], reply
-        assert "`bmaya skin bind_body --bend`" in reply["next"], reply
+        assert "`bmaya skin bind_body --bend -o bends.png`" in reply["next"], reply
         assert stand() == stood, "the bind moved the skeleton, its keys, the time or the selection"
         assert abs(points(BODY) - rest).max() < 1e-4, "the bind moved the mesh"
         new = {cmds.nodeType(node) for node in set(cmds.ls(long=True)) - nodes}

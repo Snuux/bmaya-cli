@@ -69,6 +69,34 @@ def test_an_armpit_that_stays_with_the_chest_is_given_to_the_arm() -> None:
     assert {"chest", "upperarm_l"} <= set(advice.holders)
 
 
+def test_a_finger_zone_grows_over_all_of_the_tip_that_is_held_wrong() -> None:
+    skin = bendcheck.Skin(
+        body_sample.roles(BODY), BODY.points, np.array(BODY.counts), np.array(BODY.corners)
+    )
+    starts = np.array([segment.start for segment in skin.segments])[skin.home]
+    tip = np.flatnonzero(starts == column("index_03_l"))
+    radius = skin.radius["fingers_l"]
+    far = [(column("index_01_l"), 1.0)]
+
+    def grown(wrong: np.ndarray) -> float:
+        weights = moved(np.isin(np.arange(len(BODY.points)), wrong), "index_01_l", 1.0).weights
+        return bendadvice.past_damage(skin, weights, tip[:3], far, radius) / radius
+
+    assert grown(tip[:3]) == pytest.approx(2.0)
+    assert 2.0 < grown(tip) <= 3.0
+
+
+def test_the_chest_is_at_home_in_the_armpit() -> None:
+    skin = bendcheck.Skin(
+        body_sample.roles(BODY), BODY.points, np.array(BODY.counts), np.array(BODY.corners)
+    )
+    starts = np.array([segment.start for segment in skin.segments])[skin.home]
+    ribs = round_joint("upperarm_l", 12.0) & (starts == column("clavicle_l"))
+    advice, score = advised(moved(ribs, "chest", 0.5), "shoulder_l", "bulge", "arm_up")
+    assert score > 1.0
+    assert advice.text() == "Give clavicle_l more of the weight, chest less"
+
+
 def test_two_bones_of_a_joint_are_blended_wider() -> None:
     weights = BODY.weights.copy()
     knee = round_joint("shin_l", 14.0)

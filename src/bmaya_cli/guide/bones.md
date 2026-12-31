@@ -7,3 +7,12 @@
 - `bmaya skin MESH --rebind` makes the current pose the bind pose and keeps the mesh as it shows now: pose the joints into a new rest pose, then rebind. Vertices shared by several joints drift a little if you pose back. `--keep-shape` keeps the bound shape instead, for joints moved to new places.
 - `bmaya mirror hand_r` builds the other side across x through 0 in one undo step: the mesh right side out, twin joints made like `mirrorJoint` and named by side, the weights copied vertex for vertex with the joints swapped. A joint name mirrors only its chain. The copy is named after its twin (hand_r gives hand_l); `--name` names it otherwise, `--axis x=12.5` moves the plane. Use it instead of `mirrorJoint` plus a scale -1 freeze and a re-skin.
 - `bm.turn`, `bm.aim`, `bm.twist` in `exec` rotate joints around world axes (`bmaya guide code`).
+
+```python
+# a chain of joints
+cmds.select(clear=True)  # otherwise the new joint parents under the selection
+joints = [cmds.joint(name=n, position=p) for n, p in
+          [("spine_01", (0, 0, 0)), ("spine_02", (0, 50, 0)), ("spine_03", (0, 100, 0))]]
+cmds.joint(joints[0], edit=True, orientJoint="xyz", secondaryAxisOrient="yup",
+           children=True, zeroScaleOrient=True)
+```

@@ -54,6 +54,8 @@ COLUMNS = (*MEASURES, "twist")
 ISSUES = {"volume": "thin", "bulge": "bulge", "crease": "crease", "stretch": "tear"}
 DIGITS = {"volume": 0, "bulge": 0, "crease": 0, "stretch": 2, "twist": 1, "score": 1}
 CHANGED = 0.1
+WORTH = 0.5
+"""An edit is worth it when what it spoils is less than this share of what it mends."""
 ALIKE = 0.8
 
 
@@ -320,24 +322,33 @@ def compare(old: Report, new: Report) -> dict[str, Any]:
 
 
 def verdict(old: Report, new: Report) -> str:
-    """Whether an edit of the weights made a pose worse, in words. What stays within the usual
-    is told apart: a mended tear always gives some volume back."""
+    """Whether an edit of the weights was worth it, in words. What stays within the usual is told
+    apart: a mended tear always gives some volume back, and so does a mended crease."""
     before, after = scores(old.cells), scores(new.cells)
-    worse = [
-        key for key in before.keys() & after.keys() if after[key][1] - before[key][1] >= CHANGED
-    ]
+    keys = before.keys() & after.keys()
+    worse = [key for key in keys if after[key][1] - before[key][1] >= CHANGED]
     if not worse:
         return "no pose got worse"
 
+    def told(key: tuple[str, str, str]) -> str:
+        place, measure, pose = key
+        was, now = (shown(measure, found[key][0]) for found in (before, after))
+        limit = shown(measure, usual(measure, place, pose))
+        return f"{place} in {pose}, {measure} {was} to {now} (usual {limit})"
+
     troubles = [key for key in worse if past_usual(after[key][1])]
-    place, measure, pose = max(troubles or worse, key=lambda key: (after[key][1], key))
-    was, now = (shown(measure, found[place, measure, pose][0]) for found in (before, after))
-    limit = shown(measure, usual(measure, place, pose))
-    most = f"{place} in {pose}, {measure} {was} to {now} (usual {limit})"
-    if troubles:
-        poses = len({key[2] for key in troubles})
-        return f"WORSE in {poses} of {len(new.poses)} poses, most of all {most}"
-    return f"no pose got worse than hand-made skins are; nearest to it is {most}"
+    most = told(max(troubles or worse, key=lambda key: (after[key][1], key)))
+    if not troubles:
+        return f"no pose got worse than hand-made skins are; nearest to it is {most}"
+
+    over = {key: max(after[key][1], 1.0) - max(before[key][1], 1.0) for key in keys}
+    lost = sum(change for change in over.values() if change > 0.0)
+    won = -sum(change for change in over.values() if change < 0.0)
+    count = f"in {len({key[2] for key in troubles})} of {len(new.poses)} poses"
+    if lost < WORTH * won:
+        mended = told(min(keys, key=lambda key: (over[key], key)))
+        return f"BETTER on the whole: {mended}; a little worse {count}, most of all {most}"
+    return f"WORSE {count}, most of all {most}"
 
 
 def to_dict(report: Report) -> dict[str, Any]:

@@ -330,7 +330,7 @@ def check_the_advised_command_helps() -> str:
             call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
         after = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
         now = after["score"] if after else 0.0
-        assert now < 0.7 * row["score"], (row, after)
+        assert now <= 1.0 and now < 0.7 * row["score"], (row, after)
         said.append(f"{place} {row['score']} to {now}")
     return ", ".join(said)
 

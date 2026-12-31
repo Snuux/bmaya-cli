@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from bmaya_bridge import bendreport, helperjoints, motionlayout
+from bmaya_bridge import bendreport, bodyroles, helperjoints, motionlayout
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bend, _bendsheet
 from bmaya_bridge.handlers._common import (
@@ -19,6 +19,9 @@ from bmaya_bridge.handlers.mesh import transform_of
 from bmaya_bridge.handlers.skin import report_meshes, skinned_mesh
 
 WORST_SHOWN = 5
+HOLDS = 1.5
+"""A place no more than this many times worse than usual is good enough to leave: the finished skins
+of three characters have places of 1.6 to 2.8."""
 NAMES_SHOWN = 10
 
 
@@ -101,6 +104,17 @@ def kinds_that_help(measured: _bend.Measured) -> list[str]:
     return [kind for kind in helperjoints.KINDS if kind in asked]
 
 
+def may_be_a_limb(body: bodyroles.Body) -> bool:
+    """Whether a joint without a role is left that is not just the trunk over the known ones. A
+    shirt has none: its skin knows no legs."""
+    over = set()
+    for joint in body.roles.values():
+        while joint >= 0:
+            over.add(joint)
+            joint = body.joints[joint].parent
+    return any(joint not in over for joint in body.unknown)
+
+
 def next_step(
     measured: _bend.Measured,
     worst: list[dict[str, Any]],
@@ -108,16 +122,23 @@ def next_step(
     old: bendreport.Report | None,
     worse: list[dict[str, Any]],
 ) -> str:
-    name, missing = measured.report.mesh, measured.body.missing
+    name, body = measured.report.mesh, measured.body
     bend = f"bmaya skin {name} --bend"
-    if missing:
-        return f"`{bend} --role {missing[0]}=JOINT` names a joint that was not recognised."
+    if body.missing and may_be_a_limb(body):
+        return f"`{bend} --role {body.missing[0]}=JOINT` names a joint that was not recognised."
     if not worst or (old and not worse and not saved):
         return f"`{bend} --save FILE` keeps these numbers for the next comparison."
-    mend = worst[0].get("fix", "")
+    if worst[0]["score"] <= HOLDS and not worse:
+        return (
+            f"Nothing bends more than {HOLDS:g} times worse than usual, so the weights hold. Look "
+            f"at the poses, `{bend} -o bends.png`, and save the scene."
+        )
+    # When no command helps the worst place, one may still help another.
+    known = [row["fix"] for row in worst if "fix" in row]
+    mend = known[0] if known else ""
     if "--fix" in mend or "--fold" in mend:
         return (
-            f"`{mend}` gives the worst place new weights and tells how the poses "
+            f"`{mend}` gives the worst place it can mend new weights and tells how the poses "
             "changed; `bmaya undo` takes it back."
         )
     if "--helpers" in mend:
