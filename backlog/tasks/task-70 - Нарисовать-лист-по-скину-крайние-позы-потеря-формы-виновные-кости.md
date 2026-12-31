@@ -1,12 +1,15 @@
 ---
 id: TASK-70
 title: 'Нарисовать лист по скину: крайние позы, потеря формы, виновные кости'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-25T10:34:44Z'
-updated_date: '2026-12-25T13:17:42Z'
+updated_date: '2026-12-31T16:40:16Z'
 field_updated_at:
-  content: '2026-12-25T13:17:42.415Z'
+  content: '2026-12-31T16:40:16.841Z'
+  status: '2026-12-31T16:40:16.841Z'
+  assignee: '2026-12-31T16:40:16.841Z'
 labels:
   - skin
   - animation
@@ -26,6 +29,9 @@ type: feature
 workflow_history:
   - at: '2026-12-25T13:17:37Z'
     status: To Do
+  - at: '2026-12-31T16:40:16Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -46,3 +52,9 @@ workflow_history:
 - [ ] #6 Подписи читаются в размере по умолчанию и не налезают друг на друга, в том числе на теле с длинными именами суставов и всеми пальцами
 - [ ] #7 Владелец посмотрел лист на двух телах и принял вид
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+skin --bend -o: лист в виде листа движения, номера проблем с выносками к месту и костям, таблица по суставам, числа до и после.
+<!-- SECTION:PLAN:END -->

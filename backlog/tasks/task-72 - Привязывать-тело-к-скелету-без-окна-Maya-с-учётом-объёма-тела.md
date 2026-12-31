@@ -1,13 +1,14 @@
 ---
 id: TASK-72
 title: Привязывать тело к скелету без окна Maya с учётом объёма тела
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-25T13:18:12Z'
-updated_date: '2026-12-28T12:26:18Z'
+updated_date: '2026-12-31T16:39:08Z'
 field_updated_at:
-  status: '2026-12-28T12:26:18.203Z'
-  assignee: '2026-12-28T12:26:18.203Z'
+  status: '2026-12-31T16:39:08.030Z'
+  assignee: '2026-12-31T16:39:08.030Z'
   content: '2026-12-28T12:26:18.203Z'
 labels:
   - skin
@@ -51,6 +52,9 @@ workflow_history:
   - at: '2026-12-28T12:26:18Z'
     from: In Progress
     status: To Do
+  - at: '2026-12-31T16:39:08Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
