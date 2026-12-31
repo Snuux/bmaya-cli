@@ -176,10 +176,8 @@ def check_zebra_rows() -> str:
 
 def check_zebra_refusals() -> str:
     made = ball("zebra_refused")
-    other = ball("zebra_other")
     refused = {
         "section": ("--style xray --section y=1", {"section": "y=1"}),
-        "compare": ("--compare OTHER --style silhouette", {"compare": other}),
         "light": ("--style shaded", {"light": "soft"}),
         "joint": ("--style weights", {"joint": "root"}),
     }
@@ -192,7 +190,7 @@ def check_zebra_refusals() -> str:
         expect_error("get_model_views", "zebra (reflection stripes", names=made, style="stripes")
         return ", ".join(refused) + " refused with a command that works"
     finally:
-        cmds.delete(made, other)
+        cmds.delete(made)
 
 
 def split_triangle(steps: int) -> tuple[Any, np.ndarray, np.ndarray]:

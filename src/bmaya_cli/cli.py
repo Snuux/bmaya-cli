@@ -658,7 +658,7 @@ def build_parser() -> argparse.ArgumentParser:
         "them is a dent or a crease. They crowd where the surface curves fast and widen where\n"
         "it is flat; a jump exactly on an edge is a hard edge. They follow the normal of every\n"
         "face corner, locked normals too, so they show what a game shades, except for normal\n"
-        "maps. Edges are not drawn over them, and they take no --section or --compare.\n"
+        "maps. Edges are not drawn over them, and they take no --section.\n"
         "`breaks` in the result lists where they break, the ones that stand out most first,\n"
         "and a red ring with the same number marks each in the views that see it. `vertex` is\n"
         "the one to move, `off` the degrees its shading is off, `around` the same for the\n"
@@ -682,7 +682,11 @@ def build_parser() -> argparse.ArgumentParser:
         "third tile with both silhouettes over each other, centered on the same point: grey\n"
         "where both cover, blue for the first only, orange for OTHER only. `compare.differ` is\n"
         "the share of covered pixels where they disagree, per view. `--compare mark` compares\n"
-        "one mesh with its `bmaya diff --mark`, both where they are: what an edit changed.\n\n"
+        "one mesh with its `bmaya diff --mark`, both where they are: what an edit changed.\n"
+        "Styles parts, xray, silhouette, clay and zebra. With zebra, `breaks` and the rings\n"
+        "are only the places NAME has and OTHER does not (`compare.breaks.both` counts the\n"
+        "shared ones). --fit frames a place of NAME on both sides, and `differ` is then for\n"
+        "what is in the frame.\n\n"
         "Rows put several states on one sheet, a row each with the same views and the same\n"
         'framing, so they compare at a glance: --row "thigh_l.rx=90 knee_l.rz=120" holds\n'
         'those values for one row (spaces between them; an empty --row "" is the scene as\n'
@@ -709,6 +713,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views crate --style checker -o checker.png   # how a texture will lie",
             "bmaya views crate --compare crate_old --style silhouette -o both.png",
             "bmaya views hand --compare mark --views front,right -o edit.png",
+            "bmaya views hand_new --compare hand_src --style clay -o clay.png",
+            "bmaya views hand_new --compare hand_src --style zebra --fit vtx:0:40 -o new.png",
             'bmaya views body --row "" --row thigh_l.rx=90 --row "thigh_l.rx=90 knee_l.rz=120"',
             "    --views front,right --fit thigh_l -o leg.png   # one command",
             "bmaya views body --clip walk --views right -o walk.png   # a row per frame",

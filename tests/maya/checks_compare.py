@@ -1,0 +1,164 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+from harness import assert_read_only, call, expect_error, pixels_of
+from maya import cmds
+
+RADIUS = 5.0
+BOTH_DENT = (1.8, 1.2, 4.5)
+NEW_DENT = (-2.8, -1.5, 3.8)
+
+
+def ball(name: str) -> str:
+    return cmds.polySphere(
+        name=name, radius=RADIUS, subdivisionsX=40, subdivisionsY=30, constructionHistory=False
+    )[0]
+
+
+def vertex_near(name: str, spot: tuple[float, float, float]) -> int:
+    points = np.array(cmds.xform(name + ".vtx[*]", query=True, translation=True))
+    gaps = np.linalg.norm(points.reshape(-1, 3) - np.array(spot), axis=1)
+    return int(gaps.argmin())
+
+
+def dent(name: str, spot: tuple[float, float, float]) -> int:
+    vertex = vertex_near(name, spot)
+    point = f"{name}.vtx[{vertex}]"
+    x, y, z = cmds.xform(point, query=True, translation=True)
+    cmds.move(x * 0.97, y * 0.97, z * 0.97, point, objectSpace=True)
+    return vertex
+
+
+def compare(name: str, other: str, **params: object) -> dict[str, Any]:
+    options: dict[str, Any] = {"views": "front", "max_size": 900, **params}
+    return assert_read_only("get_model_views", names=name, compare=other, **options)
+
+
+def tile(path: str, column: int) -> np.ndarray:
+    """The middle of one of the three tiles of the one view, without its label."""
+    picture = pixels_of(path)
+    return picture[60:250, column * 300 + 55 : column * 300 + 245]
+
+
+def red(picture: np.ndarray) -> int:
+    color = np.array((226, 38, 54))
+    return int((np.abs(picture - color).max(axis=2) < 40).sum())
+
+
+def check_compare_clay() -> str:
+    new, source = ball("compare_new"), ball("compare_source")
+    cmds.move(30, 0, 0, source)
+    cmds.scale(1, 1, 0.4, source)
+    try:
+        reply = compare(new, source, style="clay")
+        assert reply["style"] == "clay" and reply["compare"]["moved"] == [-30, 0, 0], reply
+        assert "breaks" not in reply and "fitted" not in reply, reply
+        for column in (0, 1):
+            picture = tile(reply["path"], column)
+            middle = picture[95, 95]
+            assert np.ptp(middle) < 12 and 120 < middle.mean() < 235, (column, middle)
+        tones = [
+            len(np.unique(tile(reply["path"], column)[40:150, 95, 0] // 8)) for column in (0, 1)
+        ]
+        assert tones[0] > 4 and tones[1] < tones[0], f"the ball and the flattened one: {tones}"
+        expect_error(
+            "get_model_views",
+            "parts, xray, silhouette, clay or zebra",
+            names=new,
+            compare=source,
+            style="wire",
+        )
+        expect_error("get_model_views", "--row", names=new, compare=source, frames="1,2")
+        expect_error(
+            "get_model_views", "--shapes", names=new, compare=source, style="zebra", shapes=True
+        )
+    finally:
+        cmds.delete(new, source)
+    return "both sides in clay, the rest of the styles and rows refused"
+
+
+def check_compare_zebra_breaks() -> str:
+    new, source = ball("compare_new"), ball("compare_source")
+    cmds.move(30, 0, 0, source)
+    try:
+        dent(source, BOTH_DENT)
+        dent(new, BOTH_DENT)
+        same = compare(new, source, style="zebra")
+        assert same["breaks"]["total"] == 0, same["breaks"]
+        assert same["compare"]["breaks"] == {"both": 1}, same["compare"]
+        assert red(tile(same["path"], 0)) == 0, "a ring on a break both have"
+
+        vertex = dent(new, NEW_DENT)
+        reply = compare(new, source, style="zebra")
+        assert reply["breaks"]["total"] == 1 and reply["compare"]["breaks"] == {"both": 1}, reply
+        item = reply["breaks"]["items"][0]
+        assert item["vertex"] == vertex and item["mesh"] == new and "row" not in item, item
+        assert red(tile(reply["path"], 0)) > 30, "no ring on the new side"
+        assert red(tile(reply["path"], 1)) == 0, "a ring on the source"
+
+        stripes = [tile(reply["path"], column)[:, :, 1] for column in (0, 1)]
+        for column, each in enumerate(stripes):
+            assert each.min() < 70 and each.max() > 230, f"side {column} has no stripes"
+    finally:
+        cmds.delete(new, source)
+    return "a dent of both is counted, a dent of the new one alone is listed and ringed"
+
+
+def check_compare_mark() -> str:
+    made = ball("compare_marked")
+    try:
+        dent(made, BOTH_DENT)
+        call("diff_mesh", name=made, mark=True)
+        dent(made, NEW_DENT)
+        for style in ("clay", "zebra"):
+            reply = compare(made, "mark", style=style)
+            assert reply["compare"]["second"] == f"{made} (mark)", reply
+            changed = np.abs(tile(reply["path"], 0) - tile(reply["path"], 1)).max(axis=2) > 10
+            assert changed.sum() > 50, f"{style} draws the mark as the mesh is now"
+        assert reply["breaks"]["total"] == 1, reply["breaks"]
+        assert reply["compare"]["breaks"] == {"both": 1}, reply["compare"]
+
+        cmds.polySoftEdge(made, angle=0, constructionHistory=False)
+        cmds.select(clear=True)
+        faceted = compare(made, "mark", style="clay")
+        soft = np.abs(np.diff(tile(faceted["path"], 1)[95, 40:150, 0])).max()
+        hard = np.abs(np.diff(tile(faceted["path"], 0)[95, 40:150, 0])).max()
+        assert hard > soft + 4, f"the mark lost its soft edges: {soft} against {hard}"
+    finally:
+        cmds.delete(made)
+    return "clay and zebra against the mark, which keeps its own normals"
+
+
+def check_compare_fit() -> str:
+    new, source = ball("compare_new"), ball("compare_source")
+    cmds.move(30, 0, 0, source)
+    try:
+        vertex = dent(new, NEW_DENT)
+        zone = f"vtx:{vertex}"
+        whole = compare(new, source, style="zebra")
+        close = compare(new, source, style="zebra", fit=zone)
+        assert close["fitted"] == zone, close
+        assert np.abs(tile(close["path"], 0) - tile(whole["path"], 0)).mean() > 20, "not framed"
+        assert red(tile(close["path"], 0)) > 30, "the ring left the close-up"
+        assert red(tile(close["path"], 1)) == 0, "a ring on the source"
+
+        cmds.scale(1, 1, 0.5, source)
+        flat = compare(new, source, style="silhouette", views="top", fit=zone)
+        wide = compare(new, source, style="silhouette", views="top")
+        assert flat["compare"]["differ"]["top"] > 0.5, flat["compare"]
+        assert 0.3 < wide["compare"]["differ"]["top"] < 0.7, wide["compare"]
+        expect_error("get_model_views", "no_such", names=new, compare=source, fit="no_such")
+    finally:
+        cmds.delete(new, source)
+    return "--fit frames the place of the first on both sides and the overlay"
+
+
+CHECKS: list[tuple[str, Callable[[], str]]] = [
+    ("compare clay", check_compare_clay),
+    ("compare zebra breaks", check_compare_zebra_breaks),
+    ("compare mark styles", check_compare_mark),
+    ("compare fit", check_compare_fit),
+]

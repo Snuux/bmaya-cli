@@ -205,9 +205,9 @@ ECHOES = (
 
 def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -> None:
     missing = [flag for key, echo, flag in ECHOES if params.get(key) and echo not in result]
+    if command == "get_model_views" and params.get("fit") and "fitted" not in result:
+        missing.append("--fit")
     if command == "get_model_views" and "compare" not in result:
-        if params.get("fit") and "fitted" not in result:
-            missing.append("--fit")
         if (params.get("frames") or params.get("clip")) and "rows" not in result:
             missing.append("--frames/--clip")
     if command == "get_motion" and params["image"] and "path" not in result:

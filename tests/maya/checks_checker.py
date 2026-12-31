@@ -271,7 +271,7 @@ def check_checker_leaves_scene() -> str:
         shape = cmds.listRelatives(made, shapes=True)[0]
         assert cmds.listSets(object=shape) == [worn], cmds.listSets(object=shape)
 
-        refused = {"section": "--style xray --section x", "compare": "--style silhouette"}
+        refused = {"section": "--style xray --section x", "compare": "--style clay"}
         for option, hint in refused.items():
             given = {"section": "x", "compare": "crate"}[option]
             expect_error("get_model_views", hint, names=made, style="checker", **{option: given})

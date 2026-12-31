@@ -29,8 +29,8 @@ Most returned work had one cause: the agent's own check had already named the ba
 
 | The work | Check |
 |---|---|
-| a shape, a retopology | `bmaya views NEW --compare SRC -o both.png`, `bmaya audit NEW` |
-| shading, reflections | `bmaya views NEW --style zebra -o zebra.png`, on this version, not an earlier one |
+| a shape, a retopology | `bmaya views NEW --compare SRC --style clay -o both.png`, `bmaya audit NEW` |
+| shading, reflections | `bmaya views NEW --compare SRC --style zebra -o zebra.png`, on this version, not an earlier one |
 | edge flow | `bmaya views NEW --style wire -o wire.png`, `bmaya topo NEW` |
 | a skin | `bmaya skin NAME --bend`, then `--against` the file saved before the edit |
 | a rig | every control past the length of its limb, not only the finished clips; the skin, not only the joints |

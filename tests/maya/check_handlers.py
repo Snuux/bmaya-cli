@@ -1017,7 +1017,11 @@ def check_compare_views(outer: str) -> None:
             views_compare.MAX_WORK = saved
         expect_error("get_model_views", "no mark", names=wide, compare="mark")
         expect_error(
-            "get_model_views", "--compare draws", names=outer, compare=wide, style="shaded"
+            "get_model_views",
+            "--compare draws parts, xray",
+            names=outer,
+            compare=wide,
+            style="shaded",
         )
         expect_error("get_model_views", "one mesh", names=f"{outer},{wide}", compare="mark")
     finally:
