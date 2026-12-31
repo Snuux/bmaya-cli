@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from bmaya_bridge.wrapping.asked import Marks
+from bmaya_bridge.wrapping.borders import NEAR, rims
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.mesh import (
     Index,
@@ -20,6 +21,7 @@ from bmaya_bridge.wrapping.mesh import (
     sample_surface,
     triangulate_polygons,
 )
+from bmaya_bridge.wrapping.partplace import CUT
 from bmaya_bridge.wrapping.surface import Surface
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
@@ -58,6 +60,8 @@ class Case:
     spots: Index | None = None
     """Vertices with one right place: the corners of an eye, a fingertip. The skin between them may
     slide over a smooth skull or along an arm, so with them only they are held to `answer`."""
+    ends_short: bool = False
+    """The target ends before the base does: what comes to lie past its end is not measured."""
     symmetric: bool = False
     mirror: bool = False
     morph: bool = False
@@ -85,6 +89,45 @@ class Case:
         else:
             mask = np.ones(len(self.points), dtype=bool)
         return mask if self.loose is None else mask & ~self.loose
+
+    @property
+    def cut_end(self) -> Points | None:
+        """Where the base was cut off a model that goes on in the target, if it was."""
+        ends = _open_ends(self.base)
+        if self.answer is None or not ends:
+            return None
+        long, end = max(ends, key=lambda found: found[0])
+        theirs = [their_end for _, their_end in _open_ends(self.target)]
+        if long < CUT * self.base.diagonal:
+            return None
+        if theirs:
+            away, _ = cKDTree(self.target.points[np.concatenate(theirs)]).query(self.answer[end])
+            if away.mean() < NEAR * long:
+                return None
+        return np.asarray(self.points[end])
+
+    @property
+    def told(self) -> Mask:
+        """The vertices whose place the target tells: farther from a cut end than it is wide.
+
+        Along a neck or an arm nothing says how far the skin slides, so near the cut the answer is
+        one of many. What happens at the end of a tube is felt about one width along it.
+        """
+        end = self.cut_end
+        if end is None:
+            return np.ones(len(self.points), dtype=bool)
+        wide = 2.0 * np.linalg.norm(end - end.mean(axis=0), axis=1).mean()
+        away, _ = cKDTree(end).query(self.points)
+        return np.asarray(away > wide)
+
+
+def _open_ends(mesh: Mesh) -> list[tuple[float, Index]]:
+    """The open borders of a mesh, each as its length and its vertices."""
+    out = []
+    for rim in rims(Surface(mesh)):
+        sides = mesh.points[rim[:, 1]] - mesh.points[rim[:, 0]]
+        out.append((float(np.linalg.norm(sides, axis=1).sum()), np.unique(rim[:, :2])))
+    return out
 
 
 GAP = 1.0
@@ -193,6 +236,8 @@ def score(case: Case, result: Points) -> dict[str, float]:
     unit = base.diagonal / 100.0
     surface = Surface(case.target)
     changing = case.changing
+    if case.ends_short:
+        changing &= ~surface.on_open_border(surface.closest(result))
     wrapped = base.moved(result)
     out: dict[str, float] = {}
 
@@ -229,13 +274,17 @@ def score(case: Case, result: Points) -> dict[str, float]:
     if case.answer is not None and case.spots is not None:
         off = np.linalg.norm(result - case.answer, axis=1)[case.spots]
         out["spot"] = float(off.max() / np.median(rest))
-    elif case.answer is not None and case.exact:
-        moved = np.linalg.norm(case.answer - case.points, axis=1)[changing]
+    cut = case.cut_end is not None
+    if case.answer is not None and case.exact and (cut or case.spots is None):
+        moved = np.linalg.norm(case.answer - case.points, axis=1)
         off = np.linalg.norm(result - case.answer, axis=1)
-        out["err"] = 100.0 * float(off[changing].mean() / moved.mean())
-        out["err95"] = 100.0 * float(np.quantile(off[changing], 0.95) / np.quantile(moved, 0.95))
+        if cut:
+            out["slide"] = 100.0 * float(off[changing].mean() / moved[changing].mean())
+        far = changing & case.told
+        out["err"] = 100.0 * float(off[far].mean() / moved[far].mean())
+        out["err95"] = 100.0 * float(np.quantile(off[far], 0.95) / np.quantile(moved[far], 0.95))
         still = ~changing if case.loose is None else ~changing & ~case.loose
-        if case.keep is None and still.any():
+        if case.keep is None and case.spots is None and still.any():
             out["rest"] = float(np.quantile(off[still], 0.95) / unit)
     if case.keep is not None:
         out["held"] = float(np.abs(result - case.points)[case.keep].max() / unit)

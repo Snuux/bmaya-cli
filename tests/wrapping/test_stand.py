@@ -185,6 +185,22 @@ def test_skin_may_slide_between_the_features_but_no_feature_may() -> None:
     assert "spot" in broken(case, moved)
 
 
+def test_skin_may_slide_beside_a_cut_end_and_nowhere_else() -> None:
+    case = built("hand_of_body")
+    far = case.told
+    assert 0.5 < far[case.changing].mean() < 1.0
+    near_cut, elsewhere = answer(case), answer(case)
+    near_cut[~far] += 0.05 * case.base.diagonal
+    elsewhere[far] += 0.05 * case.base.diagonal
+    assert score(case, near_cut)["slide"] > 5.0
+    assert not {"err", "err95"} & broken(case, near_cut)
+    assert {"err", "err95"} <= broken(case, elsewhere)
+
+
+def test_a_wrist_that_ends_on_the_target_too_is_no_cut_end() -> None:
+    assert built("hand").told.all()
+
+
 def test_the_bag_of_a_mouth_may_not_come_out_through_the_lips() -> None:
     case = built("head_shut")
     assert case.bag is not None
