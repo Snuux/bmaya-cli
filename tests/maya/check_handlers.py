@@ -2644,7 +2644,8 @@ def check_projection() -> str:
     near = {}
     for name, edge in (("wide", 10000.0), ("tiny", 0.01)):
         cube = cmds.polyCube(width=edge, height=edge, depth=edge, name=f"fit_{name}")[0]
-        with framing.fitted_camera(far, [cmds.ls(cube, long=True)[0]], [1.0], (400, 225)) as copy:
+        target = framing.FitTarget(cmds.ls(cube, long=True), [])
+        with framing.fitted_camera(far, target, [1.0], (400, 225)) as copy:
             near[name] = cmds.getAttr(cmds.listRelatives(copy, shapes=True)[0] + ".nearClipPlane")
         cmds.delete(cube)
     assert near["wide"] > 100 and near["tiny"] < 0.02, f"fit near planes {near}"
