@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from bmaya_bridge.journal import prune
 
-from bmaya_cli import refusals
+from bmaya_cli import logfile, refusals
 from bmaya_cli.cli import main
 from bmaya_cli.journal import find_crashes, session_logs
 
@@ -144,8 +144,8 @@ def test_a_log_that_cannot_be_written_changes_nothing(
 
 
 def test_the_log_keeps_the_newest_lines(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(refusals, "KEPT", 5)
-    monkeypatch.setattr(refusals, "SLACK", 2)
+    monkeypatch.setattr(logfile, "KEPT", 5)
+    monkeypatch.setattr(logfile, "SLACK", 2)
     log = home / "logs" / "refused.log"
     log.parent.mkdir()
     log.write_bytes(b'{"cut off')
@@ -160,8 +160,8 @@ def test_writers_at_the_same_time_lose_and_break_no_line(home: Path) -> None:
     script = (
         "import sys, time\n"
         "from pathlib import Path\n"
-        "from bmaya_cli import refusals\n"
-        "refusals.LOCK_SECONDS = 30\n"
+        "from bmaya_cli import logfile, refusals\n"
+        "logfile.LOCK_SECONDS = 30\n"
         "while not Path(sys.argv[1]).exists():\n"
         "    time.sleep(0.001)\n"
         "for _ in range(200):\n"

@@ -6,7 +6,7 @@ import sys
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import NoReturn
+from typing import IO, NoReturn
 
 from bmaya_cli import __version__
 
@@ -85,6 +85,12 @@ COMMAND_TOPICS = {
 }
 
 Runner = Callable[[argparse.Namespace], int]
+
+
+def topic_for(command: str) -> str:
+    """The page of the manual that explains a command; some groups name two, for their title."""
+    group = next((topic for _, topic, names in GROUPS if command in names), "")
+    return COMMAND_TOPICS.get(command, group)
 
 
 def lazy(module: str, name: str) -> Runner:
@@ -178,6 +184,12 @@ class Parser(argparse.ArgumentParser):
         names = GUESSED_COMMANDS.get(word) or (nearest(word, self.commands),)
         near = " or ".join(f"`{self.prog} {name}`" for name in names if name)
         return f"did you mean {near}?" if near else ""
+
+    def print_help(self, file: IO[str] | None = None) -> None:  # type: ignore[override]
+        from bmaya_cli.pages import note_help
+
+        note_help(self.prog, Parser.argv)
+        super().print_help(file)
 
     def fail(self, message: str, hint: str) -> NoReturn:
         listed = "the commands" if self.commands else "its options, with examples"
@@ -2353,7 +2365,7 @@ def build_parser() -> argparse.ArgumentParser:
         lines.append(f"{title} [bmaya guide {topic}]:" if topic else f"{title}:")
         lines.extend(f"    {name:<10} {summaries[name]}" for name in names)
         for name in names:
-            more = COMMAND_TOPICS.get(name, topic)
+            more = topic_for(name)
             command = commands.choices[name]
             if more and command.epilog:
                 command.epilog += f"\n\nmore: bmaya guide {more}"

@@ -94,6 +94,8 @@ class CommandStats(NamedTuple):
     unreadable_usage: bool
     # The first day of all that has the tags of `uses`, "" when none has.
     uses_since: str
+    # Kept journals only: client, tag of `uses`, when that client last left it.
+    work: dict[str, dict[str, str]]
 
     def commands(self) -> dict[str, Tally]:
         totals: dict[str, Tally] = {}
@@ -123,17 +125,18 @@ def command_stats(directory: Path, since: str = "") -> CommandStats:
     days, folded, unreadable = _read_usage(directory / USAGE_FILE)
     clients: Counter[str] = Counter()
     errors: Counter[tuple[str, str]] = Counter()
+    work: dict[str, dict[str, str]] = {}
     logs = session_logs(directory)
     for log in logs:
         if log.path.name not in folded:
-            _count_journal(read_records(log.path), since, days, clients, errors)
+            _count_journal(read_records(log.path), since, days, clients, errors, work)
     for crash in find_crashes(directory):
         day = crash.last_time[:10]
         if crash.log.path.name not in folded and DAY.fullmatch(day):
             days.setdefault(day, Day()).crashes += 1
     uses_since = min((day for day, counts in days.items() if counts.uses), default="")
     days = {day: counts for day, counts in days.items() if day >= since}
-    return CommandStats(len(logs), days, clients, errors, unreadable, uses_since)
+    return CommandStats(len(logs), days, clients, errors, unreadable, uses_since, work)
 
 
 def _count_journal(
@@ -142,6 +145,7 @@ def _count_journal(
     days: dict[str, Day],
     clients: Counter[str],
     errors: Counter[tuple[str, str]],
+    work: dict[str, dict[str, str]],
 ) -> None:
     """Adds one journal. The counts per day are the same as `bmaya_bridge.usage` takes from a
     journal before it deletes it."""
@@ -159,6 +163,8 @@ def _count_journal(
             started[key] = (day, client, command)
             if day >= since:
                 clients[client] += 1
+                last = dict.fromkeys(record.get("uses") or [], str(record["t"]))
+                work.setdefault(client, {}).update(last)
         elif record.get("event") == "end" and key in started:
             day, client, command = started.pop(key)
             tally = days[day].commands[command]

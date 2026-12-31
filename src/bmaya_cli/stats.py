@@ -13,6 +13,7 @@ from bmaya_cli.journal import (
     command_stats,
     read_records,
 )
+from bmaya_cli.pages import PAGES_LOG, unread
 from bmaya_cli.refusals import REFUSED_LOG, UNKNOWN_COMMAND
 from bmaya_cli.uses import countable
 
@@ -27,6 +28,7 @@ OPTIONS_LISTED = 6
 COMMAND_LINES = 12
 DAY_LINES = 7
 LISTED = 5
+PAGES_LISTED = 12
 
 
 def print_stats(logs: Path, days: int) -> int:
@@ -52,6 +54,7 @@ def print_stats(logs: Path, days: int) -> int:
         print_days(stats.days)
         print_exec_kinds(stats.uses())
         print_journals(stats)
+    print_pages(logs, since, stats.work)
     print_refusals(logs, since)
     return 0
 
@@ -196,6 +199,30 @@ def print_journals(stats: CommandStats) -> None:
         print("most frequent errors in the kept journals:")
         for (command, message), count in stats.errors.most_common(LISTED):
             print(f"  {count:4}  {command}: {message}")
+
+
+def print_pages(logs: Path, since: str, work: dict[str, dict[str, str]]) -> None:
+    records = read_records(logs / PAGES_LOG)
+    readers: dict[str, set[str]] = {}
+    for record in records:
+        if str(record.get("t", "")) >= since:
+            readers.setdefault(str(record.get("page")), set()).add(str(record.get("client")))
+    counted = sorted(((len(clients), page) for page, clients in readers.items()), reverse=True)
+    guide = [f"{page} {count}" for count, page in counted if page.startswith("guide")]
+    helps = [f"{page} {count}" for count, page in counted if not page.startswith("guide")]
+    if counted:
+        print()
+        print(f"clients that opened a page of the manual, since {str(records[0]['t'])[:10]}:")
+        for pages in (guide, helps):
+            if pages:
+                print(f"  {', '.join(pages[:PAGES_LISTED])}")
+
+    areas = unread(records, work)
+    if areas:
+        print()
+        print("clients that worked in an area, and how many of them opened its page:")
+        for topic, worked, opened in areas:
+            print(f"  guide {topic:10} {opened} of {worked}")
 
 
 def print_refusals(logs: Path, since: str) -> None:
