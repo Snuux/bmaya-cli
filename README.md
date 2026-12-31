@@ -41,11 +41,11 @@ Tell your AI agents about it:
 bmaya install --agents
 ```
 
-This puts a short [skill](https://agentskills.io) where Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode and [others](docs/agent-skill.md) look for one, so an agent reaches for `bmaya` when you mention Maya.
+This puts two short [skills](https://agentskills.io), one on the commands and one on the order of work, where Claude Code, Codex, Cursor, Gemini CLI, Copilot, OpenCode and [others](docs/agent-skill.md) look for them, so an agent reaches for `bmaya` when you mention Maya.
 
 For `.glb` and `.gltf` export and import, also run `bmaya install --gltf`. It adds the optional [maya-glb-io](docs/export.md#gltf) library; everything else works without it. `bmaya install --draco` also adds the decoder for Draco-compressed files.
 
-`bmaya doctor` checks the result. To update: `git pull`, `uv tool install --reinstall ./bmaya-cli`, `bmaya install`, restart Maya. That `bmaya install` also updates the skill of your agents.
+`bmaya doctor` checks the result. To update: `git pull`, `uv tool install --reinstall ./bmaya-cli`, `bmaya install`, restart Maya. That `bmaya install` also updates the skills of your agents.
 
 ## Quick start
 

@@ -2311,13 +2311,14 @@ def build_parser() -> argparse.ArgumentParser:
     install = add(
         "install",
         "cmd_install",
-        "install the Maya module, or with --agents the skill for AI agents",
+        "install the Maya module, or with --agents the skills for AI agents",
         "Copies the bmaya module into the Maya user folder, so a Maya you open has the bridge.\n"
         "It also puts scipy there for `wrap` and `skin --bind` (Maya 2027 on Windows): the\n"
         "first time it downloads about 35 MB from PyPI. Without it the module is still\n"
         "installed.\n\n"
-        "--agents instead tells the AI agents on this machine about bmaya: it writes the bmaya\n"
-        "skill (SKILL.md, agentskills.io) into ~/.agents/skills, which Codex, Cursor, Gemini\n"
+        "--agents instead tells the AI agents on this machine about bmaya: it writes two\n"
+        "skills (SKILL.md, agentskills.io), bmaya (the tool) and bmaya-craft (the order of work\n"
+        "in modelling, rigs and skins), into ~/.agents/skills, which Codex, Cursor, Gemini\n"
         "CLI, Copilot, OpenCode and most others read, and into the folder of every agent found\n"
         "here that reads only its own, like Claude Code. Name a skills folder for any other\n"
         "agent, or for one project. Later a plain `bmaya install` updates these copies along\n"
@@ -2352,13 +2353,13 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="*",
         type=Path,
         metavar="FOLDER",
-        help="install the bmaya skill for AI agents instead: all found, or these skills folders",
+        help="install the bmaya skills for AI agents instead: all found, or these skills folders",
     )
 
     uninstall = add(
         "uninstall",
         "cmd_uninstall",
-        "remove the Maya module, or with --agents the skill for AI agents",
+        "remove the Maya module, or with --agents the skills for AI agents",
         "Removes the bmaya module and the scipy that `bmaya install` added.\n"
         "A Maya that has used `wrap` or `skin --bind` holds that scipy: close it first\n"
         "(`bmaya stop`).",
@@ -2372,14 +2373,14 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="*",
         type=Path,
         metavar="FOLDER",
-        help="remove the skill for AI agents instead, from all or from these skills folders",
+        help="remove the skills for AI agents instead, from all or from these skills folders",
     )
 
     doctor = add(
         "doctor",
         "cmd_doctor",
         "check the install and the running Mayas (plain text)",
-        "Says what is installed (module, scipy, glTF library, agent skill), which\n"
+        "Says what is installed (module, scipy, glTF library, agent skills), which\n"
         "Maya would be started and which run.",
         module="admin",
         for_maya=False,

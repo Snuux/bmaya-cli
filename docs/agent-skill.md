@@ -2,6 +2,8 @@
 
 An agent uses `bmaya` when it knows about it. A skill is how it knows: one `SKILL.md` file with a few lines on when to reach for the tool and how to start, in a format most agents share ([agentskills.io](https://agentskills.io)). The rest it reads from `bmaya guide` when the work needs it.
 
+There are two, installed together: `bmaya` says which command does what, `bmaya-craft` how to work so that a model, a rig or a skin is not sent back: what to write down before the first edit, how to check each version, what to do before showing it.
+
 ```bash
 bmaya install --agents
 ```

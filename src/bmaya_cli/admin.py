@@ -56,19 +56,20 @@ def refused_agents(args: argparse.Namespace) -> bool:
 def install_skill(folders: list[Path]) -> int:
     places = agents.places_of(folders)
     failed = False
-    print("The bmaya skill for your agents:")
+    print(f"The skills {' and '.join(agents.NAMES)} for your agents:")
     for place in places:
-        try:
-            kept = agents.put(place.file)
-        except OSError as exc:
-            print(f"Install failed: {exc}", file=sys.stderr)
-            failed = True
-            continue
-        print(f"  {place.file}" + (f"  ({place.agents})" if place.agents else ""))
-        if kept:
-            print(f"    it was changed by hand; that text is now in {kept.name}")
+        for file in place.files():
+            try:
+                kept = agents.put(file)
+            except OSError as exc:
+                print(f"Install failed: {exc}", file=sys.stderr)
+                failed = True
+                continue
+            print(f"  {file}" + (f"  ({place.agents})" if place.agents else ""))
+            if kept:
+                print(f"    it was changed by hand; that text is now in {kept.name}")
     print()
-    print("An agent sees it in its next session.")
+    print("An agent sees them in its next session.")
     if folders:
         print("Run this again after an update of bmaya.")
     else:
@@ -78,41 +79,46 @@ def install_skill(folders: list[Path]) -> int:
 
 
 def refresh_skill() -> None:
-    """Brings the copies that bmaya wrote up to date; the others are only named."""
-    states = [(place, agents.state_of(place.file)) for place in agents.known_places()]
+    """Brings the copies that bmaya wrote up to date and adds a skill that came with a newer
+    bmaya beside them; copies changed by hand are only named."""
+    states = [
+        (file, agents.state_of(file)) for place in agents.known_places() for file in place.files()
+    ]
     if all(state == agents.MISSING for _, state in states):
         print("Tell your agents about bmaya: `bmaya install --agents`.")
         return
-    for place, state in states:
-        if state == agents.OUTDATED:
+    ours = {file.parents[1] for file, state in states if state in (agents.CURRENT, agents.OUTDATED)}
+    for file, state in states:
+        added = state == agents.MISSING and file.parents[1] in ours
+        if state == agents.OUTDATED or added:
             try:
-                agents.put(place.file)
+                agents.put(file)
             except OSError as exc:
                 print(f"The agent skill was not updated: {exc}", file=sys.stderr)
                 continue
-            print(f"Updated the agent skill {place.file}")
+            print(f"{'Added' if added else 'Updated'} the agent skill {file}")
         if state == agents.CHANGED:
-            print(f"The agent skill {place.file} was changed by hand and stays as it is.")
+            print(f"The agent skill {file} was changed by hand and stays as it is.")
 
 
 def uninstall_skill(folders: list[Path]) -> int:
     found = False
-    for place in agents.places_of(folders):
-        state = agents.state_of(place.file)
+    for file in (file for place in agents.places_of(folders) for file in place.files()):
+        state = agents.state_of(file)
         if state == agents.MISSING:
             continue
         found = True
         if state == agents.CHANGED:
-            print(f"Left {place.file}: it was changed by hand. Delete it yourself.")
+            print(f"Left {file}: it was changed by hand. Delete it yourself.")
             continue
         try:
-            agents.remove(place.file)
+            agents.remove(file)
         except OSError as exc:
             print(f"Uninstall failed: {exc}", file=sys.stderr)
             return 1
-        print(f"Removed {place.file}")
+        print(f"Removed {file}")
     if not found:
-        print("The bmaya skill is not installed for any agent.")
+        print("The bmaya skills are not installed for any agent.")
     return 0
 
 
@@ -123,10 +129,12 @@ def report_skill() -> None:
         agents.CHANGED: "changed by hand; `bmaya install --agents` replaces it and keeps your text",
         agents.MISSING: "not there; `bmaya install --agents` adds it",
     }
-    print("Skill for agents:")
+    print("Skills for agents:")
     for place in agents.known_places():
-        print(f"  {place.agents}: {says[agents.state_of(place.file)]}")
-        print(f"    {place.file}")
+        print(f"  {place.agents}")
+        for file in place.files():
+            print(f"    {agents.name_of(file)}: {says[agents.state_of(file)]}")
+            print(f"      {file}")
 
 
 def cmd_install(args: argparse.Namespace) -> int:

@@ -15,6 +15,8 @@ bmaya guide
 
 It is short, read it whole: a table of which command does what, the working loop, how to send code, the rules. Then, before working in an area, read only its topic: `bmaya guide model`, `uv`, `wrap`, `skin`, `bones`, `anim`, `export`, `look` (poses and shots without changing the scene), `code` (the `bm` helpers), `sessions`, `blender`. `bmaya COMMAND --help` gives one command's flags with examples and names its topic.
 
+Making or repairing a shape, a mesh, a rig or a skin: also load the skill `bmaya-craft`, the order of work and the check before you show it.
+
 ## The loop
 
 ```bash

@@ -1,4 +1,4 @@
-"""The bmaya skill in the folders where agents look for skills (agentskills.io)."""
+"""The bmaya skills in the folders where agents look for skills (agentskills.io)."""
 
 import hashlib
 import os
@@ -7,8 +7,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-NAME = "bmaya"
-PACKAGED = Path(__file__).resolve().parent / "skills" / NAME / "SKILL.md"
+PACKAGED = Path(__file__).resolve().parent / "skills"
+TOOL = "bmaya"
+CRAFT = "bmaya-craft"
+NAMES = (TOOL, CRAFT)
 CLAUDE_ENV = "CLAUDE_CONFIG_DIR"
 
 SHARED = ("Codex, Cursor, Gemini CLI, Copilot, OpenCode and most others", ".agents")
@@ -37,9 +39,11 @@ class Place(NamedTuple):
     agents: str
     skills: Path
 
-    @property
-    def file(self) -> Path:
-        return self.skills / NAME / "SKILL.md"
+    def file(self, name: str) -> Path:
+        return self.skills / name / "SKILL.md"
+
+    def files(self) -> list[Path]:
+        return [self.file(name) for name in NAMES]
 
 
 def known_places() -> list[Place]:
@@ -61,8 +65,12 @@ def places_of(folders: Sequence[Path]) -> list[Place]:
     return [Place("", folder.expanduser().resolve()) for folder in folders]
 
 
-def packaged_text() -> str:
-    return PACKAGED.read_text(encoding="utf-8")
+def packaged_text(name: str) -> str:
+    return (PACKAGED / name / "SKILL.md").read_text(encoding="utf-8")
+
+
+def name_of(file: Path) -> str:
+    return file.parent.name
 
 
 def checksum(text: str) -> str:
@@ -82,7 +90,7 @@ def state_of(file: Path) -> str:
         return MISSING
     stamp = STAMPED.search(text)
     bare = STAMPED.sub("", text)
-    if bare == packaged_text():
+    if bare == packaged_text(name_of(file)):
         return CURRENT
     if stamp and stamp[1] == checksum(bare):
         return OUTDATED
@@ -96,7 +104,7 @@ def put(file: Path) -> Path | None:
         kept = free_name(file)
         file.rename(kept)
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(stamped(packaged_text()), encoding="utf-8", newline="\n")
+    file.write_text(stamped(packaged_text(name_of(file))), encoding="utf-8", newline="\n")
     return kept
 
 
