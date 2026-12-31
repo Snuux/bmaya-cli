@@ -80,13 +80,13 @@ def grown(box: Box | None, other: Box | None) -> Box | None:
     )
 
 
-def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str]]:
-    """Per mesh, the vertices a zone holds, and the nodes framed by their own box. A zone
+def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], framing.FitTarget]:
+    """Per mesh, the vertices a zone holds, and what is framed by its own box or place. A zone
     (`vtx:ids`, `near:node:r`, `joint=share`, `a+b`) frames its vertices; among plain names a joint
     frames the vertices it and the joints below it move by half or more, and a joint that moves
-    none, like any other node, its box and everything under it."""
+    none, like any other node, its box and everything under it. A set gives its members."""
     if not text:
-        return [], []
+        return [], framing.FitTarget([], [])
     if zonespec.is_zone(text):
         zones = zonespec.parse(text)
         picked = [_zone.vertices(shape, zones) for shape in meshes]
@@ -94,13 +94,13 @@ def fit_targets(text: str, meshes: list[str]) -> tuple[list[list[int]], list[str
             raise BridgeError(
                 f"The zone '{text}' holds no vertex of these meshes.", hint=zonespec.ZONE_HINT
             )
-        return picked, []
-    paths = framing.fit_nodes(text)
+        return picked, framing.FitTarget([], [])
+    paths, components = framing.fit_names(text)
     joints = [each for each in paths if cmds.nodeType(each) == "joint"]
     zones = [zonespec.Zone("joint", node=each) for each in joints]
     picked = [_zone.vertices(shape, zones) for shape in meshes] if zones else []
     moving = joints if any(picked) else []
-    return picked, [each for each in paths if each not in moving]
+    return picked, framing.FitTarget([each for each in paths if each not in moving], components)
 
 
 class Read(NamedTuple):
@@ -126,8 +126,9 @@ def read_rows(
             points = [read_points(shape) for shape in meshes]
             if with_normals:
                 row_normals.append([read_corner_normals(shape) for shape in meshes])
-            if plain:
-                found = framing.bounds(plain, [cmds.currentTime(query=True)])
+            if plain.nodes or plain.components:
+                now = [cmds.currentTime(query=True)]
+                found = framing.bounds(plain.nodes, now, plain.components)
                 found_box = (
                     (found[0][0], found[0][1], found[0][2]),
                     (found[1][0], found[1][1], found[1][2]),
