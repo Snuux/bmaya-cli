@@ -78,17 +78,37 @@ def _finger_of(p: Points) -> tuple[Points, list[Points]]:
 
 PRESSED = 0.0185
 """How far apart the tips of two fingers pressed together are: their width and half a millimeter."""
+LEAN_OVER = 0.012
+"""The length of a finger, past its bend, on which it turns aside."""
 
 
 def press(p: Points) -> Points:
-    """Lean the four fingers together until they lie side by side, a hair apart."""
+    """Lean the four fingers together until they lie side by side, a hair apart.
+
+    A finger turns as a whole. Moved aside along x it gets sheared, up to 1.75 at the outer ones:
+    that is no pose of a hand, and a net that keeps its shape then fails for being right.
+    """
     nearest, along = _finger_of(p)
     out = p.copy()
     for i, (knuckle, tip, _) in enumerate(FINGERS[:4]):
-        length = np.linalg.norm(np.asarray(tip) - np.asarray(knuckle)) - BEND_FROM
+        axis = np.asarray(tip) - np.asarray(knuckle)
+        length = np.linalg.norm(axis)
+        axis = axis / length
+        side = np.array([axis[1], -axis[0], 0.0])
+        pivot = BEND_FROM + 0.5 * LEAN_OVER
+        reach = (i - 1.5) * PRESSED - knuckle[0] - pivot * axis[0]
+        lean = np.arcsin(reach / (length - pivot)) - np.arcsin(axis[0])
+
         mine = (nearest == i) & (along[i] > 0)
-        aside = (i - 1.5) * PRESSED - tip[0]
-        out[mine, 0] += aside * np.minimum(along[i][mine] / length, 1.0)
+        rel = p[mine] - knuckle
+        turning = np.minimum(along[i][mine], LEAN_OVER)
+        beyond = along[i][mine] - turning
+        turn = lean * turning / LEAN_OVER
+        radius = LEAN_OVER / lean - rel @ side
+        forward = BEND_FROM + radius * np.sin(turn) + beyond * np.cos(turn)
+        across = LEAN_OVER / lean - radius * np.cos(turn) + beyond * np.sin(turn)
+        out[mine] = knuckle + np.outer(forward, axis) + np.outer(across, side)
+        out[mine, 2] = p[mine, 2]
     return out
 
 

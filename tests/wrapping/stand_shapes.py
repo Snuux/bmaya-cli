@@ -347,7 +347,7 @@ def hand_pressed() -> Case:
     """The four fingers lean together until they lie side by side, and bend a little."""
 
     def bend(p: Points) -> Points:
-        return curl(press(p), (20.0, 20.0, 20.0, 20.0, 25.0))
+        return press(curl(p, (20.0, 20.0, 20.0, 20.0, 25.0)))
 
     return _bent("hand_pressed", "hands", hand_sdf, HAND, (0.004, 0.0026), bend)
 
