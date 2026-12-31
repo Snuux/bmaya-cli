@@ -547,7 +547,6 @@ def point_tile(entry: dict[str, Any], tile: int, light: str, offscreen: bool) ->
     camera = cmds.ls(cmds.camera(orthographic=True)[0], long=True)[0]
     try:
         shape = cmds.listRelatives(camera, shapes=True, fullPath=True)[0]
-        cmds.setAttr(shape + ".renderable", False)
         matrix = [*right, 0.0, *up, 0.0, *(-look), 0.0, *position, 1.0]
         cmds.xform(camera, worldSpace=True, matrix=[float(v) for v in matrix])
         # setAttr takes the scene's unit; the tile and the xform matrix are in centimetres

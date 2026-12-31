@@ -265,8 +265,6 @@ def view_cameras(
             camera = cmds.camera(orthographic=ortho)[0]
             camera = cmds.ls(cmds.parent(camera, rig)[0], long=True)[0]
             cmds.setAttr(camera + ".rotate", *ROTATIONS[entry.view], type="double3")
-            for shape in cmds.listRelatives(camera, shapes=True, fullPath=True) or []:
-                cmds.setAttr(shape + ".renderable", False)
             aim(camera, ([*box[0]], [*box[1]]), (1, 1))
             if ortho:
                 frame_ortho(camera, box)

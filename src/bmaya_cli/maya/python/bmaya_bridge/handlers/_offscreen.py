@@ -32,6 +32,11 @@ OFFSCREEN_BACKGROUND = (72, 72, 72)
 PNG_FORMAT = 32
 
 
+# With several renderable cameras or layers and no token for them in the file name, ogsRender puts
+# a folder per camera and layer before the name, and before an absolute path that writes nothing.
+NAME_TOKENS = "-<Camera>-<RenderLayer>"
+
+
 LIGHTING_MODE = "hardwareRenderingGlobals.lightingMode"
 
 
@@ -102,7 +107,7 @@ def render_settings(prefix: str) -> Iterator[None]:
         "imageFormat": cmds.getAttr("defaultRenderGlobals.imageFormat"),
         "animation": cmds.getAttr("defaultRenderGlobals.animation"),
     }
-    cmds.setAttr("defaultRenderGlobals.imageFilePrefix", prefix, type="string")
+    cmds.setAttr("defaultRenderGlobals.imageFilePrefix", prefix + NAME_TOKENS, type="string")
     cmds.setAttr("defaultRenderGlobals.imageFormat", PNG_FORMAT)
     cmds.setAttr("defaultRenderGlobals.animation", False)
     try:
@@ -365,12 +370,17 @@ def openpbr_as_lambert() -> Iterator[None]:
 def ogs_picture(camera_path: str, at: float, size: tuple[int, int]) -> QImage:
     """What the camera sees at the frame, see-through where nothing is drawn."""
     cmds.currentTime(at, update=True)
-    written = cmds.ogsRender(camera=camera_path, width=size[0], height=size[1], currentFrame=True)
+    layer = cmds.editRenderLayerGlobals(query=True, currentRenderLayer=True)
+    written = cmds.ogsRender(
+        camera=camera_path, width=size[0], height=size[1], currentFrame=True, layer=layer
+    )
     if not written or not os.path.isfile(written):
         raise BridgeError(
             f"The offscreen renderer did not write frame {frame(at)}.",
-            hint="Maya's hardware renderer may have no usable GPU here. Use a Maya with a UI, "
-            "or inspect the scene with `bmaya scene` and `bmaya audit`.",
+            hint=f"Maya answered with the file {written or '(none)'}. If that is not a path in "
+            "the temp folder, a render setting of the scene changed it: look at "
+            "defaultRenderGlobals. If it is, the newest launch-*.log in ~/.bmaya/logs has Maya's "
+            "own error; it can be a GPU that Maya cannot use without a window.",
         )
     try:
         return qt_gui().QImage(written)
