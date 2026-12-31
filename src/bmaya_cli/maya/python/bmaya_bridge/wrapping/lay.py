@@ -24,6 +24,7 @@ from bmaya_bridge.wrapping.borders import Borders, hems, partly_moved, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
 from bmaya_bridge.wrapping.inside import unfold
+from bmaya_bridge.wrapping.layers import lone_side, set_behind, through
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.lids import Rows
 from bmaya_bridge.wrapping.mesh import (
@@ -535,6 +536,9 @@ def _solve(
     if job.marks is not None:
         held[job.marks[0].indices] = True
     x = unfold(net, cells, x, target, job.aside, pulls.pulled, held)
+    lone = lone_side(net, x - job.aside, target, through(net)) & ~held & ~asked.unsampled
+    if lone.any():
+        x = set_behind(net, x, lone)
     if job.twins is not None:
         x = _alike(net, x, job.twins)
     x[job.keep] = rest[job.keep]

@@ -62,6 +62,11 @@ ADVICE = {
         "{faces} faces, most often in a crease too deep for the polygons of BASE: an armpit, under "
         "a big chest. Zoom in at `centre`; when one shows: {pin}, or relax these vertices by hand."
     ),
+    "lining": (
+        "TARGET has one side of this cloth only, and here the other side came through it or lost "
+        "its thickness: a fold tighter than the cloth is thick. Points do not help: relax the "
+        "inner side by hand there, make BASE thinner, or give TARGET an inner side."
+    ),
     "skewed": (
         "The faces had to stretch one way. A feature landed beside its place: {pin}. All "
         "features are right: BASE is too coarse for the change here, points do not help, add "

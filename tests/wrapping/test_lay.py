@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping.asked import Marks, Masks
@@ -14,14 +16,15 @@ from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.layers import through
 from bmaya_bridge.wrapping.levels import fields
 from bmaya_bridge.wrapping.lids import Row, Rows
-from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins
+from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins, vertex_normals
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, Pulls, barycentric
 from bmaya_bridge.wrapping.still import settled
 from bmaya_bridge.wrapping.surface import Surface
 from scipy.spatial import cKDTree
 
-from wrapping.stand_shapes import lining_alone, split, tube
+from wrapping.stand_score import Case
+from wrapping.stand_shapes import lining_alone, lining_strip, split, tube
 
 
 def sheet(count: int = 12) -> Net:
@@ -544,17 +547,23 @@ def test_a_hem_is_the_fold_between_the_two_sides() -> None:
     assert hems(Surface(ball().mesh)) == []
 
 
-def test_the_inner_side_follows_an_outer_side_that_has_the_target_alone() -> None:
-    case = lining_alone()
+@pytest.mark.parametrize("build", [lining_alone, lining_strip])
+def test_a_side_the_target_does_not_have_keeps_the_cloth_as_thick(
+    build: Callable[[], Case],
+) -> None:
+    case = build()
     cloth = Net.of(case.points, case.counts, case.indices)
     result = lay(cloth, Surface(case.target)).points
     inner = case.loose
     outer = case.base.triangles[~inner[case.base.triangles].any(axis=1)]
 
-    def thick(points: Points) -> float:
-        away = Surface(Mesh.of(points, outer)).closest(points[inner]).distances
-        return float(np.median(away))
+    def thick(points: Points) -> Points:
+        return Surface(Mesh.of(points, outer)).closest(points[inner]).distances
 
-    assert thick(result) < 1.5 * thick(case.points)
-    off = np.linalg.norm(result - case.answer, axis=1)[inner]
-    assert off.max() < 0.02 * case.base.diagonal
+    apart = thick(case.points) > 1e-6
+    change = thick(result)[apart] / thick(case.points)[apart]
+    assert change.min() > 0.85
+    assert change.max() < 1.15
+    normals = vertex_normals(cloth.mesh.moved(result))
+    pairs = through(cloth)
+    assert (np.einsum("ij,ij->i", normals[pairs[:, 0]], normals[pairs[:, 1]]) < 0).all()

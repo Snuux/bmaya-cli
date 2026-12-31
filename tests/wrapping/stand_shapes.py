@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 from bmaya_bridge.wrapping.asked import Marks
-from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, vertex_normals
 
 from wrapping.body import (
     BODY_HIGH,
@@ -521,7 +521,7 @@ def lining() -> Case:
 
 def lining_alone() -> Case:
     """The same cloth onto a target that has the outer side only. The inner side has nothing to
-    lie on, so the stand leaves it out; `test_lay.py` checks that it follows."""
+    lie on and is judged by the thickness of the cloth."""
     grid, quads = tube(48, 32)
     fine, fine_quads = tube(150, 50, shift=0.3)
     outside = fine * [1.0, 0.5, 1.0] + [0.0, 0.5, 0.0]
@@ -529,6 +529,36 @@ def lining_alone() -> Case:
     base, answer = _lined(grid, False, 0.004), _lined(grid, True, 0.004)
     inner = grid[:, 1] < 0.5
     return _case("lining_alone", "clothes", base, quads, target, answer, loose=inner)
+
+
+def lining_strip() -> Case:
+    """Cloth given its thickness the way Extrude does it, two sides joined by a strip of faces at
+    the hem, onto a target that has the outer side only."""
+    thick = 0.004
+
+    def sheet(cells: tuple[int, int], bent: bool, shift: float = 0.0) -> tuple[Points, Quads]:
+        grid, quads = tube(*cells, shift=shift)
+        turn = np.arctan2(grid[:, 0], grid[:, 2])
+        t = 1.0 - grid[:, 1]
+        if not bent:
+            return _cloth(t, turn, 0.13, 0.2, 0.38), quads
+        return _pleats(_cloth(t, turn, 0.16, 0.27, 0.5), t, turn, 5, 0.05), quads
+
+    def sides(bent: bool) -> Points:
+        outer, quads = sheet((44, 20), bent)
+        return np.concatenate([outer, outer - thick * vertex_normals(split(outer, quads))])
+
+    base = sides(False)
+    count = len(base) // 2
+    outer_quads = np.asarray(sheet((44, 20), False)[1])
+    hem = np.arange(44)
+    beside = np.roll(hem, -1)
+    strip = np.stack([hem, count + hem, count + beside, beside], axis=1)
+    quads = np.concatenate([outer_quads, outer_quads[:, ::-1] + count, strip])
+    fine, fine_quads = sheet((150, 70), True, shift=0.3)
+    inner = np.arange(len(base)) >= count
+    target = split(fine, fine_quads)
+    return _case("lining_strip", "clothes", base, quads, target, sides(True), loose=inner)
 
 
 def loose_cloth(across: int, up: int, folds: float) -> tuple[Points, Quads]:
@@ -569,6 +599,7 @@ CASES: dict[str, Callable[[], Case]] = {
         cape,
         lining,
         lining_alone,
+        lining_strip,
         crinkled,
     )
 }
