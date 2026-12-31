@@ -7,6 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
+from scipy.spatial.distance import cdist
 
 from bmaya_bridge.wrapping.borders import pairs, rims
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, adjacency, edges, vertex_normals
@@ -29,6 +30,11 @@ MOVED = 0.2
 
 POCKET = 0.03
 """How far across a pocket is seen, in diagonals: 5 cm on a body."""
+
+STEP = 0.5
+"""The faces beside a held border take a step of this many edges by themselves."""
+RIM_MOST = 400
+"""So many vertices of a held border say how far the target stands off it."""
 
 HOLE_MOST = 0.5
 """A hole is no longer around than this many diagonals: big cartoon eyes of a head have 0.38, the
@@ -191,31 +197,38 @@ def round_holes(mesh: Mesh, borders: list[Index], reach: float = HOLE_RIM) -> li
 def aside(rest: Mesh, keep: Mask, feather: float, target: Surface) -> tuple[Points, Values]:
     """How far off the target the vertices next to a kept border are asked to lie.
 
-    The faces at the border take a step of one edge by themselves. What is over that fades over
-    `feather` along the surface, on a smooth curve, so there is no crease at either end; a face
-    asked to fade a smaller step only loses its shape. Also returns how much of the step each
-    vertex takes, 1 on kept vertices.
+    The faces at the border take a step of half an edge by themselves, and a step of a whole edge
+    fades over `feather` along the surface, on a smooth curve, so there is no crease at either end;
+    between the two a part of it does. A face asked to fade every small step only loses its shape.
+    Beside a border the step is the mean of
+    the steps around, wider the farther off: the step of the nearest vertex alone changes at once
+    where another becomes the nearest, and the net is sheared there. Also returns how much of the
+    step each vertex takes, 1 on kept vertices.
     """
     off = np.zeros_like(rest.points)
     held = keep.astype(np.float64)
     if feather <= 0 or not keep.any():
         return off, held
+    first, second = edges(rest).T
+    across = keep[first] != keep[second]
+    rim = np.unique(np.where(keep[first], first, second)[across])
+    if not len(rim):
+        return off, held
     lengths = adjacency(rest, weighted=True)
-    away, _, nearest = dijkstra(
-        lengths,
-        directed=False,
-        indices=np.flatnonzero(keep),
-        min_only=True,
-        limit=feather,
-        return_predecessors=True,
-    )
+    away = dijkstra(lengths, directed=False, indices=rim, min_only=True, limit=feather)
     near = np.flatnonzero(np.isfinite(away) & ~keep)
-    border = nearest[near]
-    step = rest.points[border] - target.closest(rest.points[border]).points
-    edge = (np.asarray(lengths.sum(axis=1)).ravel() / lengths.getnnz(axis=1))[border]
-    height = np.linalg.norm(step, axis=1)
-    high = height > edge
-    near, step = near[high], step[high] * (1.0 - edge[high] / height[high])[:, None]
+
+    rim = rim[:: 1 + len(rim) // RIM_MOST]
+    steps = rest.points[rim] - target.closest(rest.points[rim]).points
+    edge = np.asarray(lengths[rim].sum(axis=1)).ravel() / lengths[rim].getnnz(axis=1)
+    apart = cdist(rest.points[near], rest.points[rim])
+    wide = np.maximum(away[near], 0.5 * feather)[:, None]
+    weight = np.exp(-0.5 * (apart / wide) ** 2)
+    weight /= np.maximum(weight.sum(axis=1, keepdims=True), 1e-30)
+    step = np.einsum("nr,rd->nd", weight, steps)
+    height = np.linalg.norm(step, axis=1) / np.einsum("nr,r->n", weight, edge)
+    step *= np.clip((height - STEP) / (1.0 - STEP), 0.0, 1.0)[:, None]
+    near, step = near[height > STEP], step[height > STEP]
     t = away[near] / feather
     held[near] = 1.0 - t * t * (3.0 - 2.0 * t)
     off[near] = held[near, None] * step

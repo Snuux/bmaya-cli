@@ -2141,7 +2141,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Masks: --region names the only part of BASE that changes, --hold a part that stays\n"
         "(vertices, edges, faces, a set of them, or a mesh; commas between them, or repeat the\n"
         "option). Held vertices come back exactly and are drawn grey. Where TARGET runs off the\n"
-        "border of the held part by more than one edge, the step is spread over --feather\n"
+        "border of the held part by more than half an edge, the step is spread over --feather\n"
         "percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).\n"
         "--free names a part of BASE that is not pulled to TARGET: it follows the surface\n"
         "around it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
