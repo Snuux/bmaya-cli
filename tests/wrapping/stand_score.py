@@ -147,8 +147,6 @@ COMMON = {
     "turned": 0.5,  # a right answer on a real head has 0.4; more than this is a crumpled spot
     "folds": 0.2,  # a few edges in thousands, where the mesh doubles back and the target does not
     "rest": 0.3,  # what the job leaves alone may slide by half a centimeter on a body
-    "thick": 50.0,  # percent: cloth half as thick or half as thick again still reads as that cloth
-    "through": 0.0,  # and its lining never shows through
     "held": 0.0,  # a held vertex does not move at all
     "asym": 10.0,  # in percent of the result's median edge; the target's triangles alone give 3
     "grow99": 2.0,  # at twice its length an edge shows as a facet and the texture smears
@@ -209,6 +207,8 @@ LIMITS: dict[str, dict[str, float]] = {
     | {
         "seconds": 20.0,
         "turned": 1.0,  # the same between the two sides of one cloth
+        "thick": 50.0,  # percent: half as thick again still reads as that cloth
+        "through": 0.0,  # and its lining never shows through
         "err": 25.0,  # the hem stays at the hem, cloth may slide sideways by half a pleat
         "err95": 40.0,
     },
@@ -287,7 +287,7 @@ def score(case: Case, result: Points) -> dict[str, float]:
     spread = spread_of(case.points, result, case.counts, case.indices)
     out |= spread.numbers(changing)
 
-    if case.loose is not None:
+    if case.loose is not None and case.job == "clothes":
         out |= _cloth(case, result)
 
     if case.answer is not None and case.spots is not None:

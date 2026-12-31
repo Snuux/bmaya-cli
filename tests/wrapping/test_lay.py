@@ -547,6 +547,19 @@ def test_a_hem_is_the_fold_between_the_two_sides() -> None:
     assert hems(Surface(ball().mesh)) == []
 
 
+def test_a_hem_is_the_outer_edge_of_the_strip_extrude_leaves() -> None:
+    """Without it the hem of such cloth had nothing to go to and hung a finger past TARGET's."""
+    case = lining_strip()
+    (hem,) = hems(Surface(case.base))
+    outer = ~case.loose
+    assert len(hem) == 44 and outer[hem].all()
+    assert case.points[hem[:, :2], 1] == pytest.approx(case.points[outer, 1].min())
+
+    box = [[x, y, z] for x in (0.0, 1.0) for y in (0.0, 1.0) for z in (0.0, 1.0)]
+    faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+    assert hems(Surface(Net.of(box, [4] * 6, np.ravel(faces)).mesh)) == []
+
+
 @pytest.mark.parametrize("build", [lining_alone, lining_strip])
 def test_a_side_the_target_does_not_have_keeps_the_cloth_as_thick(
     build: Callable[[], Case],
