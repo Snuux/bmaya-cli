@@ -12,13 +12,13 @@ from bmaya_bridge.projection import View
 
 INK = np.array((34, 38, 48), dtype=np.float32)
 OUTLINE = 0.62
-# A model is taken to be this deep at least, as a share of the picture's width: the depths of a
-# plane that faces the camera differ by rounding alone.
-FLAT = 0.02
-# A step in depth over this share of the model's depth is an outline inside it.
+# The depth every other share is taken of, as a share of the width of what the tile shows. It
+# must not be read from the tile's depths: what stands behind would set how dark a dent is.
+SHOWN = 0.4
+# A step in depth over this share of it is an outline inside the model.
 STEP = 0.035
 # Hollows: how far around a pixel they are looked for, as shares of the tile, in how many
-# directions, and how deep one is, as a share of the model's depth, when it is at its darkest.
+# directions, and how deep one is, as a share of SHOWN, when it is at its darkest.
 REACHES = (0.008, 0.02, 0.04)
 DIRECTIONS = 5
 DEEP = 0.035
@@ -51,10 +51,11 @@ def finish(
     )
     covered = covered[window]
     seen = nearness[window][covered]
-    seen = seen if view.ortho else -1.0 / seen
-    wide = (view.right - view.left) * (1.0 if view.ortho else -float(seen.mean()))
+    # A perspective camera keeps 1 / distance, whose logarithm steps by the step in depth
+    # over the distance: in widths of the tile there, as left and right are at distance 1.
+    seen = seen if view.ortho else np.log(seen)
     depth = np.zeros(covered.shape, dtype=np.float32)
-    depth[covered] = (seen - seen.min()) / max(float(np.ptp(seen)), FLAT * wide)
+    depth[covered] = (seen - seen.min()) / ((view.right - view.left) * SHOWN)
 
     packed = np.frombuffer(canvas.pixels, dtype=np.uint32).reshape(shape)[window]
     light = np.ones(covered.shape, dtype=np.float32)
