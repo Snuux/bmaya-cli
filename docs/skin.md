@@ -51,6 +51,36 @@ The list must have one entry per vertex. For a mesh whose topology changed, copy
 
 The file is read by Maya itself, so a large mesh does not travel through the command's reply. 50,000 vertices with 60 joints make a 2.9 MB file and load in under a second.
 
+## Before the bind
+
+Some trouble no weights mend: finger joints that stand beside the fingers, an elbow with one edge loop. `--check` names it before the bind and changes nothing:
+
+```bash
+bmaya skin body --check hips
+bmaya skin body --check hips -o joints.png
+```
+
+`issues` has one sentence for each kind of trouble, `worst` lists the places, the worst first (`--limit N`, 10 by default):
+
+| `issue` | What it says | Fields |
+|---|---|---|
+| `outside` | the joint is outside the body | `to`: where to move it, `off`: how far that is, `like`: the joint of the other side it was measured by |
+| `wrong finger` | the finger's joints stand inside the finger next to it | the same |
+| `aside` | the joint is in the flesh, but far from the middle of the limb | the same |
+| `loops` | fewer than three edge loops cross an elbow, a knee or a finger joint | `loops`, `bend` in degrees, `at`, `edges` to cut for one more loop; `loops_at` when three close loops lie elsewhere on the limb |
+| `one place` | two joints stand in one place and share the flesh | `with`, `at` |
+| `normals` | faces wound against their neighbours, closed parts inside out | `faces`, `shells` |
+| `sides` | a joint is not where its twin on the other side is, or the limb is thicker | `twin`, `off` and `to`, or `radius` of both |
+
+- What good skeletons do is no trouble: a knee or an elbow may stand toward the front or the back, a clavicle and a hip need no middle, tips may stand outside, a knuckle may stand toward the back of the hand. The limits were measured on finished bodies.
+- A place is the middle of the limb by its cross-sections. When the other side stands well, it is the mirror image of its joint.
+- A triangulated mesh or a scan has no edge loops. `notes` says when its faces are large for the bends, and it is no issue.
+- Where a mesh ends, at a sleeve or a wrist without a hand, the joint is not judged. Bodies that are not recognised get their normals and sides checked; `--role arm_l=joint12` names a joint, `--skip weapon_r` leaves one out.
+- `next` holds the command for the worst one. Moving a joint this way leaves its children where they are. On a mesh that already has a skin the check looks at the bind pose; after the moves come `--rebind --keep-shape` and a new `--bind`.
+- `-o FILE` draws the worst place through the skin: a red dot where a joint stands, a green one where it goes.
+
+`--bind` runs the same check and puts the worst of it into its `issues`.
+
 ## Binding a mesh
 
 `bmaya skin MESH --bind [ROOT]` binds a mesh to a skeleton that is ready, in one undo step and without a window. Maya's own binds are of little use here: the closest-distance bind gives the hip to a hand that hangs beside it, and the heat map and geodesic voxel binds need a window.

@@ -1492,7 +1492,7 @@ def build_parser() -> argparse.ArgumentParser:
     skin = add(
         "skin",
         "cmd_skin",
-        "bind a mesh to a skeleton, report, save, load, copy, mirror and prune weights",
+        "check and bind a mesh to a skeleton, report, save, load, copy, mirror, prune weights",
         "Without an edit flag it reports the skin of each mesh: the skin cluster, its\n"
         "influences with how many vertices each moves, the most influences on one vertex,\n"
         "influences with no weight (`unused`), whether the skeleton stands at the bind pose,\n"
@@ -1501,6 +1501,15 @@ def build_parser() -> argparse.ArgumentParser:
         "influences that are not joints. `sample` lists a few vertex numbers per issue;\n"
         "--verts 0:20 prints those vertices' weights. With no names it reports the\n"
         "selection, or every skinned mesh.\n\n"
+        "--check ROOT says before the bind what would spoil the skin and no weights mend:\n"
+        "joints `outside` the body, in the `wrong finger` or `aside` of the middle of their\n"
+        "limb, with the place `to` move each to; bends with fewer than three edge `loops`,\n"
+        "with the `edges` to cut for one more; two joints in `one place`; reversed `normals`;\n"
+        "`sides` that differ. `worst` lists them, the worst first (--limit, default 10).\n"
+        "Knees and elbows may stand toward the front or back, tips outside. It changes\n"
+        "nothing. -o FILE draws the worst place through the skin: a red dot where a joint\n"
+        "stands, a green one where it goes. --skip and --role as below. --bind prints the\n"
+        "worst of it in `issues` by itself.\n\n"
         "--bind ROOT binds the mesh to the joints under ROOT as they stand now, with weights\n"
         "that follow the inside of the body: an arm against the ribs does not pull them. It\n"
         "works without a window, where Maya's heat map and geodesic voxel binds do not. ROOT\n"
@@ -1561,6 +1570,8 @@ def build_parser() -> argparse.ArgumentParser:
         "  --mirror x         fixes the other side too, with the joints of that side",
         examples(
             "bmaya skin",
+            "bmaya skin body --check hips",
+            "bmaya skin body --check hips -o joints.png",
             "bmaya skin body --bind hips",
             "bmaya skin body --bind hips --skip weapon_r,eye_l,eye_r",
             "bmaya skin hand_r --verts 0:10",
@@ -1587,7 +1598,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         metavar="N",
-        help="influences listed per mesh (default 30); with --bend, troubles (default 5)",
+        help="influences listed per mesh (default 30); troubles of --bend (5) and --check (10)",
     )
     source = skin.add_mutually_exclusive_group()
     source.add_argument("--save", default="", metavar="FILE", help="write the weights to a file")
@@ -1606,8 +1617,26 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ROOT",
         help="bind the mesh to the joints under ROOT, weights through the body's volume",
     )
+    source.add_argument(
+        "--check",
+        nargs="?",
+        const="auto",
+        default="",
+        metavar="ROOT",
+        help="say what would spoil the skin before the bind: joints, loops, normals, sides",
+    )
     skin.add_argument(
-        "--skip", default="", metavar="JOINTS", help="with --bind: joints that hold no flesh"
+        "-o",
+        "--output",
+        default="",
+        metavar="FILE",
+        help="with --check: draw the worst place through the skin",
+    )
+    skin.add_argument(
+        "--skip",
+        default="",
+        metavar="JOINTS",
+        help="with --bind, --check: joints that hold no flesh",
     )
     skin.add_argument("--rename", default="", metavar="MAP", help='map joint names: "{}_r", a=b')
     skin.add_argument(
@@ -1629,7 +1658,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--bend", action="store_true", help="measure the skin of a body in extreme poses"
     )
     skin.add_argument(
-        "--role", default="", metavar="ROLE=JOINT", help="with --bend, --fix: name the elbow"
+        "--role", default="", metavar="ROLE=JOINT", help="with --bend, --fix, --check: name a joint"
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"

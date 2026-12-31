@@ -49,6 +49,12 @@ REPLIES: list[tuple[list[str], str, dict[str, Any], list[str]]] = [
         ["issues", "next"],
     ),
     (
+        ["skin", "body", "--check"],
+        "check_skin",
+        {"name": "body", "joints": 46, "worst": WORST, "next": "fix", "issues": ISSUES},
+        ["name", "issues", "next", "worst"],
+    ),
+    (
         ["skin", "body", "--bend"],
         "get_skin_bend",
         {"name": "body", "joints": LISTED, "places": LISTED, "worst": WORST, "next": "fix"},
