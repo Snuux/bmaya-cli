@@ -26,7 +26,7 @@ A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames i
 
 - `thigh_l`: the vertices thigh_l and the joints below it move by half or more; `thigh_l=0.2` for another share.
 - `vtx:0:20,45`: vertex numbers, ranges with both ends.
-- `near:knee_l:5`: within 5 scene units of the node.
+- `near:knee_l:5`: within 5 scene units of the node. `near:0,90,4:5`: the same around a point of the world.
 - `a+b`: both.
 
 `--fit NODE` on a node that is not a joint frames it and what is under it; `--fit SET` frames a set's vertices, faces or objects. The place fills the tile however small it is, so look at fingers, eyelids and armpits this way instead of cropping a big picture. After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.

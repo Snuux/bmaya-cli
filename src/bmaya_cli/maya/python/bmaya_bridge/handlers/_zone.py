@@ -50,8 +50,7 @@ def center_of(node: str) -> list[float]:
 
 
 def near_vertices(shape: str, zone: Zone) -> set[int]:
-    node = node_path(zone.node)
-    center = center_of(node)
+    center = zone.point or center_of(node_path(zone.node))
     scale = unit_per_cm()
     points = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)
     reach = zone.radius * zone.radius

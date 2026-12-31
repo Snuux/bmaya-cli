@@ -542,7 +542,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--fit frames the named nodes on every frame of the shot with a temporary copy of\n"
         "the camera, which keeps its direction; the camera itself is not touched. A set\n"
         "frames its members (vertices, faces, objects); a zone as in `views --fit`\n"
-        "(near:knee_l:5; vtx:ids only in a scene that shows one mesh).\n\n"
+        "(near:knee_l:5 around a node, near:0,90,4:5 around a point; vtx:ids only in a scene\n"
+        "that shows one mesh).\n\n"
         '--camera "at=X,Y,Z to=X,Y,Z fov=DEG" shoots from a place instead of a camera node:\n'
         "where it stands, the point it looks at, and the horizontal angle (default about 54)\n"
         "or width=SIZE for an orthographic view. It is upright in the scene's up axis; looking\n"
@@ -697,7 +698,8 @@ def build_parser() -> argparse.ArgumentParser:
         "on a set (its vertices, faces or objects) or on a zone, and the place fills most of\n"
         "the tile however small it is: a joint frames the vertices it and its children move\n"
         "(thigh_l=0.2 for another share),\n"
-        "vtx:0:20,45 vertex numbers, near:knee_l:5 a ball around a node; join zones with +.",
+        "vtx:0:20,45 vertex numbers, near:knee_l:5 a ball around a node (near:0,90,4:5 around a\n"
+        "point); join zones with +.",
         examples(
             "bmaya views crate -o crate.png",
             "bmaya views hand --views all -o hand.png",
@@ -905,7 +907,8 @@ def build_parser() -> argparse.ArgumentParser:
         "the moves everywhere else, so an edit meant for one part that reached the rest shows\n"
         "as a count. A zone is a joint (the vertices it and the joints below it move by half or\n"
         "more; thigh_l=0.2 for another share), vertex numbers (vtx:0:20,45), a ball around a node\n"
-        "(near:knee_l:5, radius in scene units), or several joined with +.\n\n"
+        "(near:knee_l:5, or a point near:0,90,4:5; radius in scene units), or several joined\n"
+        "with +.\n\n"
         "Two scenes: --save FILE.npz writes where the skin is in this scene, over the frames of\n"
         "--clip A,B or --frames and in every held pose of --row, for the meshes named or all\n"
         "visible ones. In the other scene --against FILE.npz takes the same frames and poses and\n"

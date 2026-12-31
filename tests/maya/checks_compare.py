@@ -202,6 +202,27 @@ def check_zone_near_a_vertex() -> str:
     return "a ball around a vertex is centred on it, not on the object"
 
 
+def check_near_point() -> str:
+    """A ball around a point takes the same vertices as one around a vertex there."""
+    made = ball("compare_near")
+    cmds.move(7, 0, 0, made)
+    try:
+        vertex = vertex_near(made, NEW_DENT)
+        where = cmds.xform(f"{made}.vtx[{vertex}]", query=True, worldSpace=True, translation=True)
+        point = ",".join(f"{value:.4f}" for value in where)
+        by_point = call("get_model_views", names=made, views="front", fit=f"near:{point}:2")
+        by_vertex = call(
+            "get_model_views", names=made, views="front", fit=f"near:{made}.vtx[{vertex}]:2"
+        )
+        assert by_point["size"] == by_vertex["size"] and by_point["size"][1] < 6, by_point
+        many = "vtx:" + ",".join(str(number) for number in range(200))
+        listed = call("get_model_views", names=made, views="front", fit=many)
+        assert listed["fitted"] == "vtx:0,1,2,3,4,... (200 vertices)", listed["fitted"]
+    finally:
+        cmds.delete(made)
+    return "near:X,Y,Z:R frames as near:vertex:R does; a long list is shortened in the reply"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare clay", check_compare_clay),
     ("compare zebra breaks", check_compare_zebra_breaks),
@@ -209,5 +230,6 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare fit", check_compare_fit),
     ("compare in place", check_compare_in_place),
     ("compare dense", check_compare_dense),
+    ("near point", check_near_point),
     ("zone near vertex", check_zone_near_a_vertex),
 ]

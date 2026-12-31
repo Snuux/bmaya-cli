@@ -444,7 +444,8 @@ def shoot_frames(
     if offscreen:
         result["offscreen"] = True
     if fit_text:
-        result["fitted"] = [fit_text] if zonespec.is_zone(fit_text) else split_names(fit_text)
+        shown = zonespec.brief(fit_text)
+        result["fitted"] = [shown] if zonespec.is_zone(fit_text) else split_names(shown)
     if only:
         result["only"] = {"hidden": len(hidden)}
     return result
