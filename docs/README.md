@@ -6,7 +6,7 @@
 - [Scene changes](scene.md): `file status`, what a snapshot compares, pictures of a change.
 - [UVs and textures](uv.md): the layout report, unwrapping, packing, texture fit, the layout picture, comparing layouts, baking position and normal maps.
 - [Topology](topology.md): edge loops around tubes, runs of loops, joint places, the loops picture.
-- [Skin weights](skin.md): the skin report, weights files, copy, mirror, prune, how a body bends, weight pictures.
+- [Skin weights](skin.md): the skin report, weights files, copy, mirror, prune, how a body bends, helper joints, weight pictures.
 - [Skeletons and mirroring](skeleton.md): the bones report, comparing with a game file, new axes, bind pose, rebinding, mirroring a skinned mesh.
 - [Animation](animation.md): frame specs, listing and editing clips, motion checks and measurements, the sheet that draws them and the film of it, rig inventory, trails, curve plots, previews.
 - [Export](export.md): FBX presets, checks before and after, the Game Exporter, reading a file without Maya, glTF.

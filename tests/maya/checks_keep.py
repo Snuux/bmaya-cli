@@ -272,6 +272,103 @@ def check_replay_on_a_new_mesh() -> str:
     return f"{found['by_hand']['kept']} held on {len(new_spots)} vertices, off by {worst:.4f}"
 
 
+def of_helpers(rows: np.ndarray, joints: list[str]) -> np.ndarray:
+    """The columns of the helper joints."""
+    ours = [column for column, joint in enumerate(joints) if "twist" in joint or "half" in joint]
+    assert ours, joints
+    return rows[:, ours]
+
+
+def check_helpers_and_hand_work() -> str:
+    from bmaya_bridge import skincarry
+
+    bound_body()
+    plain = weights()[0]
+    call("helper_joints", name="body")
+    assert report()["by_hand"]["verts"] == 0, "the helpers' own share counts as hand work"
+    assert report()["steps"][-1] == "--helpers elbow,knee,twist", report()["steps"]
+    call("helper_joints", name="body", kinds="off")
+    assert report()["by_hand"]["verts"] == 0 and np.abs(weights()[0] - plain).max() < EXACT
+
+    elbow, right = near("lowerarm_l", 6.0), near("lowerarm_r", 6.0)
+    own = painted(elbow, ARM)
+    names = weights()[1]
+    kept, skincarry.RINGS = skincarry.RINGS, 0
+    call("helper_joints", name="body")
+    hard = steepest(of_helpers(*weights()), elbow)
+    skincarry.RINGS = kept
+    call("helper_joints", name="body", kinds="off")
+    found = call("helper_joints", name="body")
+    rows, joints = weights()
+    order = [joints.index(joint) for joint in names]
+    assert (rows[elbow][:, order] == own).all(), "the helpers took from what was painted"
+    assert of_helpers(rows, joints)[right].max() > 0.3, "no helper on the right"
+    assert found["by_hand"]["kept"] > 0.5 * len(elbow), found["by_hand"]
+    assert report()["by_hand"]["verts"] == len(elbow), report()["by_hand"]
+    beside = steepest(of_helpers(rows, joints), elbow)
+    assert beside < 0.75 * hard, (beside, hard)
+
+    again = call("bind_skin", name="body", root="auto")
+    rows, joints = weights()
+    assert np.abs(rows[elbow][:, [joints.index(name) for name in names]] - own).max() < EXACT
+    assert of_helpers(rows, joints)[right].max() > 0.3, "the bind took them out"
+    assert again["by_hand"]["kept"] == len(elbow), again["by_hand"]
+    assert "undone" not in str(again["by_hand"]), again["by_hand"]
+    assert report()["by_hand"]["verts"] == len(elbow), "the bind's own share counts as hand work"
+
+    taken = call("helper_joints", name="body", kinds="off")
+    rows, joints = weights()
+    assert joints == names and (rows[elbow] == own).all(), "off changed what was painted"
+    away = np.setdiff1d(np.arange(len(rows)), near("lowerarm_l", 25.0))
+    assert np.abs(rows - plain)[away].max() < SAME_BIND, "off did not give the bind back"
+    assert report()["by_hand"]["verts"] == len(elbow), (report()["by_hand"], taken)
+
+    call("helper_joints", name="body", free="elbow_l")
+    rows, joints = weights()
+    assert of_helpers(rows, joints)[elbow].max() > 0.3, "a freed elbow got no helper"
+    expect_error("helper_joints", "is there already", name="body", kinds="elbow")
+    return f"{len(elbow)} painted vertices, helpers end there by {beside:.2f}, else {hard:.2f}"
+
+
+def check_replay_with_helpers() -> str:
+    bound_body()
+    call("fix_skin", name="body", zone="knee_l", bones="thigh_l,shin_l")
+    painted(near("lowerarm_l", 6.0), ARM)
+    call("helper_joints", name="body")
+    call("fold_skin", name="body", joint="shin_r", width="1.2,0.8")
+    arm = near("lowerarm_twist_01_r", 5.0)
+    painted(arm, {"lowerarm_twist_01_r": 0.5})
+    rows, joints = weights()
+    was = report()
+    finer("cut")
+    found = call("replay_skin", name="cut", source="body")
+    assert not any("error" in step for step in found["steps"]), found["steps"]
+    assert [step["step"] for step in found["steps"]] == was["steps"], found["steps"]
+    new, names = weights("cut", "cut_skin")
+    order = [names.index(joint) for joint in joints]
+    held = [*near("lowerarm_l", 6.0), *arm]
+    old_spots, new_spots = spots("body"), spots("cut")
+    twins = [int(np.linalg.norm(new_spots - old_spots[v], axis=1).argmin()) for v in held]
+    worst = float(np.abs(new[twins][:, order] - rows[held]).max())
+    assert worst < 1e-3, f"hand work changed on the way by {worst}"
+    knee = near("shin_l", 9.0)
+    twins = [int(np.linalg.norm(new_spots - old_spots[v], axis=1).argmin()) for v in knee]
+    half = joints.index("shin_half_l")
+    gap = float(np.abs(new[twins, order[half]] - rows[knee, half]).mean())
+    assert rows[knee, half].max() > 0.3 and gap < 0.05, gap
+    assert set(names) == set(joints), set(names) ^ set(joints)
+
+    call("replay_skin", name="body")
+    same, now = weights()
+    assert now == joints, set(now) ^ set(joints)
+    off = float(np.abs(same - rows).max())
+    assert off < 0.02, f"the same steps made another skin, by {off}"
+    call("helper_joints", name="cut", kinds="off")
+    call("helper_joints", name="body", kinds="off")
+    assert not cmds.ls("*_half_*", "*_twist_*", type="joint")
+    return f"{len(was['steps'])} steps; hand work off by {worst:.4f}, the same mesh by {off:.4f}"
+
+
 def check_replay_that_cannot() -> str:
     bound_body()
     top = float(cmds.xform("head", query=True, translation=True, worldSpace=True)[1])
@@ -330,6 +427,8 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("skin memory, joints", check_joints_renamed_and_gone),
     ("skin memory, new loops", check_loops_cut_into_the_skin),
     ("replay_skin", check_replay_on_a_new_mesh),
+    ("helper_joints, hand work", check_helpers_and_hand_work),
+    ("replay_skin helper_joints", check_replay_with_helpers),
     ("replay_skin refused", check_replay_that_cannot),
     ("skin, given weights", check_given_weights_replace),
 ]

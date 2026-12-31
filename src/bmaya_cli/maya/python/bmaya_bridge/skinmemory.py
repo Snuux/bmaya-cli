@@ -48,6 +48,7 @@ OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("max", "--max"),
         ("role", "--role"),
     ),
+    "helper_joints": (("kinds", "--helpers"), ("role", "--role"), ("max", "--max")),
     "edit_skin": (
         ("load", "--load"),
         ("copy_from", "--copy-from"),

@@ -13,7 +13,7 @@ from maya import cmds
 
 from bmaya_bridge import skincarry, skinmemory, skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _dress, _keep, _scipy
+from bmaya_bridge.handlers import _dress, _keep, _scipy, helpers
 from bmaya_bridge.handlers._common import (
     dag_path,
     few,
@@ -41,6 +41,7 @@ RUN: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "bind_skin": bind_skin,
     "fix_skin": fix_skin,
     "fold_skin": fold_skin,
+    "helper_joints": helpers.helper_joints,
     "edit_skin": edit_skin,
 }
 JOINTS_SHOWN = 5
@@ -96,6 +97,10 @@ def replay_skin(params: dict[str, Any]) -> dict[str, Any]:
         try:
             ready = step if same else moved_step(step, old_mesh, name, shape)
             own = {"name": name}
+            if step.command == "bind_skin":
+                own["later"] = kinds_put_in(old.steps)
+            elif step.command == "helper_joints":
+                own["again"] = old.memory.whole
             if not same and step.params.get("root") == AUTO:
                 own["like"] = source
             reply = RUN[step.command]({**ready.params, **own})
@@ -133,6 +138,13 @@ def replay_skin(params: dict[str, Any]) -> dict[str, Any]:
         f"`bmaya skin {name} --bend` measures how it bends; `bmaya undo` takes all of it back"
     )
     return result
+
+
+def kinds_put_in(steps: list[Step]) -> str:
+    """The helper joints that steps after the bind share the skin out to. They stand in the
+    skeleton already, and the bind would do it before those steps."""
+    kinds = [step.params["kinds"] for step in steps if step.command == "helper_joints"]
+    return ",".join(kind for kind in kinds if kind != helpers.OFF)
 
 
 def refuse_unknown(name: str, source: str, old: Kept, same: bool) -> None:
@@ -223,12 +235,15 @@ def put_back(old: Kept, old_mesh: Mesh, name: str) -> dict[str, Any]:
     if not old.held.any():
         return {}
     shape, cluster = skinned_mesh(name)
+    old = helpers.without(old, set(old.joints).difference(_keep.full_paths(cluster)))
     add_joints(old, cluster)
     now = _keep.read(cluster, shape)
     width = len(now.joints)
-    columns = old.columns_in(now.joints)
+    here = [column for column, joint in enumerate(old.joints) if joint in now.joints]
+    columns = [now.joints.index(old.joints[column]) for column in here]
     rows, remembered = (
-        _keep.in_columns(part, columns, width) for part in (_keep.whole_rows(old), old.remembered)
+        _keep.in_columns(part[:, here], columns, width)
+        for part in (_keep.whole_rows(old), old.remembered)
     )
     found = skincarry.carried(
         old_mesh, old.held, rows, remembered, _keep.mesh_at_bind(cluster, shape)

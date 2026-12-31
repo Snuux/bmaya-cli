@@ -6,12 +6,12 @@ scores as `bmaya skin --bend`. A score of 1 is what hand-made skins usually come
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
-from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles
+from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles, helperjoints
 from numpy.typing import NDArray
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -55,6 +55,8 @@ class Case:
     ready: dict[str, Weights] = field(default_factory=dict)
     """Weights that do not come from our code, by method."""
     goals: tuple[Goal, ...] = ()
+    helpers: tuple[helperjoints.Helper, ...] = ()
+    """What `--helpers` added: the last of the joints, in this order."""
 
     @cached_property
     def body(self) -> bodyroles.Body:
@@ -78,8 +80,53 @@ class Case:
                 if leader in pose.turns:
                     whole = Rotation.from_matrix(pose.turns[leader])
                     turns[rider] = Rotation.from_rotvec(share * whole.as_rotvec()).as_matrix()
+            for joint, helper in enumerate(self.helpers, len(self.names) - len(self.helpers)):
+                turns[joint] = helperjoints.turn_of(helper, pose.turns)
             out.append((pose, bodyposes.carried(self.body, turns)))
         return out
+
+
+def helped(case: Case, weights: Weights, most: int) -> tuple[Case, Weights] | None:
+    """The body with what `--helpers` adds to it by itself, or None when it adds nothing."""
+    bends = [kind for kind in helperjoints.USUAL if kind in helperjoints.BENDS]
+    full = helperjoints.full_bends(case.skin, weights, bends)
+    kinds = [kind for kind in helperjoints.USUAL if kind not in full]
+    helpers = helperjoints.plan(case.body, kinds).helpers
+    if not helpers:
+        return None
+    first = len(case.names)
+    more = replace(
+        case,
+        names=[*case.names, *(helper.name for helper in helpers)],
+        parents=np.array([*case.parents, *(helper.parent for helper in helpers)]),
+        at=np.vstack([case.at, *(helper.at for helper in helpers)]),
+        riders={
+            **case.riders,
+            **{first + i: (helper.bones[1], helper.share) for i, helper in enumerate(helpers)},
+        },
+        helpers=tuple(helpers),
+        ready={},
+    )
+    goals = tuple(goal._replace(moves=followed(case, helpers, goal.moves)) for goal in case.goals)
+    shared = helperjoints.shared_out(case.body, case.points, weights, helpers, most)
+    return replace(more, goals=goals), shared
+
+
+def followed(case: Case, helpers: list[helperjoints.Helper], moves: Points) -> Points:
+    """The moves of a pose with those of the helpers behind them."""
+    turns = {
+        joint: moves[joint, :3, :3] @ moves[up, :3, :3].T
+        for joint, up in enumerate(case.parents)
+        if up >= 0
+    }
+    out = list(moves)
+    for helper in helpers:
+        over = moves[helper.parent]
+        move = np.eye(4)
+        move[:3, :3] = helperjoints.turn_of(helper, turns) @ over[:3, :3]
+        move[3, :3] = helper.at @ over[:3, :3] + over[3, :3] - helper.at @ move[:3, :3]
+        out.append(move)
+    return np.array(out)
 
 
 def moved(points: Points, weights: Weights, moves: Points) -> Points:

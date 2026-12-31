@@ -39,6 +39,7 @@ from bmaya_bridge.skinning.bones import Skeleton  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons  # noqa: E402
 
 from bmaya_cli.launch import find_maya  # noqa: E402
+from skinning.stand_look import spoiled  # noqa: E402
 from skinning.stand_score import (  # noqa: E402
     PARTS,
     Case,
@@ -46,6 +47,7 @@ from skinning.stand_score import (  # noqa: E402
     Score,
     Weights,
     failures,
+    helped,
     score,
 )
 from skinning.stand_shapes import CASES  # noqa: E402
@@ -57,6 +59,8 @@ BUDGET = 4
 """Influences per vertex, what `--bind` gives by itself."""
 
 OURS = "bind"
+HELPED = "helpers"
+"""Ours with the joints that `--helpers` adds without a word."""
 FROM_MAYA = ("closest", "voxel")
 FINISHED = "finished"
 METHODS = (*FROM_MAYA, FINISHED, OURS)
@@ -88,6 +92,8 @@ class Outcome:
     trouble: str = ""
     """Why there is no skin of ours."""
     worse: list[str] = field(default_factory=list)
+    spoiled: list[str] = field(default_factory=list)
+    """Where helper joints make ours look worse."""
 
     @property
     def failed(self) -> list[str]:
@@ -255,6 +261,9 @@ def work(name: str, path: Path, out: Path | None) -> Outcome:
             outcome.scores[method] = score(case, weights[method])
     if OURS in weights:
         outcome.scores[OURS].numbers["seconds"] = seconds
+        if more := helped(case, weights[OURS], BUDGET):
+            outcome.scores[HELPED] = score(*more)
+            outcome.spoiled = spoiled(case, weights[OURS], *more)
     if out is not None:
         np.savez_compressed(out / f"{name}.npz", **weights)
     return outcome
@@ -305,7 +314,7 @@ def losses(outcome: Outcome) -> list[str]:
         better = {
             method: found.worst[part].score
             for method, found in outcome.scores.items()
-            if method != OURS and worst.score - found.worst[part].score > BEHIND
+            if method not in (OURS, HELPED) and worst.score - found.worst[part].score > BEHIND
         }
         if better:
             others = ", ".join(f"{method} {value:.1f}" for method, value in better.items())
@@ -378,6 +387,9 @@ def main() -> int:
     broken = [f"{outcome.name:14}{text}" for outcome in outcomes for text in outcome.failed]
     if broken:
         print("\nwhat fails:", *broken, sep="\n  ")
+    spoils = [f"{outcome.name:14}{text}" for outcome in outcomes for text in outcome.spoiled]
+    if spoils:
+        print("\nwhat helper joints make worse to look at:", *spoils, sep="\n  ")
     behind = [text for outcome in outcomes for text in losses(outcome)]
     if behind:
         print(f"\nwhere {OURS} is worse than another way, by score:", *behind, sep="\n  ")

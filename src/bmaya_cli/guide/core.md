@@ -24,7 +24,7 @@ Use these, do not write the same in `bmaya exec`.
 | unwrap, check UVs, texture fit, bake maps | `uv NAME` | uv |
 | make a material from a screen colour, list materials, fix texture paths | `bm.material`, `scene --materials`, `scene --textures` | code |
 | bind, report, set, copy or mirror skin weights | `skin NAME [--bind ROOT]` | skin |
-| see how bound skin bends, repair or widen a bend | `skin NAME --bend`, `skin NAME --fix ZONE`, `--fold knee_l` | skin |
+| see how skin bends, mend it, add twist joints | `skin NAME --bend`, `skin NAME --fix ZONE`, `--fold knee_l`, `--helpers` | skin |
 | carry blend shapes to another mesh | `transfer BODY SHIRT` | skin |
 | put good topology on a scan or another body | `wrap BASE TARGET` | wrap |
 | read or fix a skeleton, compare with a game file | `bones [ROOT]` | bones |

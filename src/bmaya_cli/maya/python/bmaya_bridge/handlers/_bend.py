@@ -16,7 +16,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes, bodyroles
+from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes, bodyroles, helperjoints
 from bmaya_bridge.bendreport import Report
 from bmaya_bridge.bodyposes import Pose
 from bmaya_bridge.errors import BridgeError
@@ -358,6 +358,7 @@ def problems_of(
                 worst[key] = (at, measure, cell)
 
     names = [joint.name for joint in skin.body.joints]
+    missing = {helper.place for helper in helperjoints.plan(skin.body, helperjoints.KINDS).helpers}
     problems = []
     advice = {}
     for (place_name, kind), (at, measure, cell) in worst.items():
@@ -372,7 +373,7 @@ def problems_of(
         value = float(getattr(cell, measure))
         rolled = cell.pose in bodyposes.ROLLS
         advice[place_name, kind] = bendadvice.advise(
-            skin, weights, place_name, side, measure, at, rolled, verts, found
+            skin, weights, place_name, side, measure, at, rolled, verts, found, missing
         )
         problems.append(
             bendreport.Problem(

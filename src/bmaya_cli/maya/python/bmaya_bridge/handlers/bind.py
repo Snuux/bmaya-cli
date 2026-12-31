@@ -16,7 +16,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bindcheck, _keep, _scipy
+from bmaya_bridge.handlers import _bindcheck, _helperrig, _keep, _scipy, helpers
 from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
@@ -50,6 +50,7 @@ from bmaya_bridge.handlers.bones import (
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 from bmaya_bridge.handlers.rig import ik_chains
 from bmaya_bridge.handlers.skin import MOST_BUDGET, NAMES_SHOWN, bind_points, skinned_mesh
+from bmaya_bridge.helperjoints import KINDS
 from bmaya_bridge.skinmemory import AUTO, Step
 
 if TYPE_CHECKING:
@@ -73,10 +74,15 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
         root = display_name(joints[0])
     step = Step.of("bind_skin", {**params, "root": root or AUTO})
     skipped = spare | to_skip(joints, spare, split_names(text_param(params, "skip")))
+    # Those of --helpers get their share of the finished weights, by the same rule as there.
+    skipped |= {joint for joint in joints if _helperrig.read(joint)}
     _scipy.load(("skinning.clothed",), "bmaya skin --bind")
 
     began = time.perf_counter()
     kept = _keep.before_bind(name, cluster, shape, text_param(params, "free"))
+    later = set(split_names(text_param(params, "later")))
+    if kept and later:
+        kept = helpers.without(kept, helpers.of_kinds(kept.joints, later))
     points, own = at_bind(name, shape, cluster, joints, skipped)
     skeleton, doubles, rest = skeleton_of(joints, own, skipped, points)
     solved = solve(name, shape, points, skeleton, most)
@@ -84,9 +90,15 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     seconds = time.perf_counter() - began
     seen = _bindcheck.look(shape, joints, rest, skipped, points)
 
+    free = [joint for joint in joints if joint not in spare]
+    kinds = set(KINDS) - later
+    weights, helping = helpers.shared_again(
+        seen.body, joints, free, kinds, points, bound.weights, most
+    )
+
     count = len(points)
     before = read_skin(cluster, shape).rows if cluster else [{} for _ in range(count)]
-    working = [joint for joint, used in zip(joints, bound.weights.any(0), strict=True) if used]
+    working = [joint for joint, used in zip(joints, weights.any(0), strict=True) if used]
     result: dict[str, Any] = {"name": display_name(transform_of(shape))}
     selection = cmds.ls(selection=True, long=True) or []
     load_undoable()  # refused later, it would leave a skin with Maya's own weights
@@ -101,8 +113,11 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     select_only([node for node in selection if cmds.objExists(node)])
 
     rows, by_hand = _keep.bind_rows(
-        kept, cluster, shape, before, rows_of(bound.weights, joints), most, step
+        kept, cluster, shape, before, rows_of(weights, joints), most, step
     )
+    if helping:
+        helpers.remember_bind(cluster, shape, joints, bound.weights, weights)
+        result["helper_joints"] = listing(helping, len(helping))
     found = skinweights.survey(rows, influence_names(cluster), most)
     result.update(
         {

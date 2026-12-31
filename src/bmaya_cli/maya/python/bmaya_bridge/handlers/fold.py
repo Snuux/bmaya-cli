@@ -378,7 +378,8 @@ def next_step(
     if trouble.issue == "twist":
         return (
             f"{undo}. The worst at {worst} is a twist in {trouble.pose}, which no width mends: "
-            "that takes a twist joint along the bone, with skin of its own"
+            "that takes a twist joint along the bone, with skin of its own, like those of "
+            f"`bmaya skin {subject.name} --helpers twist`"
         )
     thinner = trouble.measure in ("volume", "bulge")
     by, kind = (NARROWER, "narrower") if thinner else (WIDER, "wider")

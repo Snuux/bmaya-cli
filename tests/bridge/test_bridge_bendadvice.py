@@ -3,10 +3,14 @@ from __future__ import annotations
 import body_sample
 import numpy as np
 import pytest
-from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes
+from bmaya_bridge import bendadvice, bendcheck, bendreport, bodyposes, helperjoints
 from bmaya_bridge.bendadvice import RULES, Advice
 
 BODY = body_sample.body()
+MISSING = {
+    helper.place
+    for helper in helperjoints.plan(body_sample.roles(BODY), helperjoints.KINDS).helpers
+}
 
 
 def column(name: str) -> int:
@@ -40,10 +44,10 @@ def advised(
     pulls = bendcheck.pulls(skin, verts, sample.weights, moves)
     side = bendcheck.spot(skin, place, verts)
     rolled = pose_name in bodyposes.ROLLS
-    return (
-        bendadvice.advise(skin, sample.weights, place, side, measure, score, rolled, verts, pulls),
-        score,
+    advice = bendadvice.advise(
+        skin, sample.weights, place, side, measure, score, rolled, verts, pulls, MISSING
     )
+    return advice, score
 
 
 def test_a_bone_of_the_other_leg_is_taken_off_the_knee() -> None:
@@ -94,7 +98,9 @@ def test_a_flat_elbow_gets_a_narrower_bend() -> None:
 @pytest.mark.parametrize(
     ("place", "score", "mend"),
     [
-        ("elbow_l", 1.1, ""),
+        ("elbow_l", 1.1, "half"),
+        ("elbow_l", 0.9, ""),
+        ("wrist_l", 1.1, ""),
         ("knee_l", 1.4, "fold"),
         ("hip_l", 1.4, ""),
         ("hip_l", 2.2, "bind"),
@@ -104,7 +110,7 @@ def test_a_flat_elbow_gets_a_narrower_bend() -> None:
 def test_a_command_for_a_thin_limb_is_there_where_it_leaves_it_thicker(
     place: str, score: float, mend: str
 ) -> None:
-    cause = bendadvice.cause_of(place, "volume", score, False, 0.0, "")
+    cause = bendadvice.cause_of(place, "volume", score, False, 0.0, "", MISSING)
     assert RULES["volume", cause].mend == mend
 
 
@@ -126,14 +132,28 @@ def test_a_command_for_a_thin_limb_is_there_where_it_leaves_it_thicker(
         ("elbow_l", "crease", False, 0.0, "", "deep bend"),
         ("elbow_l", "crease", True, 0.0, "", "joint"),
         ("wrist_l", "volume", True, 0.0, "", "roll"),
+        ("shoulder_r", "volume", True, 0.0, "", "roll"),
+        ("hip_l", "volume", True, 0.0, "", "joint"),
         ("neck", "volume", True, 0.0, "", "joint"),
     ],
 )
 def test_the_cause_of_a_trouble(
     place: str, measure: str, rolled: bool, far: float, stranger: str, cause: str
 ) -> None:
-    assert bendadvice.cause_of(place, measure, 1.5, rolled, far, stranger) == cause
+    assert bendadvice.cause_of(place, measure, 1.5, rolled, far, stranger, MISSING) == cause
     assert (measure, cause) in RULES
+
+
+def test_a_wrung_wrist_gets_twist_joints_only_where_they_help() -> None:
+    advice, score = advised(BODY, "wrist_l", "volume", "forearm_roll_in")
+    assert score > 1.0 and advice.text() == "Let a twist joint take part of the turn"
+    assert advice.flags(1.0) == "--helpers twist"
+    held_from_afar = moved(round_joint("hand_l", 9.0), "chest", 0.4)
+    advice, score = advised(held_from_afar, "wrist_l", "volume", "forearm_roll_in")
+    assert score > 1.0 and advice.flags(1.0) == ""
+    for place, rolled in (("wrist_l", True), ("elbow_l", False)):
+        cause = bendadvice.cause_of(place, "volume", 1.1, rolled, 0.0, "", set())
+        assert RULES["volume", cause].mend == "", f"{place} has its helper already"
 
 
 def test_every_cause_has_a_rule_for_every_measure_that_can_have_it() -> None:
@@ -143,7 +163,9 @@ def test_every_cause_has_a_rule_for_every_measure_that_can_have_it() -> None:
             for rolled in (False, True):
                 for stranger in strangers:
                     for far, score in ((0.0, 1.2), (0.1, 3.0), (0.6, 3.0)):
-                        cause = bendadvice.cause_of(place, measure, score, rolled, far, stranger)
+                        cause = bendadvice.cause_of(
+                            place, measure, score, rolled, far, stranger, MISSING
+                        )
                         assert (measure, cause) in RULES, (place, measure, cause)
 
 

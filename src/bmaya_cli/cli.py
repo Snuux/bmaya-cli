@@ -1636,18 +1636,30 @@ def build_parser() -> argparse.ArgumentParser:
         "                     moves the outside and the inside apart\n"
         "  --mirror x         does the other side too\n\n"
         "Hand work stays. bmaya keeps with the skin the weights it gave last; a vertex that has\n"
-        "others now was painted by the artist, and --bind, --fix and --fold go round it. The\n"
-        "skin beside runs into it without a step. `by_hand` in the replies and in the report\n"
-        "says how many vertices and where; null: bmaya did not make this skin, and a new\n"
-        "--bind replaces all of it. --load, --copy-from and --mirror put given weights in the\n"
+        "others now was painted by the artist, and --bind, --fix, --fold and --helpers go round\n"
+        "it. The skin beside runs into it without a step. `by_hand` in the replies and in the\n"
+        "report says how many vertices and where; null: bmaya did not make this skin, and a\n"
+        "new --bind replaces all of it. --load, --copy-from and --mirror put given weights in the\n"
         "place of hand work and say so.\n"
-        "  --free ZONE        gives hand work back: alone, or with --bind, --fix, --fold. ZONE as\n"
-        "                     for --fix, a joint, or all\n"
-        "  --replay [OLD]     does the steps of a skin again: the bind, the fixes, the folds and\n"
-        "                     the edits, listed in the report as `steps`. With OLD on a changed\n"
-        "                     mesh at the same place, with more loops say: it gets a skin from\n"
-        "                     the steps of OLD, and the hand work of OLD at the same places of\n"
-        "                     the surface. What finds no place or joint is named. One undo step",
+        "  --free ZONE        gives hand work back: alone, or with --bind, --fix, --fold,\n"
+        "                     --helpers. ZONE as for --fix, a joint, or all\n"
+        "  --replay [OLD]     does the steps of a skin again: the bind, the fixes, the folds,\n"
+        "                     the helpers and the edits, listed in the report as `steps`.\n"
+        "                     With OLD on a changed mesh at the same place, with more loops\n"
+        "                     say: it gets a skin from the steps of OLD, and the hand\n"
+        "                     work of OLD at the same places of the surface. What finds no\n"
+        "                     place or joint is named. One undo step\n\n"
+        "--helpers adds joints for what weights alone cannot do: a folded elbow goes flat, a\n"
+        "rolled wrist wrings. They follow the skeleton by themselves, with controls, IK or\n"
+        "keys, and an export carries them with baked motion. Both sides at once, the mesh does\n"
+        "not move in the bind pose, one undo step.\n"
+        "  KINDS              elbow, knee: a joint that takes half the bend and shares the skin\n"
+        "                     on its outer side; twist: two joints along each forearm, upper\n"
+        "                     arm and thigh that share out the roll. Without a word these\n"
+        "                     three. hip, shoulder: only when named, they gain little and can\n"
+        "                     sharpen the crease. A bend that keeps all of its volume gets\n"
+        "                     none (`skipped`). --bend says which kinds a body needs\n"
+        "  --helpers off      takes them out; the skin gets back the weights it had",
         examples(
             "bmaya skin",
             "bmaya skin body --check hips",
@@ -1673,6 +1685,9 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body --fold knee_l --width 1.2,0.8 --inside 0.6,0.6 --mirror x",
             "bmaya skin body --bind hips --free shoulder_l",
             "bmaya skin body_new --replay body       # the steps and hand work of body",
+            "bmaya skin body --helpers",
+            "bmaya skin body --helpers twist",
+            "bmaya skin body --helpers off",
         ),
     )
     skin.add_argument("names", nargs="*", help="meshes; an edit takes one")
@@ -1733,7 +1748,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--free",
         default="",
         metavar="ZONE",
-        help="hand work that may change: a zone, or all; alone or with --bind, --fix, --fold",
+        help="hand work that may change: a zone, or all; alone or with an edit",
     )
     skin.add_argument(
         "--skip",
@@ -1764,7 +1779,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--role",
         default="",
         metavar="ROLE=JOINT",
-        help="with --bend, --fix, --fold and --check",
+        help="with --bend, --fix, --fold, --helpers and --check",
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
@@ -1785,6 +1800,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         metavar="N",
         help="with -o: width of the sheet (default 1920)",
+    )
+    skin.add_argument(
+        "--helpers",
+        nargs="?",
+        const="elbow,knee,twist",
+        default="",
+        metavar="KINDS",
+        help="add joints for elbow, knee, twist (without a word), hip, shoulder, or off",
     )
     skin.add_argument(
         "--fix", default="", metavar="ZONE", help="new weights for a place: shoulder_l:under"

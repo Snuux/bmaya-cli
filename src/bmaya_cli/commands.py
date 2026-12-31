@@ -878,6 +878,7 @@ def skin_fix(args: argparse.Namespace, name: str) -> int:
         args.bind,
         args.skip,
         args.bend,
+        args.helpers,
         args.against,
         args.rebind,
         args.keep_shape,
@@ -928,6 +929,7 @@ def skin_fold(args: argparse.Namespace, name: str) -> int:
         args.bind,
         args.skip,
         args.bend,
+        args.helpers,
         args.against,
         args.fix,
         args.bones,
@@ -978,7 +980,7 @@ def skin_replay(args: argparse.Namespace, name: str, others: list[Any]) -> int:
 def skin_free(args: argparse.Namespace, name: str, others: list[Any]) -> int:
     if any(others) or len(args.names) != 1:
         raise usage(
-            "--free goes with --bind, --fix or --fold, or alone with one mesh.",
+            "--free goes with --bind, --fix, --fold or --helpers, or alone with one mesh.",
             f"bmaya skin {name} --free shoulder_l, or bmaya skin {name} --bind ROOT --free all",
         )
     return forward(args, "free_skin", {"name": name, "zone": args.free})
@@ -1019,7 +1021,7 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
 
 def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
     others = (args.bend, args.rebind, args.keep_shape, args.verts, args.max, args.rename, args.size)
-    others += (args.fix, args.bones, args.grow, args.pin, args.against)
+    others += (args.fix, args.bones, args.grow, args.pin, args.against, args.helpers)
     others += (args.fold, args.width, args.inside, args.shift)
     if editing or any(others):
         raise usage(
@@ -1039,6 +1041,30 @@ def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
     return forward_image(args, "check_skin", params)
 
 
+def skin_helpers(args: argparse.Namespace, name: str, editing: bool) -> int:
+    others = (args.bend, args.rebind, args.keep_shape, args.verts, args.limit, args.rename)
+    others += (args.save, args.bind, args.skip, args.against, args.output, args.size)
+    if editing or any(others):
+        raise usage(
+            "--helpers takes only --free, --role and --max.",
+            f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
+        )
+    if len(args.names) != 1:
+        raise usage(
+            "--helpers works on one mesh.", "Name it first: bmaya skin body --helpers elbow,twist"
+        )
+    if args.helpers == "off" and (args.free or args.max or args.role):
+        raise usage("--helpers off takes no other flag.", f"bmaya skin {name} --helpers off")
+    params = {
+        "name": name,
+        "kinds": args.helpers,
+        "role": args.role,
+        "max": args.max,
+        "free": args.free,
+    }
+    return forward(args, "helper_joints", params)
+
+
 def cmd_skin(args: argparse.Namespace) -> int:
     editing = bool(args.load or args.copy_from or args.mirror or args.prune or args.normalize)
     name = args.names[0] if args.names else "MESH"
@@ -1047,8 +1073,10 @@ def cmd_skin(args: argparse.Namespace) -> int:
     others += [args.pin, args.width, args.inside, args.shift, args.check, args.hard, args.over]
     others.append(editing)
     if args.replay:
-        return skin_replay(args, name, [*others, args.free, args.bind, args.fix, args.fold])
-    if args.free and not (args.bind or args.fix or args.fold):
+        return skin_replay(
+            args, name, [*others, args.free, args.bind, args.fix, args.fold, args.helpers]
+        )
+    if args.free and not (args.bind or args.fix or args.fold or args.helpers):
         return skin_free(args, name, others)
     if args.hard and not args.copy_from:
         raise usage("--hard goes with --copy-from.", f"bmaya skin {name} --copy-from BODY")
@@ -1060,6 +1088,8 @@ def cmd_skin(args: argparse.Namespace) -> int:
         return skin_fold(args, name)
     if args.fix or args.bones or args.grow or args.pin:
         return skin_fix(args, name)
+    if args.helpers:
+        return skin_helpers(args, name, editing)
     if args.bend:
         return skin_bend(args, name, editing)
     if args.role or args.against:

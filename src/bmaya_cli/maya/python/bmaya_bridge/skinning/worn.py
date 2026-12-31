@@ -18,9 +18,9 @@ from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
+from bmaya_bridge.helperjoints import limited
 from bmaya_bridge.nearest import Hits, Surface
 from bmaya_bridge.skinning.fill import CRUMB, SAME_POINT, fill, steps
-from bmaya_bridge.skinning.soften import limited
 from bmaya_bridge.skinning.volume import facing_out, signed_volume
 from bmaya_bridge.wrapping.mesh import (
     Index,

@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import NamedTuple
 
 import numpy as np
@@ -26,11 +26,17 @@ SPREAD = 0.25
 FOLDED = 1.2
 """The same for an elbow, a knee, a wrist or an ankle after `--fold` with WIDTH."""
 WIDTH = "1,1"
+USUAL = 1.0
+"""A joint more in the game is worth it only for what is worse than on hand-made skins."""
 HOLDS = 0.1
+TWISTED = {"wrist": ("forearm", 0.06), "shoulder": ("arm", 0.3)}
+"""Where twist joints bring back what a roll takes: the bone they share it along, and how much of
+the skin there may be held from afar. With more, that skin does not go with them and creases."""
 SAMPLES = 200
 HOLDERS_SHOWN = 8
 
 
+SHAPE = "Add a shape for this pose"
 MOVE = "Move weight from {far} to {home}"
 BLEND = "Blend {one} and {other} wider"
 
@@ -38,8 +44,8 @@ BLEND = "Blend {one} and {other} wider"
 class Rule(NamedTuple):
     """`words` names bones as {far}, {home}, {one} and {other}. `mend` is the command that does
     it: "side" is --fix of that side of the joint, by the bones that hold skin round it, "spot"
-    --fix of the vertices, by the bone they belong to, "fold" --fold of the joint, "bind" --bind
-    for the whole mesh, "" none."""
+    --fix of the vertices, by the bone they belong to, "fold" --fold of the joint, "half" and
+    "twist" --helpers, "bind" --bind for the whole mesh, "" none."""
 
     words: str
     mend: str
@@ -64,11 +70,12 @@ RULES = {
     ("bulge", "joint"): Rule("Give {home} more of the weight, {other} less", "side"),
     ("crease", "joint"): Rule(BLEND, "side"),
     ("stretch", "joint"): Rule(BLEND, "side"),
-    ("crease", "deep bend"): Rule("Add a helper joint for the deep bend", ""),
+    ("crease", "deep bend"): Rule(SHAPE, ""),
     ("volume", "wide bend"): Rule("Narrow this bend", "fold"),
     ("volume", "flat"): Rule("Bind anew, or add a shape for this pose", "bind"),
-    ("volume", "joint"): Rule("Add a shape for this pose", ""),
-    ("volume", "roll"): Rule("Let a twist joint take part of the turn", ""),
+    ("volume", "thin bend"): Rule("Let a helper joint take half of the bend", "half"),
+    ("volume", "joint"): Rule(SHAPE, ""),
+    ("volume", "roll"): Rule("Let a twist joint take part of the turn", "twist"),
 }
 DEEP = ("elbow", "knee")
 BENDS = ("elbow", "knee", "wrist", "ankle")
@@ -171,9 +178,11 @@ def advise(
     rolled: bool,
     verts: list[int],
     pulls: list[tuple[int, float]],
+    missing: Collection[str],
 ) -> Advice:
     """`weights` has a column per joint of the body; `pulls` are the bones on `verts` with their
-    shares, as `bendcheck.pulls` gives them."""
+    shares, as `bendcheck.pulls` gives them. `missing` are the places where `--helpers` can put
+    a joint (`helperjoints.Helper.place`)."""
     spot = np.array(verts)
     homes, counts = np.unique(skin.home[spot], return_counts=True)
     nearest = [skin.segments[index].start for index in homes[np.argsort(-counts)]]
@@ -187,7 +196,7 @@ def advise(
     ]
     stranger = limb_of(skin.body, far[0][0]) if far else ""
     foreign = sum(share for _, share in far)
-    cause = cause_of(place, measure, score, rolled, foreign, stranger)
+    cause = cause_of(place, measure, score, rolled, foreign, stranger, missing)
     rule = RULES[measure, cause]
 
     one, other = most_on(skin, weights, spot)
@@ -215,6 +224,13 @@ def advise(
         holders = holders_in(skin, weights, near, limb_of_place(place))
     elif rule.mend == "fold":
         return Advice(rule.words, bones, command=f"--fold {place} --width {WIDTH}")
+    elif rule.mend == "half":
+        return Advice(rule.words, bones, command=f"--helpers {place.partition('_')[0]}")
+    elif rule.mend == "twist":
+        near = np.isin(np.arange(len(skin.points)), skin.places[place])
+        _, most = TWISTED[place.partition("_")[0]]
+        helps = score > USUAL and held_from_afar(skin, weights, near, place) <= most
+        return Advice(rule.words, bones, command="--helpers twist" if helps else "")
     else:
         return Advice(rule.words, bones, command="--bind" if rule.mend == "bind" else "")
     near[zone] = False
@@ -234,16 +250,27 @@ def most_on(skin: Skin, weights: np.ndarray, spot: np.ndarray) -> tuple[int, int
 
 
 def cause_of(
-    place: str, measure: str, score: float, rolled: bool, far: float, stranger: str
+    place: str,
+    measure: str,
+    score: float,
+    rolled: bool,
+    far: float,
+    stranger: str,
+    missing: Collection[str],
 ) -> str:
     """`far` is the weight of the bones that have no business there, `stranger` the limb of the
     first of them, "" for the trunk."""
     own = limb_of_place(place)
     if measure == "volume":
+        part, _, side = place.partition("_")
         if rolled and own:
-            return "roll"
-        if place.partition("_")[0] in BENDS:
-            return "wide bend" if score > FOLDED else "joint"
+            bone, _ = TWISTED.get(part, ("", 0.0))
+            return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
+        if part in BENDS:
+            if score > FOLDED:
+                return "wide bend"
+            helps = score > USUAL and part in DEEP and place in missing
+            return "thin bend" if helps else "joint"
         return "flat" if score > FLAT else "joint"
     near = stranger in ("", own)
     twin = not near and own[:3] == stranger[:3]

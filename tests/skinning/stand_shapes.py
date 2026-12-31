@@ -31,8 +31,6 @@ HAND_FINGERS = ("pinky", "ring", "middle", "index", "thumb")
 SIDES = {"l": 1.0, "r": -1.0}
 UP, AHEAD = np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0])
 ROOM = 5.0
-ALONG_ARM = 14.0
-"""How far from the shoulder an arm stops growing into the ribs: from there it only touches them."""
 
 
 @dataclass(frozen=True)
@@ -53,11 +51,14 @@ class Build:
     thigh: float
     knee: float
     ankle: float
+    along_ribs: float = 14.0
+    """How far from the shoulder the arm stops growing into the ribs: from there it only touches
+    them."""
 
 
 THIN = Build(8.5, 7.5, 9.0, 1.35, 0.0, 4.8, 4.4, 3.4, 2.5, 0.95, 6.6, 4.8, 3.4)
 USUAL = Build(10.0, 9.5, 11.0, 1.35, 1.0, 5.6, 5.6, 4.2, 2.9, 1.0, 8.0, 5.6, 3.9)
-HEAVY = Build(15.0, 16.0, 14.5, 1.25, 8.0, 7.0, 7.6, 5.8, 3.6, 1.05, 10.5, 7.5, 5.0)
+HEAVY = Build(15.0, 16.0, 14.5, 1.25, 8.0, 7.0, 7.6, 5.8, 3.6, 1.05, 10.5, 7.5, 5.0, 10.0)
 BLEND = 4.0
 WEB = 1.6
 """How round the skin is between two fingers. A sharper corner comes out as a pinched mesh."""
@@ -202,14 +203,14 @@ class Flesh:
         trunk = self.trunk(p)
         legs = {side: self.leg(p, side) for side in SIDES}
         arms = {side: self.arm(p, side) for side in SIDES}
+        along = self.build.along_ribs
         off = {
-            side: np.linalg.norm(p - self.at(f"upperarm_{side}"), axis=1) - ALONG_ARM
-            for side in SIDES
+            side: np.linalg.norm(p - self.at(f"upperarm_{side}"), axis=1) - along for side in SIDES
         }
         whole = trunk
         for side in SIDES:
             whole = np.minimum(whole, smin(trunk, legs[side], BLEND))
-            blend = BLEND * np.clip(-off[side] / ALONG_ARM, 0.02, 1.0)
+            blend = BLEND * np.clip(-off[side] / along, 0.02, 1.0)
             whole = np.minimum(whole, smin(trunk, arms[side], blend))
 
         crotch = self.at("thigh_l")[1] - self.build.thigh
