@@ -1,9 +1,13 @@
 ---
 id: TASK-75
 title: Задавать ширину и середину сгиба у сустава
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-25T13:18:31Z'
+updated_date: '2026-12-31T18:52:15Z'
+field_updated_at:
+  status: '2026-12-31T18:52:15.841Z'
+  content: '2026-12-31T18:52:15.842Z'
 labels:
   - skin
 milestone: m-7
@@ -20,6 +24,9 @@ ordinal: 72000
 workflow_history:
   - at: '2026-12-25T13:18:37Z'
     status: To Do
+  - at: '2026-12-31T18:52:15Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -36,3 +43,11 @@ workflow_history:
 - [ ] #4 Одни и те же настройки дают похожий сгиб на теле другого размера
 - [ ] #5 Ответ показывает числа этого сустава до и после
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Опция команды skin задаёт ширину перехода вверх и вниз, сдвиг середины, отдельно внешнюю и внутреннюю сторону, в долях радиуса конечности.
+2. Меняются только доли двух костей сустава.
+3. Ответ с числами сустава до и после.
+<!-- SECTION:PLAN:END -->
