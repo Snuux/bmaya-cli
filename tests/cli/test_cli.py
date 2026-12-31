@@ -243,3 +243,11 @@ def test_every_guessed_style_leads_to_a_real_one() -> None:
     choices = next(action.choices for action in views._actions if action.dest == "style")
     assert {*GUESSED_STYLES.values(), *STYLE_NAMES.values()} <= set(choices)
     assert not {*GUESSED_STYLES, *STYLE_NAMES} & set(choices)
+
+
+def test_a_target_of_the_same_size_is_neither_sized_nor_left_where_it_is(
+    home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for option in (["--scale", "2"], ["--in-place"], ["--flip"]):
+        assert main(["wrap", "body", "scan", "--same-size", *option]) == 2
+        assert "bmaya wrap body scan --same-size" in capsys.readouterr().err

@@ -71,7 +71,8 @@ class Fit:
     flipped: Similarity
     how: str = "standing"
     """standing: sized to the base's height and stood on its floor; part: found by its shape, the
-    size free; points: by the set points; given: left where it was."""
+    size free; points: by the set points; given: left where it was; aside: only moved, its size and
+    turn are the base's."""
     misfit: float | None = None
     """How far base and target are off each other as placed, 0 to 1 (`partplace.Measured`)."""
     clear: float | None = None
@@ -139,6 +140,17 @@ def stand(points: Points, base: Points, up: int, scale: float) -> Similarity:
     offset = (base_lo + base_hi) / 2 - s * (lo + hi) / 2
     offset[up] = base_lo[up] - s * lo[up]
     return Similarity(s, np.eye(3), offset)
+
+
+def aside(base: Mesh, target: Mesh, up: int, samples: int = 4000) -> Similarity:
+    """The target only moved, neither turned nor sized: onto the base's floor, then across it until
+    the surfaces sit on each other."""
+    bp, bn, _ = sample_surface(base, samples, seed=1)
+    tp, tn, _ = sample_surface(target, samples, seed=2)
+    middle = 0.5 * (base.points.min(axis=0) + base.points.max(axis=0))
+    middle -= 0.5 * (target.points.min(axis=0) + target.points.max(axis=0))
+    middle[up] = base.points[:, up].min() - target.points[:, up].min()
+    return _slide(Similarity(1.0, np.eye(3), middle), bp, bn, tp, tn, cKDTree(bp), up)
 
 
 SPREAD = 0.05

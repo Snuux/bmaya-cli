@@ -13,8 +13,9 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, fit
+from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, aside, fit
 from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
+from bmaya_bridge.wrapping.cutends import Differ, differ, only_aside
 from bmaya_bridge.wrapping.landmarks import hints
 from bmaya_bridge.wrapping.lay import lay
 from bmaya_bridge.wrapping.lines import Line
@@ -40,6 +41,8 @@ class Placement:
     """The same with them. An eyeball is no bigger than a speck: it says where the eye is, and
     the eyeball of the base goes onto it."""
     fit: Fit
+    ends: Differ | None = None
+    """How the end the target was cut off at came to lie to the base's."""
 
     def summary(self) -> dict[str, Any]:
         fit, t = self.fit, self.fit.transform
@@ -55,6 +58,11 @@ class Placement:
             out["misfit"] = round(fit.misfit, 3)
         if fit.clear is not None:
             out["clear"] = round(fit.clear, 2)
+        if self.ends is not None:
+            out["cut_end"] = {
+                "size": round(self.ends.size, 3),
+                "degrees": round(self.ends.turn, 1),
+            }
         if fit.others:
             out["candidates"] = [
                 {
@@ -98,6 +106,7 @@ def place(
     target_marks: Points | None = None,
     transform: Similarity | None = None,
     onto: NDArray[np.bool_] | None = None,
+    same_size: bool = False,
 ) -> Placement:
     """Clean the target and bring it into the base's frame.
 
@@ -106,7 +115,9 @@ def place(
     the size free, and `scale` then makes the target bigger about the middle of the base. `flip`
     takes the other facing when the report says front and back fit alike. `transform` skips the
     search and uses the given placement as is. `onto` names the vertices of the target that take
-    part; the rest is left out for good.
+    part; the rest is left out for good. `same_size` only moves the target: a figure that crouches
+    is lower than the base and would be sized up. A target cut off at the same end as the base, in
+    the same size and turn, tells by itself that it only stands elsewhere.
     """
     if onto is not None:
         named = onto[target.triangles].all(axis=1)
@@ -118,6 +129,11 @@ def place(
     if transform is not None:
         check_near(base, ready.moved(transform.apply(ready.points)))
         chosen = Fit(transform, 0.0, False, transform, "given")
+    elif same_size:
+        move = only_aside(base, ready) or aside(base, ready, up)
+        chosen = Fit(move, 0.0, False, move, "aside")
+    elif scale == 1.0 and not flip and (move := only_aside(base, ready)):
+        chosen = Fit(move, 0.0, False, move, "aside")
     else:
         base_marks = marks.on(base.points) if marks is not None else None
         chosen = fit(
@@ -127,7 +143,9 @@ def place(
         if flip:
             chosen = replace(chosen, transform=chosen.flipped, flipped=chosen.transform)
     whole = whole.moved(chosen.transform.apply(whole.points))
-    return Placement(without_specks(whole), whole, chosen)
+    placed_target = without_specks(whole)
+    ends = differ(base, placed_target) if chosen.how == "standing" else None
+    return Placement(placed_target, whole, chosen, ends)
 
 
 def check_near(base: Mesh, target: Mesh) -> None:
@@ -156,6 +174,7 @@ def run(
     progress: Progress | None = None,
     morph: bool = False,
     onto: NDArray[np.bool_] | None = None,
+    same_size: bool = False,
 ) -> Result:
     """Place the target, lay the base onto it and measure the result.
 
@@ -171,7 +190,9 @@ def run(
     """
     started = time.perf_counter()
     target_marks = marks.targets if marks is not None else None
-    placement = place(base.mesh, target, up, scale, flip, marks, target_marks, transform, onto)
+    placement = place(
+        base.mesh, target, up, scale, flip, marks, target_marks, transform, onto, same_size
+    )
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)
