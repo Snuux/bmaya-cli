@@ -915,6 +915,60 @@ def test_diff_draws_the_moves_or_says_why_not(
     capsys.readouterr()
 
 
+def test_diff_saves_the_skin_of_a_scene_and_compares_another(
+    home: Path,
+    make_bridge: BridgeFactory,
+    capsys: Output,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    handlers = {**echo("save_skin_poses"), **echo("compare_skin_poses")}
+    one_maya(home, make_bridge, handlers)
+    path = str(tmp_path / "old.npz").replace("\\", "/")
+    _, out, _ = run(
+        capsys,
+        "diff",
+        "--save",
+        "old.npz",
+        "--clip",
+        "walk,run",
+        "--row",
+        "a.tx=1",
+        "--row",
+        "b.tx=2",
+    )
+    assert out["got"] == {
+        "names": "",
+        "path": path,
+        "frames": "",
+        "clip": "walk,run",
+        "poses": ["a.tx=1", "b.tx=2"],
+    }
+    _, out, _ = run(capsys, "diff", "body", "--against", "old.npz", "--limit", "3")
+    assert out["got"] == {"names": "body", "path": path, "limit": 3, "image": False, "max_size": 0}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("diff",),
+        ("diff", "body", "--frames", "0:3"),
+        ("diff", "body", "--row", "a.tx=1"),
+        ("diff", "body", "--save", "old.json"),
+        ("diff", "body", "--save", "old.npz", "-o", "x.png"),
+        ("diff", "body", "--save", "old.npz", "--mark"),
+        ("diff", "body", "--against", "old.npz", "--clip", "walk"),
+        ("diff", "body", "--against", "old.npz", "--with", "a.tx=1"),
+        ("diff", "body", "--against", "old.npz", "--views", "front"),
+    ],
+)
+def test_diff_refuses_flags_that_do_not_go_together(argv: tuple[str, ...], capsys: Output) -> None:
+    code, _, err = run(capsys, *argv)
+    assert code == 2
+    assert "hint: bmaya diff" in err
+
+
 def test_clip_lists_or_edits(home: Path, make_bridge: BridgeFactory, capsys: Output) -> None:
     bridge = one_maya(home, make_bridge, {**echo("get_clips"), **echo("edit_clip")})
     assert run(capsys, "clip")[1] == {"got": {"name": "", "limit": 0}}

@@ -881,7 +881,7 @@ def build_parser() -> argparse.ArgumentParser:
     diff = add(
         "diff",
         "cmd_diff",
-        "show what an edit changed in a mesh: counts, size, moved vertices",
+        "what an edit changed in a mesh, or in the skin of a whole scene (--save)",
         "Compares a mesh with how it was at `bmaya diff NAME --mark`: vertex, triangle and\n"
         "face counts, size, surface area and volume before and after. When the topology is\n"
         "the same it also says how many vertices moved, how far, and the box they are in,\n"
@@ -896,19 +896,56 @@ def build_parser() -> argparse.ArgumentParser:
         "the moves everywhere else, so an edit meant for one part that reached the rest shows\n"
         "as a count. A zone is a joint (the vertices it and the joints below it move by half or\n"
         "more; thigh_l=0.2 for another share), vertex numbers (vtx:0:20,45), a ball around a node\n"
-        "(near:knee_l:5, radius in scene units), or several joined with +.",
+        "(near:knee_l:5, radius in scene units), or several joined with +.\n\n"
+        "Two scenes: --save FILE.npz writes where the skin is in this scene, over the frames of\n"
+        "--clip A,B or --frames and in every held pose of --row, for the meshes named or all\n"
+        "visible ones. In the other scene --against FILE.npz takes the same frames and poses and\n"
+        "compares every mesh with the one of the same name: vertex by vertex, or surface to\n"
+        "surface when the faces differ. `worst` lists the places that are off, worst first:\n"
+        "the mesh, the pose, the distance, the vertex, the joint that moves it most (`near`) and\n"
+        "its `parent` when that changed. `clips` says when a clip stands on other frames here.\n"
+        "-o draws the worst places in both scenes from one camera. Use it after a rig\n"
+        "edit: joints that match do not mean that the skin does.",
         examples(
             "bmaya diff crate --mark        # before the edit",
             "bmaya diff crate               # after it",
             "bmaya diff crate -o moved.png --views front,top",
             "bmaya diff crate --against crate_backup",
             "bmaya diff body --zone breast_l+breast_r   # did the edit stay on the chest?",
+            "bmaya diff --clip walk,run --save before.npz    # in the scene before the rig edit",
+            "bmaya diff --against before.npz -o worst.png    # in the scene after it",
+            'bmaya diff body --row "leg_l_ctrl.ty=40" --row "leg_l_ctrl.tz=60" --save poses.npz',
         ),
     )
-    diff.add_argument("name", help="the mesh")
+    diff.add_argument(
+        "name",
+        nargs="?",
+        default="",
+        help="the mesh; with a file of poses also A,B or none for all visible ones",
+    )
     diff.add_argument("--mark", action="store_true", help="remember the mesh as it is now")
     diff.add_argument(
-        "--against", default="", metavar="OTHER", help="compare with this mesh instead of the mark"
+        "--against",
+        default="",
+        metavar="OTHER",
+        help="compare with this mesh instead of the mark, or with a FILE.npz of --save",
+    )
+    diff.add_argument(
+        "--save",
+        default="",
+        metavar="FILE.npz",
+        help="write the skin over the poses, to compare another scene with",
+    )
+    add_frames(diff, "with --save: these frames")
+    diff.add_argument(
+        "--row",
+        action="append",
+        default=[],
+        metavar="POSE",
+        help='with --save: a pose with these values held, "leg_l_ctrl.ty=40 cog.ty=-10"; repeat',
+    )
+    diff.add_argument(
+        "--limit", type=int, default=0, help="places to list with --against (default 10)"
     )
     diff.add_argument(
         "-o", "--output", default="", metavar="FILE", help="draw the moves into this PNG"
