@@ -106,12 +106,17 @@ def test_relief_between_the_vertices_is_coarse_and_a_part_left_out_is_uncovered(
     folded = Surface(Mesh.of(np.stack([x.ravel(), y.ravel(), waves.ravel()], axis=1), triangles))
     tent = 0.3 * np.maximum(0.0, 1.0 - np.maximum(np.abs(x), np.abs(y)) / 0.3)
     grown = Surface(Mesh.of(np.stack([x.ravel(), y.ravel(), tent.ravel()], axis=1), triangles))
+    both = np.maximum(waves, tent)
+    grown_folds = Surface(
+        Mesh.of(np.stack([x.ravel(), y.ravel(), both.ravel()], axis=1), triangles)
+    )
 
     def kinds(target: Surface) -> set[str]:
         return {problem["kind"] for problem in measure(base, flat, target).problems}
 
     assert "coarse" in kinds(folded) and "uncovered" not in kinds(folded)
     assert "uncovered" in kinds(grown) and "coarse" not in kinds(grown)
+    assert "uncovered" in kinds(grown_folds) and "coarse" not in kinds(grown_folds)
 
 
 def test_a_hem_that_stops_short_of_the_hem_of_the_target_is_a_problem() -> None:

@@ -26,6 +26,11 @@ ADVICE = {
         "they were laid as pieces of one skin. Points do not help: wrap a BASE made as one "
         "shell, or cut TARGET into the same parts first."
     ),
+    "coarse": (
+        "TARGET has folds smaller than the polygons of BASE at these spots and does not fit this "
+        "BASE there: the vertices lie on it, the polygons between them cannot. Points do not help, "
+        "nor against the other problems there: subdivide BASE, or wrap onto a smoothed TARGET."
+    ),
     "mark": (
         "The wrap could not reach {marks}: the landing is off TARGET's skin or fights the points "
         "around it. `bmaya wrap {pair} --points -o pairs.png` shows it; move it with --set or "
@@ -46,11 +51,6 @@ ADVICE = {
         "TARGET goes on where BASE did not follow. A part of the shape: {pin}, at its end. "
         "Something BASE has no polygons for (hair, a prop, clothes): delete it from TARGET, or "
         "let it be."
-    ),
-    "coarse": (
-        "TARGET has folds smaller than the polygons of BASE: the vertices lie on it and the "
-        "polygons between them cannot. Points do not help: subdivide BASE there, or wrap onto a "
-        "smoothed TARGET."
     ),
     "flipped": (
         "A part of BASE went onto the wrong side of TARGET, or fingers went to the wrong ones. "
