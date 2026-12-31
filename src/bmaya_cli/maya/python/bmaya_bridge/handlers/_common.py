@@ -245,6 +245,16 @@ def scene_kept() -> Iterator[None]:
             cmds.file(modified=False)
 
 
+def top_joint(node: str) -> str:
+    """The highest joint at or above the node, past plain transforms in between; "" for none."""
+    top = ""
+    while node:
+        if cmds.nodeType(node) == "joint":
+            top = node
+        node = node.rpartition("|")[0]
+    return top
+
+
 def is_default_camera(node: str) -> bool:
     shapes = cmds.listRelatives(node, shapes=True, type="camera", fullPath=True) or []
     if cmds.nodeType(node) == "camera":

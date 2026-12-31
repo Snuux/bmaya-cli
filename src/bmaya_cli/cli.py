@@ -1451,7 +1451,17 @@ def build_parser() -> argparse.ArgumentParser:
         "rotate order and keys. Then IK handles with their pole and driver, constraints,\n"
         "switch attributes (like ik that drive ikBlend, visibility or constraint weights)\n"
         "and character sets.\n"
-        "Without a root it looks at the whole scene.\n"
+        "Without a root it looks at the whole scene. --limit N lists N of everything.\n"
+        "`issues` comes first: the end of an IK chain that a constraint moves as well, and where\n"
+        "left and right differ in what drives a joint or an IK handle or in what can be keyed.\n"
+        "`handover` is what is left to do before somebody animates the rig:\n"
+        "  master           the control that takes all others along; without one `no_master`\n"
+        "                   lists those that stand side by side\n"
+        "  not_at_zero      controls without keys that have a value on some channel\n"
+        "  scaled           nodes with a scale other than 1\n"
+        "  unlocked         on how many controls scale and visibility can be keyed\n"
+        "  dead_attributes  added attributes that drive nothing\n"
+        "  inside_the_mesh  controls whose curve is inside the skin all round\n"
         "\n"
         "--limits moves every control that bends a limb and measures the joints. An IK control\n"
         "goes 1.3 lengths of the limb along each world axis (`+y`) and to where the limb is well\n"
@@ -1472,7 +1482,7 @@ def build_parser() -> argparse.ArgumentParser:
         "The scene comes back as it was, keys included.",
         examples(
             "bmaya rig",
-            "bmaya rig rig_ctrls",
+            "bmaya rig rig_ctrls --limit 200",
             'bmaya rig "|hunter"',
             "bmaya rig hunter --limits -o limits.png   # the worst places on one sheet",
             "bmaya rig hunter --limits --controls hand_l_ctrl,cog_ctrl",
@@ -1486,7 +1496,12 @@ def build_parser() -> argparse.ArgumentParser:
     rig.add_argument(
         "--controls", default="", metavar="A,B", help="with --limits: test these controls only"
     )
-    rig.add_argument("--limit", type=int, default=0, help="failures to list (default 10)")
+    rig.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="entries to list of everything; with --limits: failures (default 10)",
+    )
     rig.add_argument(
         "-o",
         "--output",
@@ -1798,6 +1813,9 @@ def build_parser() -> argparse.ArgumentParser:
         "height range and peak speed, plus problems with their measurements:\n"
         "  pop, flip       a jump in one frame, far above the motion around it\n"
         "  loop_pose/speed with --loop: the last frame does not repeat the first\n"
+        "  bone_length     a joint slides on its parent, so the bone goes from `min` to `max`;\n"
+        "                  `why` says what moves it. Limbs that stretch as a whole, hips, props\n"
+        "                  and twist joints are left out\n"
         "  foot_slide      with --contacts: a foot slips while its sole is on the ground; `slide`\n"
         "                  is how far\n"
         "  below_ground    with --contacts: a node under --ground (default 0)\n"

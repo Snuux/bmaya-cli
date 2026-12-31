@@ -6,7 +6,7 @@ from typing import Any, NamedTuple
 
 from maya import cmds
 
-from bmaya_bridge import framespec, motioncheck, motioncompare, motionlayout
+from bmaya_bridge import bonecheck, framespec, motioncheck, motioncompare, motionlayout
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _motionagainst,
@@ -31,7 +31,7 @@ from bmaya_bridge.handlers._common import (
     text_param,
     unit_per_cm,
 )
-from bmaya_bridge.handlers._drivers import driver_curves
+from bmaya_bridge.handlers._drivers import driver_curves, driver_of
 from bmaya_bridge.handlers._motionreport import Measured
 from bmaya_bridge.handlers._timeline import clips, resolve_frames
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
@@ -50,6 +50,7 @@ ORDER = (
     "pop",
     "loop_pose",
     "loop_speed",
+    "bone_length",
     "foot_slide",
     "below_ground",
     "euler_jump",
@@ -326,6 +327,37 @@ def animation_range() -> tuple[float, float]:
     )
 
 
+def bone_issues(
+    groups: list[_motionreport.Group],
+    nodes: list[str],
+    tracks: dict[str, motioncheck.Track],
+    setup: motioncheck.Setup,
+) -> list[dict[str, Any]]:
+    """Joints that slide on their parents. One that only a scale over it moves is left out."""
+    found = []
+    for group in groups:
+        if not group.loose:
+            joints = {
+                path: up for path, up in group.parents.items() if _motionreport.is_joint(path)
+            }
+            found += bonecheck.slides(joints, tracks, setup.size)
+    found = [each for each in found if each.bone.joint in nodes]
+    if not found:
+        return []
+    plugs = [f"{each.bone.joint}.translate{axis}" for each in found for axis in "XYZ"]
+    with scene_kept():
+        values = _sampling.sample_plugs(plugs, setup.frames, _sampling.deadline_after())
+    issues = []
+    for index, each in enumerate(found):
+        places = zip(*values[index * 3 : index * 3 + 3], strict=True)
+        if not bonecheck.slid([math.hypot(*place) / setup.unit for place in places], setup.size):
+            continue
+        driver = driver_of(each.bone.joint, "translate")
+        why = f"moved by {driver}" if driver else "its translate has keys"
+        issues.append(bonecheck.issue_of(each, tracks, setup, why))
+    return issues
+
+
 def head(
     setup: motioncheck.Setup, clip: str, step: float, near: list[tuple[float, float]]
 ) -> dict[str, Any]:
@@ -456,6 +488,7 @@ def get_motion(params: dict[str, Any]) -> dict[str, Any]:
         if contacts:
             result["contacts"] = found.pop("contacts")
         issues.extend(motioncheck.pop_issues(shown, setup))
+        issues.extend(bone_issues(groups, nodes, tracks, setup))
         issues.extend(measured.slides)
         issues.extend(motioncheck.sunk_issues([tracks[path] for path in contacts], setup, ground))
         if loop:

@@ -335,7 +335,7 @@ def cause(trouble: Trouble, finder: Finder) -> str:
     find, part = trouble.find, trouble.part
     path = finder.skeleton.paths[part.joints[find.joint]]
     if find.what == PULLED:
-        driver = driver_of(path, "translate")
+        driver = _drivers.driver_of(path, "translate")
         return f"moved by {driver}" if driver else ""
     pole = crossed_pole(trouble, finder)
     if pole:
@@ -344,25 +344,14 @@ def cause(trouble: Trouble, finder: Finder) -> str:
     handle = finder.handles.get(top)
     if handle:
         for channel in ("twist", "poleVector"):
-            driver = driver_of(handle.path, channel)
+            driver = _drivers.driver_of(handle.path, channel)
             if driver and "poleVectorConstraint" not in driver:
                 return f"{channel} of {display_name(handle.path)} is set by {driver}"
     over = int(part.limb.parents[find.joint])
     for joint in (path, finder.skeleton.paths[part.joints[over]] if over >= 0 else ""):
-        driver = driver_of(joint, "rotate") if joint else ""
+        driver = _drivers.driver_of(joint, "rotate") if joint else ""
         if driver:
             return f"{display_name(joint)} is turned by {driver}"
-    return ""
-
-
-def driver_of(path: str, kind: str) -> str:
-    for plug in (f"{path}.{kind}", *(f"{path}.{kind}{axis}" for axis in "XYZ")):
-        found = _drivers.describe(plug) if cmds.objExists(plug) else None
-        if found and found["kind"] != "keys":
-            text = _drivers.said(found)
-            if found["kind"] == "constraint":
-                text += " to " + few(found["targets"], 3)
-            return text
     return ""
 
 

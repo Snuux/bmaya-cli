@@ -8,6 +8,7 @@ SET_HINT = (
     "Write each as NODE.ATTR=VALUE: thigh_l.rx=90, hips.t=0,10,0 for the three values of a "
     "vector, body_blendShape.arm_up=1, a light's .visibility=off, an enum by its name."
 )
+ROW_LABEL = 72
 WORDS = {"true": True, "on": True, "yes": True, "false": False, "off": False, "no": False}
 
 
@@ -48,6 +49,27 @@ def parse_sets(items: list[str]) -> list[tuple[str, object]]:
             order.append(plug)
         values[plug] = parse_value(text)
     return [(plug, values[plug]) for plug in order]
+
+
+def row_labels(texts: list[str]) -> list[str]:
+    """What tells the rows of one sheet apart: without the items all of them hold, and cut in the
+    middle, so that the first control keeps its name."""
+    rows = [text.split() for text in texts]
+    shared = set(rows[0]).intersection(*rows[1:]) if len(rows) > 1 else set()
+    own = [[item for item in row if item not in shared] for row in rows]
+    if not all(own):
+        own = rows
+    return [cut_middle(" ".join(row) or "as is") for row in own]
+
+
+def cut_middle(text: str) -> str:
+    """Whole items go from the middle: half a number would read as another one."""
+    items = text.split()
+    kept = len(items)
+    while len(text) > ROW_LABEL and kept > 2:
+        kept -= 1
+        text = " ".join([*items[: (kept + 1) // 2], "...", *items[-(kept // 2) :]])
+    return text
 
 
 def parse_row(text: str) -> list[tuple[str, object]]:

@@ -67,6 +67,7 @@ WORDS = {
     "pop": ("Pop", ""),
     "loop_pose": ("Loop seam", "ends {move} {unit} and {turn}° away from its start"),
     "loop_speed": ("Loop speed", "ends at {speed_in} {unit}/s, starts at {speed_out} {unit}/s"),
+    "bone_length": ("Bone length", "{min} to {max} {unit}, {why}"),
     "foot_slide": ("Foot slide", "slides {slide} {unit} while planted"),
     "below_ground": ("Below ground", "{depth} {unit} under the ground"),
     "euler_jump": ("Euler jump", "{attr} jumps {delta}° between two keys"),

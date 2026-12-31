@@ -12,7 +12,7 @@ import maya.api.OpenMaya as om
 from maya import cmds
 
 from bmaya_bridge import gait, motionreport
-from bmaya_bridge.handlers._common import listing, rnd, unit_per_cm, written
+from bmaya_bridge.handlers._common import listing, rnd, top_joint, unit_per_cm, written
 from bmaya_bridge.handlers._sampling import pose_of
 from bmaya_bridge.handlers.bones import bind_matrices, joints_below, world_matrix
 from bmaya_bridge.jointmotion import (
@@ -75,16 +75,6 @@ def dag_parent(node: str) -> str:
 
 def is_joint(node: str) -> bool:
     return cmds.nodeType(node) == "joint"
-
-
-def top_joint(node: str) -> str:
-    """The highest joint at or above the node, past plain transforms in between; "" for none."""
-    top = ""
-    while node:
-        if is_joint(node):
-            top = node
-        node = dag_parent(node)
-    return top
 
 
 def turned_by_something(node: str) -> bool:

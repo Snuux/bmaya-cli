@@ -133,7 +133,9 @@ def test_simple_commands_map_their_arguments(
     }
     assert run(capsys, "audit", "--symmetry", "x")[1] == {"got": {"names": "", "symmetry": "x"}}
     assert run(capsys, "anim")[1] == {"got": {"name": ""}}
-    assert run(capsys, "rig", "rig_ctrls")[1] == {"got": {"root": "rig_ctrls"}}
+    assert run(capsys, "rig", "rig_ctrls")[1] == {"got": {"root": "rig_ctrls", "limit": 0}}
+    listed = run(capsys, "rig", "rig_ctrls", "--limit", "90")[1]
+    assert listed == {"got": {"root": "rig_ctrls", "limit": 90}}
     assert run(capsys, "undo")[1] == {"got": {"steps": 1, "force": False}}
     assert run(capsys, "undo", "3", "--force")[1] == {"got": {"steps": 3, "force": True}}
 

@@ -4,15 +4,18 @@ from typing import Any
 
 from maya import cmds
 
+from bmaya_bridge.handlers import _rigcheck
 from bmaya_bridge.handlers._common import (
     display_name,
     frame,
+    int_param,
     is_default_camera,
     key_times,
     listing,
     resolve,
     rnd,
     text_param,
+    top_joint,
 )
 from bmaya_bridge.handlers.animation import TIME_CURVE_TYPES
 
@@ -354,7 +357,34 @@ def character_sets() -> list[dict[str, Any]]:
     return result
 
 
+def moved_nodes(nodes: list[str], scope: set[str]) -> list[str]:
+    """The joints and the IK handles of the rig, also those that hang outside of its root."""
+    found = [node for node in nodes if cmds.nodeType(node) in ("joint", "ikHandle")]
+    if scope:
+        for constraint in cmds.ls(type="constraint", long=True) or []:
+            node = constrained_node(constraint)
+            if node and touches(scope, constraint_targets(constraint, node)):
+                found.append(node)
+        for handle in cmds.ls(type="ikHandle", long=True) or []:
+            joints = cmds.ikHandle(handle, query=True, jointList=True) or []
+            chain = cmds.ls(joints, long=True)
+            if handle in found or touches(scope, chain):
+                found += [handle, *chain]
+    for top in {top_joint(node) for node in found if node not in scope} - {""}:
+        found += [top, *(cmds.listRelatives(top, allDescendents=True, fullPath=True) or [])]
+    kept = [node for node in found if cmds.nodeType(node) in ("joint", "ikHandle")]
+    return list(dict.fromkeys(kept))
+
+
+def stands_off_zero(node: str) -> bool:
+    """A control without keys that is not where it was made: some channel has another value."""
+    free = cmds.listAttr(node, keyable=True, unlocked=True) or []
+    free = [attr for attr in free if not is_driven(node, attr)]
+    return bool(changed_values(node, free)) and not key_curves(node)
+
+
 def get_rig_info(params: dict[str, Any]) -> dict[str, Any]:
+    asked = int_param(params, "limit", 0, 0, 5000)
     name = text_param(params, "root")
     root = resolve(name) if name else ""
     nodes = scope_of(root)
@@ -366,15 +396,31 @@ def get_rig_info(params: dict[str, Any]) -> dict[str, Any]:
         result["root"] = display_name(root)
     result["kind"] = kind
     chains = ik_chains()
-    entries = [control_entry(node, chains) for node in controls[:CONTROL_LIMIT]]
-    result["controls"] = {**listing(entries, CONTROL_LIMIT), "total": len(controls)}
+    entries = [control_entry(node, chains) for node in controls[: asked or CONTROL_LIMIT]]
+    moved = moved_nodes(nodes, scope)
+    curves = [node for node in controls if has_curve_shape(node)]
+    issues = _rigcheck.looped_ends(set(moved)) if moved else []
+    result["issues"] = issues + _rigcheck.side_issues(moved, curves, chains)
+    if curves:
+        unposed = [display_name(node) for node in curves if stands_off_zero(node)]
+        joints = [node for node in moved if cmds.nodeType(node) == "joint"]
+        result["handover"] = _rigcheck.handover(curves, nodes, joints, unposed)
+    result["controls"] = {**listing(entries, asked or CONTROL_LIMIT), "total": len(controls)}
     sections = {
         "ik": (ik_entries(scope), IK_LIMIT),
         "constraints": (constraint_entries(scope), CONSTRAINT_LIMIT),
-        "switches": (switch_entries(controls[:CONTROL_LIMIT]), SWITCH_LIMIT),
+        "switches": (switch_entries(controls[: asked or CONTROL_LIMIT]), SWITCH_LIMIT),
         "character_sets": (character_sets(), SET_LIMIT),
     }
     for key, (items, limit) in sections.items():
         if items:
-            result[key] = listing(items, limit)
+            result[key] = listing(items, asked or limit)
+    cut = [part["total"] for part in result.values() if is_cut(part)]
+    if cut:
+        call = " ".join(["bmaya rig", *([result["root"]] if root else [])])
+        result["next"] = f"`{call} --limit {max(cut)}` lists everything."
     return result
+
+
+def is_cut(part: object) -> bool:
+    return isinstance(part, dict) and part.get("shown", 0) < part.get("total", 0)
