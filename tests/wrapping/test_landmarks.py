@@ -116,10 +116,11 @@ def test_a_curled_finger_keeps_its_name() -> None:
 
     found = match(Reading(base), Reading(target), "hands")
 
-    ends = curl(fingertips(), bent)
+    ends, moved = curl(fingertips(), bent), curl(points, bent)
     for name, end in zip(NAMES, ends):  # noqa: B905
         pair = found.pairs[f"{name}_tip"]
         assert np.linalg.norm(pair.target - end) < 0.035 * 0.19, name
+        assert np.linalg.norm(pair.target - moved[pair.base]) < 0.022 * 0.19, name
 
 
 def test_only_a_hand_alone_leads_a_wrap_without_points() -> None:
