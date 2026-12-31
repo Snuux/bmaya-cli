@@ -31,6 +31,8 @@ from bmaya_bridge.ownership import LaunchedWindow
 
 SELECTION_LIMIT = 20
 CHILDREN_LIMIT = 20
+SET_NODES_LIMIT = 5
+SET_KINDS = {"f": "faces", "vtx": "vertices", "e": "edges"}
 HISTORY_LIMIT = 15
 ANIM_LIMIT = 40
 MAX_UNDO_STEPS = 50
@@ -181,7 +183,49 @@ def get_scene_info(params: dict[str, Any]) -> dict[str, Any]:
     result["nodes"] = [node_entry(node) for node in nodes[:limit]]
     result["shown"] = min(len(nodes), limit)
     result["total"] = len(nodes)
+    sets = [] if node_type else user_sets(query)
+    if sets:
+        result["sets"] = listing([set_entry(name) for name in sets[:limit]], limit)
+        result["sets"]["total"] = len(sets)
     return result
+
+
+def user_sets(query: str) -> list[str]:
+    """The object sets somebody made: not Maya's default ones, not the shading groups, not
+    the sets of deformers or of an isolated view."""
+    pattern = query if any(c in query for c in "*?") else f"*{query}*"
+    if query:
+        found = cmds.ls(pattern, exactType="objectSet", recursive=True)
+    else:
+        found = cmds.ls(exactType="objectSet")
+    defaults = set(cmds.ls(defaultNodes=True) or [])
+    return sorted(
+        name
+        for name in found or []
+        if name not in defaults
+        and not name.endswith("ViewSelectedSet")
+        and not cmds.listConnections(name + ".usedBy")
+    )
+
+
+def set_entry(name: str) -> dict[str, Any]:
+    """How many members a set has, of what, and on which nodes."""
+    count = 0
+    kinds: set[str] = set()
+    nodes: dict[str, None] = {}
+    for member in cmds.sets(name, query=True) or []:
+        node, _, component = member.partition(".")
+        nodes[node] = None
+        kinds.add(SET_KINDS.get(component.partition("[")[0], "components" if component else ""))
+        size = 1
+        for first, last in re.findall(r"\[(\d+)(?::(\d+))?\]", component):
+            size *= int(last or first) - int(first) + 1
+        count += size
+    entry: dict[str, Any] = {"name": name, "count": count}
+    if kinds:
+        entry["of"] = (kinds.pop() or "objects") if len(kinds) == 1 else "mixed"
+        entry["on"] = listing(list(nodes), SET_NODES_LIMIT)
+    return entry
 
 
 def transform_info(path: str) -> dict[str, Any]:
@@ -687,5 +731,5 @@ def undo(params: dict[str, Any]) -> dict[str, Any]:
         result["queue_empty"] = True
     top = cmds.undoInfo(query=True, undoName=True)
     if top:
-        result["next"] = top
+        result["top"] = top
     return result

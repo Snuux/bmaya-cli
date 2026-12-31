@@ -3,9 +3,14 @@ from __future__ import annotations
 import argparse
 import contextlib
 import io
+import os
 import queue
+import struct
 import sys
+import tempfile
 import threading
+import time
+import zlib
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -13,6 +18,19 @@ from bmaya_bridge import registry
 from bmaya_bridge.errors import BridgeError, attach_stdout
 from bmaya_bridge.journal import Journal
 from bmaya_bridge.server import BridgeServer
+
+
+def chunk(kind: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(kind + data)
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+
+ONE_PIXEL = (
+    b"\x89PNG\r\n\x1a\n"
+    + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+    + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff"))
+    + chunk(b"IEND", b"")
+)
 
 
 class MainThread:
@@ -58,6 +76,13 @@ def make_commands(scene: str) -> dict[str, Callable[[dict[str, Any]], dict[str, 
     def undo(params: dict[str, Any]) -> dict[str, Any]:
         return {"undone": 0, "queue_empty": True}
 
+    def get_model_views(params: dict[str, Any]) -> dict[str, Any]:
+        time.sleep(2.5)
+        handle, path = tempfile.mkstemp(suffix=".png")
+        os.write(handle, ONE_PIXEL)
+        os.close(handle)
+        return {"path": path, "width": 1, "height": 1}
+
     def stop(params: dict[str, Any]) -> dict[str, Any]:
         return {"stopped": True}
 
@@ -66,6 +91,7 @@ def make_commands(scene: str) -> dict[str, Callable[[dict[str, Any]], dict[str, 
         "get_object_info": get_object_info,
         "execute_maya_code": execute_maya_code,
         "undo": undo,
+        "get_model_views": get_model_views,
         "stop": stop,
     }
 

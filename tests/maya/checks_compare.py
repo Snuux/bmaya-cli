@@ -255,6 +255,49 @@ def check_diff_span() -> str:
     return "a spike beside a strip that is all off is reported as wide as the spike"
 
 
+def check_worst_names_one_place() -> str:
+    """`vertex_off` is how far the named vertex is from `at`, where the distance is measured."""
+    new, source = ball("off_new"), ball("off_source")
+    try:
+        cmds.polyTriangulate(source, ch=False)
+        dent = f"{source}.vtx[{vertex_near(source, NEW_DENT)}]"
+        cmds.move(0, -1, 0, dent, relative=True)
+        reply = call("diff_mesh", name=new, against=source)
+        for row in reply["worst"]["items"]:
+            vertex = cmds.xform(f"{new}.vtx[{row['vertex']}]", query=True, ws=True, t=True)
+            apart = float(np.linalg.norm(np.subtract(vertex, row["at"])))
+            assert abs(apart - row["vertex_off"]) < 0.02, (row, apart)
+            said = f"vertex {row['vertex']}"
+            said = f"{row['vertex_off']} cm from {said}" if row["vertex_off"] else f"at {said}"
+            assert any(said in issue for issue in reply["issues"]), (said, reply["issues"])
+    finally:
+        cmds.delete(new, source)
+    return "vertex_off is the gap between the vertex and the point measured"
+
+
+def check_scene_sets() -> str:
+    cube = cmds.polyCube(name="set_box", ch=False)[0]
+    faces = cmds.sets(f"{cube}.f[0:2]", f"{cube}.f[5]", name="set_faces")
+    both = cmds.sets([cube], name="set_objects")
+    empty = cmds.sets(empty=True, name="set_empty")
+    try:
+        found = assert_read_only("get_scene_info", query="set_")["sets"]
+        entries = {entry["name"]: entry for entry in found["items"]}
+        assert found["total"] == 3 and set(entries) == {faces, both, empty}, found
+        assert (entries[faces]["count"], entries[faces]["of"]) == (4, "faces"), entries
+        assert entries[faces]["on"]["total"] == 1, entries
+        assert (entries[both]["count"], entries[both]["of"]) == (1, "objects"), entries
+        assert entries[empty]["count"] == 0 and "of" not in entries[empty], entries
+        first = call("get_scene_info", limit=1)["sets"]
+        assert first["shown"] == 1 and first["total"] >= 3, first
+        names = [entry["name"] for entry in call("get_scene_info")["sets"]["items"]]
+        assert not any("default" in name or "initial" in name for name in names), names
+        assert "sets" not in call("get_scene_info", node_type="mesh")
+    finally:
+        cmds.delete(cube, faces, both, empty)
+    return "the sets somebody made: count, kind, nodes; defaults and shading groups left out"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare clay", check_compare_clay),
     ("compare zebra breaks", check_compare_zebra_breaks),
@@ -264,5 +307,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare dense", check_compare_dense),
     ("near point", check_near_point),
     ("diff span", check_diff_span),
+    ("diff worst place", check_worst_names_one_place),
+    ("scene sets", check_scene_sets),
     ("zone near vertex", check_zone_near_a_vertex),
 ]

@@ -236,12 +236,33 @@ def call_session(
 ) -> tuple[Session, dict[str, Any]]:
     params = with_state(args, command, params)
     manager = manager_for(args)
+    manager.picture = late_delivery(args, command, params)
     try:
         session, result = manager.call_session(command, params)
     finally:
         note_autostart(manager)
     check_echoes(command, params, result)
     return session, result
+
+
+# The reply of these always names a temporary picture; other commands draw one when the
+# parameter `image` asks. A `path` in any other reply is a file Maya wrote where it was told.
+ALWAYS_DRAWN = frozenset(
+    {"get_viewport_screenshot", "get_model_views", "make_lods", "check_lods", "plot_animation"}
+)
+
+
+def late_delivery(
+    args: argparse.Namespace, command: str, params: dict[str, Any]
+) -> dict[str, object] | None:
+    """What `bmaya wait` needs to put a late picture where this call asked."""
+    if command not in ALWAYS_DRAWN and not params.get("image"):
+        return None
+    return {
+        "output": absolute(args.output) if args.output else "",
+        "command": args.command,
+        "with_values": getattr(args, "with_values", None) or [],
+    }
 
 
 def call(args: argparse.Namespace, command: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -1351,7 +1372,14 @@ def cmd_undo(args: argparse.Namespace) -> int:
 
 
 def cmd_wait(args: argparse.Namespace) -> int:
-    emit(manager_for(args, autostart=False).call("late_result", {}))
+    manager = manager_for(args, autostart=False)
+    session, result = manager.call_session("late_result", {})
+    picture = manager.late_picture(session)
+    if picture is None or "path" not in result:
+        emit(result)
+        return EXIT_OK
+    deliver_png(argparse.Namespace(**picture), session, result)
+    manager.drop_picture(session)
     return EXIT_OK
 
 

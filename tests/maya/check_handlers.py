@@ -2418,6 +2418,7 @@ def check_shared_maya() -> str:
         assert partial["ok"], partial
         assert partial["result"]["undone"] == 1, partial
         assert partial["result"]["blocked_by"] == "claude-1", partial
+        assert partial["result"]["top"] and "next" not in partial["result"], partial
         assert "queue_empty" not in partial["result"], partial
         assert cmds.objExists("mine_b") and not cmds.objExists("theirs"), partial
 

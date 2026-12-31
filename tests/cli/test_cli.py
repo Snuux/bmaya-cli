@@ -72,6 +72,8 @@ def test_unknown_command_is_rejected() -> None:
         (["shot", "--style", "wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
         (["shot", "--style=wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
         (["shot", "--fitt=crate"], "hint: did you mean `--fit`?"),
+        (["views", "new", "old", "--compare"], "`bmaya views new --compare old`."),
+        (["views", "new", "--compare"], "`bmaya views NAME --compare OTHER`."),
         (["exec", "-c", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "x", "-c", "y"], "hint: `bmaya exec --help` lists"),
         (["exec", "-c", "x", "y"], "hint: `bmaya exec --help` lists"),
