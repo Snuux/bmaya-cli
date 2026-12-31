@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from typing import Any, NamedTuple
 
@@ -50,6 +51,7 @@ from bmaya_bridge.handlers.views import (
     to_image,
     view_cameras,
 )
+from bmaya_bridge.nearest import Surface
 from bmaya_bridge.projection import Vec, View
 
 COMPARE_STYLES = ("parts", "xray", "silhouette", "clay", "zebra")
@@ -59,6 +61,16 @@ WITH_EDGES = ("parts", "xray")
 # A break of the first is one the second has too when some vertex of each lies this close,
 # as a share of the longest side of the second.
 SAME_PLACE = 0.02
+
+# The two lie on each other, and neither is moved, when half of the first's points are this close
+# to the second's surface, as a share of its diagonal.
+TOGETHER = 0.005
+TOGETHER_SAMPLES = 2000
+
+# A tile of the sheet is never smaller: past this the sheet grows instead.
+LEAST_TILE = 300
+# Past this many views a line holds two views, not one.
+ONE_IN_A_LINE = 4
 
 
 COMPARE_NAMES = 3
@@ -78,6 +90,7 @@ class Side(NamedTuple):
     normals of the face corners, the triangles' corners and the faces."""
 
     name: str
+    names: list[str]
     parts: list[softrender.Part]
     normals: list[np.ndarray]
     triangle_corners: list[np.ndarray]
@@ -86,11 +99,13 @@ class Side(NamedTuple):
 
 def mesh_side(meshes: list[str], read: Read, name: str, style: str, wire: bool) -> Side:
     parts = [read_part(shape, 0, wire, read.points[0][index]) for index, shape in enumerate(meshes)]
+    names = [part_name(shape) for shape in meshes]
     if style not in _pixels.STYLES:
-        return Side(name, parts, [], [], [])
+        return Side(name, names, parts, [], [], [])
 
     return Side(
         name,
+        names,
         parts,
         read.normals[0],
         [read_triangle_corners(shape) for shape in meshes],
@@ -125,6 +140,7 @@ def mark_side(shape: str, wire: bool) -> Side:
     )
     return Side(
         f"{part_name(shape)} (mark)",
+        [f"{part_name(shape)} (mark)"],
         [part],
         [found.normals],
         [triangle_corners],
@@ -173,13 +189,39 @@ def draw_side(
     )
 
 
-def in_frame(parts: list[softrender.Part], box: Box) -> int:
+def lie_together(first: list[softrender.Part], second: list[softrender.Part]) -> bool:
+    """Whether the two already stand in one place, so that moving one would add a difference."""
+    own = np.concatenate([np.array(part.points) for part in first])
+    points = np.concatenate([np.array(part.points) for part in second])
+    triangles = []
+    start = 0
+    for part in second:
+        triangles.append(np.array(part.triangles) + start)
+        start += len(part.points)
+    samples = own[:: max(1, len(own) // TOGETHER_SAMPLES)]
+    away = Surface(points, np.concatenate(triangles)).closest(samples).distances
+    return float(np.median(away)) <= TOGETHER * float(np.linalg.norm(np.ptp(points, axis=0)))
+
+
+def in_frame(part: softrender.Part, box: Box) -> int:
     """How many triangles have a corner inside the box."""
-    count = 0
-    for part in parts:
-        inside = ((np.array(part.points) >= box[0]) & (np.array(part.points) <= box[1])).all(axis=1)
-        count += int(inside[np.array(part.triangles).reshape(-1, 3)].any(axis=1).sum())
-    return count
+    points = np.array(part.points)
+    inside = ((points >= box[0]) & (points <= box[1])).all(axis=1)
+    return int(inside[np.array(part.triangles).reshape(-1, 3)].any(axis=1).sum())
+
+
+def without_dense_edges(side: Side, box: Box | None, tile: int) -> tuple[Side, list[str]]:
+    """The side with the edges of the meshes too dense to read left out, and those meshes' names.
+    `box` is the frame of a close-up, what is outside it does not count."""
+    parts = []
+    dense = []
+    for index, part in enumerate(side.parts):
+        triangles = len(part.triangles) // 3 if box is None else in_frame(part, box)
+        if part.edges and not softrender.wire_fits(triangles, tile):
+            part = part._replace(edges=[])
+            dense.append(side.names[index])
+        parts.append(part)
+    return side._replace(parts=parts), dense
 
 
 def names_of(meshes: list[str]) -> str:
@@ -283,8 +325,8 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
     second_box = softrender.bounds(second.parts)
     if first_box is None or second_box is None:
         raise BridgeError("Nothing to draw on one side.", hint="`bmaya audit` shows why.")
-    offset = (0.0, 0.0, 0.0)
-    if target != "mark":
+    offset = None
+    if target != "mark" and not lie_together(first.parts, second.parts):
         a = center_of(first_box)
         b = center_of(second_box)
         offset = (a[0] - b[0], a[1] - b[1], a[2] - b[2])
@@ -294,21 +336,22 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
     whole = softrender.bounds(every)
     box = whole if read.fit is None else close_up(read.fit, whole)
     scene_box = in_unit(box, per_unit)
-    tile = longest // max(3, len(views))
+    in_a_line = 1 if len(views) <= ONE_IN_A_LINE else 2
+    columns = 3 * in_a_line
+    tile = max(LEAST_TILE, longest // max(columns, math.ceil(len(views) / in_a_line)))
     triangles = softrender.triangle_count(every)
     if triangles * len(views) * 3 > MAX_WORK:
         raise BridgeError(
             f"{triangles} triangles in {len(views)} views are too many to compare in time.",
             hint=lighter(params, views, MAX_WORK // (triangles * 3)),
         )
-    in_sight = triangles if read.fit is None else in_frame(every, box)
-    if wire and not softrender.wire_fits(in_sight, tile):
-        wire = False
-        first, second = (
-            side._replace(parts=[part._replace(edges=[]) for part in side.parts])
-            for side in (first, second)
-        )
-        notes.append("edges left out: too dense for these tiles")
+    if wire:
+        frame = None if read.fit is None else box
+        first, dense_first = without_dense_edges(first, frame, tile)
+        second, dense_second = without_dense_edges(second, frame, tile)
+        if dense_first or dense_second:
+            named = few(dense_first + dense_second, COMPARE_NAMES)
+            notes.append(f"edges left out on {named}: too dense for these tiles")
 
     breaks = []
     shared = 0
@@ -367,23 +410,20 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
         {"name": second.name, "color": hex_color(ONLY_SECOND)},
         {"name": "both", "color": hex_color(BOTH)},
     ]
-    footer = _images.legend_strip(legend, 3 * tile, tile)
-    images, heights = _images.trimmed(images, 3, tile)
-    width, height = _images.compose_sheet(images, 3, (tile, tile), path, footer, heights)
+    footer = _images.legend_strip(legend, columns * tile, tile)
+    images, heights = _images.trimmed(images, columns, tile)
+    width, height = _images.compose_sheet(images, columns, (tile, tile), path, footer, heights)
     result: dict[str, Any] = {
         "path": path,
         "width": width,
         "height": height,
         "views": views,
         "style": style,
-        "compare": {
-            "first": first.name,
-            "second": second.name,
-            "moved": rnd_list(value * per_unit for value in offset),
-            "differ": differ,
-        },
+        "compare": {"first": first.name, "second": second.name, "differ": differ},
         "unit": unit,
     }
+    if offset is not None:
+        result["compare"]["moved"] = rnd_list(value * per_unit for value in offset)
     if style == "zebra":
         owners = [part_name(shape) for shape in first_meshes]
         result["breaks"] = _highlight.breaks_report(breaks, owners, per_unit)
