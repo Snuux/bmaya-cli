@@ -162,7 +162,7 @@ bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check
 ```
 
 - `--region ITEMS`: only these change. `--hold ITEMS`: these stay. ITEMS are vertices, edges or faces of BASE, a set of them, or the mesh. For more, put commas between them or repeat the option: `--hold "body.f[1:5],body.f[8:9]"`, in quotes because of the brackets. An index the mesh does not have is refused.
-- Held vertices come back exactly. The free part lies on TARGET up to the border of the held part. Where TARGET runs off that border by more than one edge of BASE, the step is spread over `--feather` percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).
+- Held vertices come back exactly. The free part lies on TARGET up to the border of the held part. Where TARGET runs off that border by more than half an edge of BASE, the step is spread over `--feather` percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).
 - The sheet draws held vertices dark grey; `held_vertices` and `blended_vertices` count them. The quality numbers leave both out.
 
 `--free ITEMS` names parts of BASE (ITEMS as above) that are not pulled to TARGET: they follow the surface around them, so TARGET's own detail there (a dent, a closed mouth, noise) is not pressed into them. Pockets are found without it (see Limits); name what the wrap still crumples: an ear, a nostril, a part TARGET does not have. A free part is not rigid: where its surroundings change proportions, it stretches with them. `free_vertices` counts free vertices, and the quality numbers leave them out.

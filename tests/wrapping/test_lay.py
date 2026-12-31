@@ -347,6 +347,29 @@ def test_a_turned_and_grown_target_is_met_without_shear() -> None:
     assert got["jump95"] < 1.02
 
 
+def test_a_held_neck_runs_into_a_thicker_one_without_a_ledge() -> None:
+    def neck(across: int, up: int, wide: float) -> Net:
+        grid, quads = tube(across, up)
+        points = grid * [wide, 2.0, wide]
+        return Net.of(points, np.full(len(quads), 4), np.asarray(quads).ravel())
+
+    net = neck(32, 32, 0.3)
+    keep = net.points[:, 1] < 1.0
+    edge = np.median(net.shortest)
+
+    def rows(step: float) -> np.ndarray:
+        """How far each row above the held ones stands off the base, in edges."""
+        target = Surface(neck(64, 60, 0.3 + step * edge).mesh)
+        laid = lay(net, target, masks=Masks(keep=keep, feather=0.15)).points
+        out = np.linalg.norm(laid[~keep][:, [0, 2]], axis=1).reshape(-1, 32).mean(axis=1)
+        return (out - 0.3) / edge
+
+    small, big = rows(0.9), rows(2.0)
+    assert small[0] < 0.8
+    assert small[4:].min() > 0.85
+    assert np.diff(big, prepend=0.0).max() < 0.7
+
+
 def test_kept_vertices_do_not_move_and_marks_are_met() -> None:
     base = ball()
     fine = ball(40)
