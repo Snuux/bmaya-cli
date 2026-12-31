@@ -127,6 +127,24 @@ def test_the_fingers_of_a_built_body_do_not_grow_together(build: stand_shapes.Bu
     assert len(points) - len(np.unique(sides, axis=0)) + len(quads) >= 1
 
 
+def test_a_thick_waist_is_not_the_skin_of_the_arm_beside_it() -> None:
+    """The measure of `skin --bend` finds the bone of every vertex, here the nearest is wrong."""
+    case = stand_shapes.heavy(1.8)
+    joints = stand_shapes.with_arms_down(stand_shapes.standing(), 31.0)
+    flesh = stand_shapes.Flesh(joints, stand_shapes.HEAVY)
+    starts = [case.names[segment.start] for segment in case.skin.segments]
+    on_arm = np.array([name.endswith(("_l", "_r")) and "thigh" not in name for name in starts])
+
+    trunk = flesh.trunk(case.points)
+    arm = np.minimum(flesh.arm(case.points, "l"), flesh.arm(case.points, "r"))
+    high = case.points[:, 1]
+    waist = (high > 104.0) & (high < 120.0) & (arm > trunk + 1.0)
+    forearm = (high > 104.0) & (high < 120.0) & (trunk > arm + 1.0)
+    assert waist.sum() > 100 and forearm.sum() > 100
+    assert not on_arm[case.skin.home[waist]].any()
+    assert on_arm[case.skin.home[forearm]].all()
+
+
 def test_a_number_is_worse_only_when_it_shows() -> None:
     before = {"knee": 1.0, "loss": 10.0, "seconds": 1.0}
     assert worsened({"knee": 1.1, "loss": 11.4, "seconds": 9.0}, before) == []

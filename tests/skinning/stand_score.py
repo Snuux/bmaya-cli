@@ -296,7 +296,7 @@ def other_side(case: Case) -> Mask:
 LIMITS = {
     "fingers": 2.8,  # А 2.7, a light game mesh with few edges at a knuckle; Б 1.6, В 1.5
     "wrist": 1.8,  # Б 1.7
-    "elbow": 2.3,  # Б 2.2, the others 1.1 and 1.7
+    "elbow": 1.8,  # А 1.7, Б 1.6
     "shoulder": 1.8,  # А 1.7
     "ankle": 1.7,  # Б and В 1.6
     "knee": 2.3,  # Б 2.2

@@ -13,6 +13,7 @@ import numpy as np
 
 from bmaya_bridge.bodyposes import Pose
 from bmaya_bridge.bodyroles import SIDES, Body, unit
+from bmaya_bridge.skinways import leaves_body
 
 # Limbs first: an edge between a limb and the trunk belongs to the limb.
 PLACES = (
@@ -34,6 +35,11 @@ FEWEST = 12
 # next to it, so the hand counts as this many times farther.
 FACING = 0.15
 WRONG_SIDE = 4.0
+# The back of a thick waist faces away from a hanging arm too, and may be nearer to it than to
+# the spine. Where another limb's bone is less than this many times farther, the way to the
+# bone must stay in the body.
+RIVAL = 2.5
+CHOICES = 4
 # Skin on the middle line is as near to one leg as to the other: it goes to the first of them.
 TIE = 1e-4
 BALL = {"shoulder": 2.0}
@@ -226,7 +232,8 @@ class Skin:
         self.touching = self.neighbours()
 
     def split(self) -> None:
-        """Gives every vertex the nearest bone, first of all one on the inner side of the skin."""
+        """Gives every vertex the nearest bone, first of all one on the inner side of the skin
+        that is not across a gap."""
         outward = np.zeros_like(self.points)
         for corner in range(3):
             np.add.at(outward, self.triangles[:, corner], self.normals * self.areas[:, None])
@@ -243,7 +250,7 @@ class Skin:
         behind = np.where(inside, gaps, WRONG_SIDE * gaps) * (1.0 + TIE * np.arange(len(ends)))
 
         rows = np.arange(len(self.points))
-        self.home = behind.argmin(axis=1)
+        self.home = self.not_across(behind, inside)
         self.depth = gaps[rows, self.home]
         far = along[rows, self.home] > 0.5
         order = {place: index for index, place in enumerate(PLACES)}
@@ -254,6 +261,38 @@ class Skin:
             verts = np.flatnonzero(self.place_at == index)
             if len(verts) >= FEWEST:
                 self.places[place] = verts
+
+    def not_across(self, behind: np.ndarray, inside: np.ndarray) -> np.ndarray:
+        """The nearest bone of every vertex, or the next one the skin is joined to when the way
+        to that bone leaves the body. Between toes every way does: there the nearest stays."""
+        home = behind.argmin(axis=1)
+        near = behind[np.arange(len(home)), home]
+        joined = np.eye(len(self.segments), dtype=bool)
+        for index, others in enumerate(self.neighbours()):
+            joined[index, others] = True
+        rivals = inside & (behind < RIVAL * near[:, None]) & ~joined[home]
+        verts = np.flatnonzero(rivals.any(axis=1))
+        verts = verts[self.across(verts, home[verts])]
+
+        order = np.argsort(behind[verts], axis=1, kind="stable")
+        for place in range(1, min(CHOICES, len(self.segments))):
+            bones = order[:, place]
+            fine = inside[verts, bones] & (behind[verts, bones] < RIVAL * near[verts])
+            fine[fine] = ~self.across(verts[fine], bones[fine])
+            home[verts[fine]] = bones[fine]
+            verts, order = verts[~fine], order[~fine]
+        return home
+
+    def across(self, verts: np.ndarray, bones: np.ndarray) -> np.ndarray:
+        """Whether the way from each vertex to its bone leaves the body."""
+        ends = np.empty((len(verts), 3))
+        for index in np.unique(bones):
+            own = bones == index
+            segment = self.segments[index]
+            points = self.points[verts[own]]
+            start = np.array(self.body.joints[segment.start].at)
+            ends[own] = points - off_line(points, start, segment.tip)[0]
+        return leaves_body(self.points, self.triangles, self.facing * self.normals, verts, ends)
 
     def find_edges(self) -> None:
         """Edges with their rest lengths, and for those between two triangles the angle there."""
