@@ -29,7 +29,7 @@ git clone https://github.com/Snuux/bmaya-cli.git
 uv tool install ./bmaya-cli
 ```
 
-That is enough for a Maya without a window. To also use a Maya you open yourself, copy the bridge into it and restart Maya. The same command installs scipy for `bmaya wrap`, `bmaya skin --bind`, `--fix` and `--fold` (Maya 2027; the first time it downloads about 35 MB):
+That is enough for a Maya without a window. To also use a Maya you open yourself, copy the bridge into it and restart Maya. The same command installs scipy for `bmaya wrap`, `bmaya skin --bind`, `--fix`, `--fold` and `--shape` (Maya 2027; the first time it downloads about 35 MB):
 
 ```bash
 bmaya install

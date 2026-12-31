@@ -155,6 +155,14 @@ def test_a_big_mend_is_worth_a_small_loss_and_not_a_big_one(volume: float, way: 
     assert f"volume 81 to {volume:.0f}" in said, said
 
 
+def test_usual_volume_at_an_angle_lies_between_the_measured_ones() -> None:
+    kept = [
+        bendreport.usual("volume", "knee_l", pose)
+        for pose in ("knee_60", "knee_90", "knee_110", "knee_140")
+    ]
+    assert kept == sorted(kept, reverse=True) and len(set(kept)) == 4
+
+
 def test_a_place_is_as_bad_as_its_worst_measure() -> None:
     assert bendreport.place_scores(report([Cell("spine", "knee_90", None, 24.0, 15.0, 1.0)])) == {
         "spine": 2.0

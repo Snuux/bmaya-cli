@@ -68,6 +68,8 @@ def test_steps_read_as_command_lines() -> None:
     assert fix.line() == '--fix "knee_l+vtx:1:4" --bones thigh_l,shin_l'
     fold = Step.of("fold_skin", {"joint": "knee_l", "width": "1,1", "shift": "-0.1,0.3"})
     assert fold.line() == "--fold knee_l --width 1,1 --shift=-0.1,0.3"
+    shape = Step.of("shape_skin", {"shape": "hip_l=squat", "mirror": "x", "limit": 3})
+    assert shape.line() == "--shape hip_l=squat --mirror x"
     assert Step.of("edit_skin", {"normalize": True}).line() == "--normalize"
 
 

@@ -41,8 +41,8 @@ def base_path(shape: str) -> om.MDagPath:
     return dag_path(found or shape)
 
 
-def item_plug(node: str, index: int) -> str:
-    return f"{node}.inputTarget[0].inputTargetGroup[{index}].inputTargetItem[{ITEM}]"
+def item_plug(node: str, index: int, geometry: int = 0) -> str:
+    return f"{node}.inputTarget[{geometry}].inputTargetGroup[{index}].inputTargetItem[{ITEM}]"
 
 
 def component_ids(components: list[str]) -> list[int]:
@@ -53,16 +53,32 @@ def component_ids(components: list[str]) -> list[int]:
     return found
 
 
-def read_deltas(node: str, index: int, count: int) -> list[om.MVector]:
+def read_deltas(node: str, index: int, count: int, geometry: int = 0) -> list[om.MVector]:
     """Object-space offsets of one target, one per base vertex."""
     deltas = [om.MVector() for _ in range(count)]
-    plug = item_plug(node, index)
+    plug = item_plug(node, index, geometry)
     points = cmds.getAttr(plug + ".inputPointsTarget") or []
     ids = component_ids(cmds.getAttr(plug + ".inputComponentsTarget") or [])
     for position, vertex in enumerate(ids):
         if position < len(points) and vertex < count:
             deltas[vertex] = om.MVector(*points[position][:3])
     return deltas
+
+
+def write_deltas(node: str, index: int, offsets: list[om.MVector], geometry: int = 0) -> int:
+    """Sets one target from offsets, one per base vertex; returns how many are not zero."""
+    moved = [vertex for vertex, offset in enumerate(offsets) if offset.length() > STILL]
+    plug = item_plug(node, index, geometry)
+    values = [(offsets[vertex].x, offsets[vertex].y, offsets[vertex].z, 1.0) for vertex in moved]
+    cmds.setAttr(plug + ".inputPointsTarget", len(values), *values, type="pointArray")
+    spans = ranges(moved)
+    cmds.setAttr(plug + ".inputComponentsTarget", len(spans), *spans, type="componentList")
+    return len(moved)
+
+
+def next_target(node: str) -> int:
+    used = cmds.getAttr(node + ".weight", multiIndices=True) or []
+    return max(used) + 1 if used else 0
 
 
 def in_betweens(node: str, index: int) -> int:
@@ -148,8 +164,7 @@ def transfer_shapes(params: dict[str, Any]) -> dict[str, Any]:
         )[0]
         made = receiver
     taken = {alias for _, alias in targets_of(receiver)}
-    used = cmds.getAttr(receiver + ".weight", multiIndices=True) or []
-    next_index = max(used) + 1 if used else 0
+    next_index = next_target(receiver)
     unit = om.MDistance(1.0, om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
 
     entries = []
@@ -165,22 +180,15 @@ def transfer_shapes(params: dict[str, Any]) -> dict[str, Any]:
             for vertex, share in corners:
                 world += deltas[vertex] * share
             offsets.append((world * source_world) * target_inverse)
-        moved = [vertex for vertex, offset in enumerate(offsets) if offset.length() > STILL]
-        plug = item_plug(receiver, next_index)
-        values = [
-            (offsets[vertex].x, offsets[vertex].y, offsets[vertex].z, 1.0) for vertex in moved
-        ]
-        cmds.setAttr(plug + ".inputPointsTarget", len(values), *values, type="pointArray")
-        spans = ranges(moved)
-        cmds.setAttr(plug + ".inputComponentsTarget", len(spans), *spans, type="componentList")
+        moved = write_deltas(receiver, next_index, offsets)
         weight = f"{receiver}.weight[{next_index}]"
         cmds.setAttr(weight, 0.0)
         cmds.aliasAttr(alias, weight)
         if bool_param(params, "follow"):
             cmds.connectAttr(f"{node}.{alias}", f"{receiver}.{alias}")
-        entry: dict[str, Any] = {"target": alias, "verts": len(moved)}
+        entry: dict[str, Any] = {"target": alias, "verts": moved}
         if moved:
-            entry["max_move"] = rnd(max(offsets[vertex].length() for vertex in moved) * unit)
+            entry["max_move"] = rnd(max(offset.length() for offset in offsets) * unit)
         between = in_betweens(node, index)
         if between:
             entry["in_betweens_left_out"] = between

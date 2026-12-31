@@ -968,6 +968,24 @@ def skin_fold(args: argparse.Namespace, name: str) -> int:
     return forward(args, "fold_skin", {**params, **numbers, **edit})
 
 
+def skin_shape(args: argparse.Namespace, name: str, others: list[Any]) -> int:
+    if any(others):
+        raise usage(
+            "--shape takes only --mirror, --role and --limit.",
+            f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
+        )
+    if len(args.names) != 1:
+        raise usage("--shape works on one mesh.", "Name it: bmaya skin body --shape knee_l")
+    params = {
+        "name": name,
+        "shape": args.shape,
+        "mirror": args.mirror,
+        "role": args.role,
+        "limit": args.limit,
+    }
+    return forward(args, "shape_skin", params)
+
+
 def skin_replay(args: argparse.Namespace, name: str, others: list[Any]) -> int:
     if any(others) or len(args.names) != 1:
         raise usage(
@@ -1077,8 +1095,15 @@ def skin_helpers(args: argparse.Namespace, name: str, editing: bool) -> int:
 
 
 def cmd_skin(args: argparse.Namespace) -> int:
-    editing = bool(args.load or args.copy_from or args.mirror or args.prune or args.normalize)
+    changes = (args.load, args.copy_from, args.prune, args.normalize)
+    editing = bool(args.mirror or any(changes))
     name = args.names[0] if args.names else "MESH"
+    if args.shape:
+        others = [*changes, args.verts, args.save, args.rebind, args.keep_shape, args.skip]
+        others += [args.bend, args.rename, args.max, args.against, args.output, args.bones]
+        others += [args.grow, args.pin, args.width, args.inside, args.shift, args.check]
+        others += [args.replay, args.free, args.bind, args.fix, args.fold]
+        return skin_shape(args, name, others)
     others = [args.verts, args.limit, args.save, args.rebind, args.keep_shape, args.skip, args.bend]
     others += [args.rename, args.max, args.role, args.against, args.output, args.bones, args.grow]
     others += [args.pin, args.width, args.inside, args.shift, args.check, args.hard, args.over]

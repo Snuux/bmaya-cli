@@ -1643,6 +1643,21 @@ def build_parser() -> argparse.ArgumentParser:
         "  --shift N          moves the middle down the limb, up with -0.3; --shift=-0.1,0.3\n"
         "                     moves the outside and the inside apart\n"
         "  --mirror x         does the other side too\n\n"
+        "--shape PLACE makes a corrective shape for what no weights mend: a flat elbow, a pointed\n"
+        "knee, a sunken shoulder, a seat that thins out in a squat. It is a blend shape target\n"
+        "before the skin, zero in the bind pose, that comes in smoothly with the angle of the\n"
+        "joint, through nodes of Maya only: it plays with keys and IK, and an FBX or GLB with\n"
+        "animation carries the shape and its curve. It goes toward the form elastic flesh would\n"
+        "take, as far as no pose of --bend gets worse; when none would do, it says which measure\n"
+        "stands in the way and changes nothing. One undo step.\n"
+        "  PLACE              a shoulder, elbow, wrist, hip, knee or ankle of --bend (knee_l) or\n"
+        "                     its joint, in the pose that is worst there; hip_l=squat for a pose\n"
+        "                     you name, elbow_l=110 for an angle: elbows and knees in degrees\n"
+        "                     from a straight limb, wrists and ankles from the bind pose\n"
+        "  --mirror x         makes the same shape for the other side\n"
+        "Shapes come last: after the weights and helper joints are done. The report lists them as\n"
+        "`shapes`; `stale` means that the weights there are others now, and the same call makes\n"
+        "the shape anew. One that was sculpted by hand since is never replaced.\n\n"
         "Hand work stays. bmaya keeps with the skin the weights it gave last; a vertex that has\n"
         "others now was painted by the artist, and --bind, --fix, --fold and --helpers go round\n"
         "it. The skin beside runs into it without a step. `by_hand` in the replies and in the\n"
@@ -1652,7 +1667,7 @@ def build_parser() -> argparse.ArgumentParser:
         "  --free ZONE        gives hand work back: alone, or with --bind, --fix, --fold,\n"
         "                     --helpers. ZONE as for --fix, a joint, or all\n"
         "  --replay [OLD]     does the steps of a skin again: the bind, the fixes, the folds,\n"
-        "                     the helpers and the edits, listed in the report as `steps`.\n"
+        "                     the helpers, shapes and edits, in the report as `steps`.\n"
         "                     With OLD on a changed mesh at the same place, with more loops\n"
         "                     say: it gets a skin from the steps of OLD, and the hand\n"
         "                     work of OLD at the same places of the surface. What finds no\n"
@@ -1693,6 +1708,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
             "bmaya skin body --fold knee_l            # the passage it has now",
             "bmaya skin body --fold knee_l --width 1.2,0.8 --inside 0.6,0.6 --mirror x",
+            "bmaya skin body --shape elbow_l --mirror x",
+            "bmaya skin body --shape hip_l=squat     # in this pose of --bend; or knee_l=110",
             "bmaya skin body --bind hips --free shoulder_l",
             "bmaya skin body_new --replay body       # the steps and hand work of body",
             "bmaya skin body --helpers",
@@ -1792,7 +1809,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--role",
         default="",
         metavar="ROLE=JOINT",
-        help="with --bend, --fix, --fold, --helpers and --check",
+        help="with --bend, --fix, --fold, --helpers, --shape and --check",
     )
     skin.add_argument(
         "--poses", default="", metavar="A,B", help="with --bend -o: draw these poses, up to 4"
@@ -1854,6 +1871,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument(
         "--shift", default="", metavar="N", help="with --fold: the middle, N radii down the limb"
+    )
+    skin.add_argument(
+        "--shape",
+        default="",
+        metavar="PLACE",
+        help="a corrective blend shape for a joint that bends: elbow_l, hip_l=squat, knee_l=110",
     )
 
     bones = add(

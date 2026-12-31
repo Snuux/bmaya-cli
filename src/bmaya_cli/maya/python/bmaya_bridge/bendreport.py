@@ -38,6 +38,7 @@ USUAL_LOSS = {
     "head_back": 15.0,
 }
 OTHER_LOSS = 10.0
+HINGED = ("elbow", "knee")
 USUAL = {
     "fingers": {"bulge": 25.0, "crease": 60.0, "stretch": 1.45},
     "wrist": {"bulge": 11.0, "crease": 35.0, "stretch": 1.4},
@@ -130,8 +131,23 @@ class Report(NamedTuple):
 def usual(measure: str, place: str, pose: str) -> float:
     """What a hand-made skin shows there, in the unit of the measure."""
     if measure == "volume":
-        return 100.0 - USUAL_LOSS.get(pose, OTHER_LOSS)
+        return 100.0 - USUAL_LOSS.get(pose, loss_between(pose))
     return USUAL[place.partition("_")[0]][measure]
+
+
+def loss_between(pose: str) -> float:
+    """For a joint at an angle of the caller, knee_110: between the angles that were measured."""
+    part, _, degrees = pose.partition("_")
+    if part not in HINGED:
+        return OTHER_LOSS
+    angle = min(float(degrees), 140.0)
+    marks = [
+        (0.0, OTHER_LOSS),
+        (90.0, USUAL_LOSS[f"{part}_90"]),
+        (140.0, USUAL_LOSS[f"{part}_140"]),
+    ]
+    (low, less), (high, more) = marks[:2] if angle < 90.0 else marks[1:]
+    return less + (more - less) * max(0.0, (angle - low) / (high - low))
 
 
 def score(measure: str, value: float, place: str, pose: str) -> float:

@@ -142,6 +142,10 @@ def what_a_bind_changes(by_hand: dict[str, Any] | None) -> str:
     return "the whole mesh new weights"
 
 
+def when_done(fix: str) -> int:
+    return 2 if "--shape" in fix else 1 if "--helpers" in fix else 0
+
+
 def next_step(
     measured: _bend.Measured,
     worst: list[dict[str, Any]],
@@ -163,9 +167,10 @@ def next_step(
             f"hold. Look at the deepest poses, `{bend} -o bends.png`, others with `--poses "
             "fist,leg_front`, and save the scene."
         )
-    # When no command helps the worst place, one may still help another.
+    # When no command helps the worst place, one may still help another. Helpers are made for
+    # finished weights and shapes for both, so these wait for the rest.
     known = [row["fix"] for row in worst if "fix" in row]
-    mend = known[0] if known else ""
+    mend = min(known, key=when_done, default="")
     if "--fix" in mend or "--fold" in mend:
         return (
             f"`{mend}` gives the worst place it can mend new weights and tells how the poses "
@@ -175,6 +180,11 @@ def next_step(
         return (
             f"`{mend}` adds joints that keep the shape there and follow by themselves; then "
             f"`{bend}` again. `bmaya undo` takes it back."
+        )
+    if "--shape" in mend:
+        return (
+            f"`{mend}` makes a blend shape that gives the skin its form back in that pose, last, "
+            f"when the weights are done; then `{bend}` again. `bmaya undo` takes it back."
         )
     if not saved and not old:
         return f"`{bend} --save FILE` before you edit the weights, then `{bend} --against FILE`."

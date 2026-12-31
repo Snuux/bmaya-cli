@@ -49,6 +49,7 @@ OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
         ("role", "--role"),
     ),
     "helper_joints": (("kinds", "--helpers"), ("role", "--role"), ("max", "--max")),
+    "shape_skin": (("shape", "--shape"), ("mirror", "--mirror"), ("role", "--role")),
     "edit_skin": (
         ("load", "--load"),
         ("copy_from", "--copy-from"),

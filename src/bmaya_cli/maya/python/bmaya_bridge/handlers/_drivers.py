@@ -228,6 +228,11 @@ def driver_of(path: str, kind: str) -> str:
 def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list[str]:
     """What a game file cannot carry: blend shape weights and joints that Maya nodes drive."""
     issues = []
+    left = (
+        "the clip has their curves, but a pose made in the engine needs a driver there"
+        if animation
+        else "the file keeps the targets but not what drives them, so drive them in the engine"
+    )
     for transform in meshes:
         shapes = cmds.listRelatives(transform, shapes=True, type="mesh", fullPath=True) or []
         nodes = cmds.ls(cmds.listHistory(shapes, pruneDagObjects=True) or [], type="blendShape")
@@ -241,8 +246,7 @@ def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list
                 issues.append(
                     f"{(cmds.ls(transform) or [transform])[0]}: {len(driven)} blend shape weights "
                     f"of {node} are driven in Maya ({'; '.join(driven[:3])}"
-                    f"{'; ...' if len(driven) > 3 else ''}); the file keeps the targets but not "
-                    "what drives them, so drive them in the engine"
+                    f"{'; ...' if len(driven) > 3 else ''}); {left}"
                 )
     if not animation:
         moved = []

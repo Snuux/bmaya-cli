@@ -397,7 +397,7 @@ def problem_at(
     rolled = cell.pose in bodyposes.ROLLS
     at = bendreport.score(measure, value, cell.place, cell.pose)
     advice = bendadvice.advise(
-        skin, weights, cell.place, side, measure, at, rolled, verts, found, missing
+        skin, weights, cell.place, side, measure, at, cell.pose, verts, found, missing
     )
     problem = bendreport.Problem(
         cell.place,
