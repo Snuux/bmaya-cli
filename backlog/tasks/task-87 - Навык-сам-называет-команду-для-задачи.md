@@ -1,9 +1,15 @@
 ---
 id: TASK-87
 title: Навык сам называет команду для задачи
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:24:14Z'
+updated_date: '2026-12-31T12:11:38Z'
+field_updated_at:
+  status: '2026-12-31T12:11:38.871Z'
+  assignee: '2026-12-31T12:11:38.872Z'
+  content: '2026-12-31T12:11:38.872Z'
 labels:
   - guide
 milestone: m-8
@@ -14,6 +20,9 @@ ordinal: 84000
 workflow_history:
   - at: '2026-12-31T10:24:16Z'
     status: To Do
+  - at: '2026-12-31T12:11:38Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -30,3 +39,12 @@ workflow_history:
 - [ ] #4 Навык остаётся коротким: его читают целиком при каждом вызове
 - [ ] #5 Копии навыка в папках агентов обновляет `bmaya install --agents`
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. SKILL.md: вместо последней строки «команда лучше скрипта» короткая таблица пар «дело -> команда» сразу после цикла: веса, сгиб, до и после, петли, файлы сцены, картинки. Длину держать около прежней.
+2. guide core: таблица команд сразу после первых правил, до цикла и exec; строки skin --bend и skin --fix.
+3. Тест: таблица начинается до 20-й строки, в ней есть команды, навык называет шесть дел и короче предела.
+4. install --agents в папку для проверки, не в папки владельца. LLM.md обновить.
+<!-- SECTION:PLAN:END -->

@@ -16,6 +16,7 @@ from bmaya_cli.execkinds import kinds
 from bmaya_cli.identity import client_label, sanitize
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
 from bmaya_cli.processes import pid_alive
+from bmaya_cli.replies import lead_first
 from bmaya_cli.sessions import MayaStarting, Session, SessionError, SessionManager, bmaya_home
 from bmaya_cli.state import StateStore
 
@@ -65,7 +66,7 @@ def confirm_late() -> None:
 
 
 def emit(value: object) -> None:
-    print(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
+    print(json.dumps(lead_first(value), separators=(",", ":"), ensure_ascii=False))
     confirm_late()
 
 

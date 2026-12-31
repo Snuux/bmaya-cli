@@ -1,8 +1,8 @@
 # Driving Maya with bmaya
 
-You control Autodesk Maya by running `bmaya` commands in a shell. This is Maya, not Blender: use `maya.cmds`, never `bpy`.
+`bmaya` commands drive Autodesk Maya from a shell. This is Maya, not Blender: `maya.cmds`, never `bpy`.
 
-- Every command prints one line of JSON on stdout (`bmaya batch` one per line it ran). An error goes to stderr as `error: ...` and `hint: ...`: follow the hint.
+- Every command prints one line of JSON on stdout (`bmaya batch` one per line it ran). An error goes to stderr as `error: ...` and `hint: ...`: follow the hint. `issues`, `note`, `next` and the worst places stand first in the line, before the lists.
 - Exit codes: `0` done, `1` failed, `2` bad arguments, `3` not ready. Code 3 means Maya is still starting, or still runs a command you sent. Never send that command again: `bmaya wait` prints its result when it ends. A call takes at most `--wait` seconds (default 100, under a two-minute tool limit); repeat `bmaya wait` while it exits with 3, or pass `--wait 580` when your tool call may run 10 minutes.
 - With no Maya running, the first command starts one without a window and says so in a `note:` line. It has no UI and fewer plug-ins (`bmaya guide sessions`). That Maya is yours: when the work is done, `bmaya file save PATH`, then `bmaya stop`. A Maya with a window is the user's.
 - `bmaya COMMAND --help` gives the flags with examples. `bmaya guide TOPIC` explains one area (list at the end): read it before you work in that area.
@@ -18,7 +18,7 @@ You control Autodesk Maya by running `bmaya` commands in a shell. This is Maya, 
 
 `bmaya exec` runs Python on Maya's main thread, one undo step per call. `cmds`, `mel`, `om` (OpenMaya 2), `np` (numpy), `math` and `bm` (helpers, `bmaya guide code`) are preloaded. Assign data to `result`; printed text comes back as `stdout`, cut at about 8000 characters.
 
-Every `exec` starts with a fresh namespace: variables of the previous call are gone, so each call imports what it uses. Modules stay loaded. For your project's own modules, `import sys; sys.path.insert(0, "C:/proj/scripts")`, then `import tools`; after editing `tools.py`, `importlib.reload(tools)`, or Maya keeps running the old one.
+Every `exec` starts with a fresh namespace: variables of the previous call are gone. Modules stay loaded. For your own, `import sys; sys.path.insert(0, "C:/proj/scripts")`, `import tools`; after editing it, `importlib.reload(tools)`, or Maya runs the old one.
 
 ```bash
 bmaya exec "result = cmds.ls(selection=True)"
@@ -31,7 +31,7 @@ PY
 
 Code with quotes or several lines goes through stdin or a file, never as an argument. In PowerShell: `bmaya exec -f build.py`.
 
-Several steps in one call: one bmaya command per line in a file, `bmaya batch -f steps.txt`. Each line prints its JSON as it ends; a line that does not parse stops the batch before anything runs, and the first failure stops it with that line's exit code. `--wait` covers the whole batch.
+Several steps in one call: one bmaya command per line in a file, `bmaya batch -f steps.txt`. Each line prints its JSON as it ends; the first failure stops the batch with its exit code. `--wait` covers the whole batch.
 
 ```text
 exec -f build.py

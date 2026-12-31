@@ -63,7 +63,7 @@ The reports `object`, `shot`, `views`, `audit`, `diff`, `lod`, `topo`, `uv` and 
 
 ## Output and exit codes
 
-Results go to stdout as one line of JSON, errors to stderr as `error: ...` and `hint: ...`.
+Results go to stdout as one line of JSON, errors to stderr as `error: ...` and `hint: ...`. What matters stands first in the line, before the lists that grow with the model: `path` and `name`, then `ok`, `issues` or `problems`, `note`, `next` and the worst places (`worst`, `breaks`). In a list of meshes each entry has the same order.
 
 | Exit code | Meaning |
 |---|---|
