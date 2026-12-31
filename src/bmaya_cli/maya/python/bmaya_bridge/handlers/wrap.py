@@ -234,6 +234,9 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
         summary["lines"] = {"used": pairs.ready_lines(), "on_base": len(pairs.lines)}
 
     name_marks(summary["problems"], pairs.confirmed())
+    wrapped = base_mesh.moved(result.points)
+    spots = {name: pairs.base[name].on(wrapped) for name in pairs.confirmed()}
+    _wrapadvice.name_near(summary["problems"], spots, base_mesh.diagonal)
     image = bool_param(params, "image")
     if not summary["ok"]:
         summary["fixes"] = _wrapadvice.fixes(

@@ -85,6 +85,8 @@ HUG = 0.01
 """A row of edges along a rim is the shortest one when a way this far off the rim, 2 mm, counts
 twice as long, and five times at twice as far: the row that turns into the socket and the edge of
 a lash lie a few millimeters beside the rim and run the same way."""
+DIVES = 0.5
+"""An edge goes into an opening when so much of its length is depth."""
 SHUT = 0.01
 """An opening whose rims lie nearer than this over most of its length, 2 mm, is shut."""
 VAGUE = 0.8
@@ -271,7 +273,14 @@ def _mask(mesh: Mesh, triangles: Index) -> Points:
     return inside
 
 
-def _at_rim(mesh: Mesh, rim: Rim, sure: float) -> Seen:
+def _at_rim(mesh: Mesh, frame: Frame, rim: Rim, sure: float) -> Seen:
+    """The place on a rim. An edge that dives into the opening has one end past the rim, inside
+    the mouth or the socket: the place is on the other."""
+    ends = frame.local(mesh.points[rim.edge])
+    along = ends - ends[0]
+    depth = ends[:, 2]
+    if len(ends) == 2 and np.ptp(depth) > DIVES * np.linalg.norm(along[1]):
+        return seen(mesh, rim.point, sure, rim.edge[[int(np.argmax(depth))]])
     return seen(mesh, rim.point, sure, rim.edge)
 
 
@@ -377,8 +386,8 @@ def _mouth(
     read["mouth"] = _open_or_shut(frame, left)
     even = alike(left.aside[-1], right.aside[-1])
     middle = left.folds[0]
-    places["lip_top"] = _at_rim(mesh, middle.top, RING * sure * even)
-    places["lip_bottom"] = _at_rim(mesh, middle.bottom, RING * sure * even)
+    places["lip_top"] = _at_rim(mesh, frame, middle.top, RING * sure * even)
+    places["lip_bottom"] = _at_rim(mesh, frame, middle.bottom, RING * sure * even)
     for side, found in sides.items():
         places[f"mouth_{side}"] = _corner(mesh, frame, found, sure * even, -1)
     ends = [places["mouth_r"].point[None], places["mouth_l"].point[None]]
@@ -413,8 +422,8 @@ def _eyes(
         places[f"eye_inner_{side}"] = _corner(mesh, frame, eye, mine, 0)
         places[f"eye_outer_{side}"] = _corner(mesh, frame, eye, mine, -1)
         half = int(np.argmin(np.abs(eye.aside - 0.5 * (eye.aside[0] + eye.aside[-1]))))
-        places[f"lid_top_{side}"] = _at_rim(mesh, eye.folds[half].top, RING * mine)
-        places[f"lid_bottom_{side}"] = _at_rim(mesh, eye.folds[half].bottom, RING * mine)
+        places[f"lid_top_{side}"] = _at_rim(mesh, frame, eye.folds[half].top, RING * mine)
+        places[f"lid_bottom_{side}"] = _at_rim(mesh, frame, eye.folds[half].bottom, RING * mine)
         order = slice(None) if side == "l" else slice(None, None, -1)
         ends = [places[f"eye_{end}_{side}"].point[None] for end in ("inner", "outer")]
         for line, rim in ((f"lid_upper_{side}", eye.tops), (f"lid_lower_{side}", eye.bottoms)):
@@ -475,6 +484,11 @@ def paired(here: Face, there: Face, points: Points) -> dict[str, tuple[int, Poin
         sure = min(mine.sure, other.sure)
         out[name] = (mine.vertex, at, min(sure, DOUBTED) if doubted else sure)
     return out
+
+
+def openings_missing(face: Face) -> list[str]:
+    """The openings this face does not show: eyes sculpted into the skin, lips without a slit."""
+    return [name for name in ("eye_l", "eye_r", "mouth") if name not in face.read]
 
 
 def lines_on_rims(face: Face, net: Net) -> list[str]:

@@ -126,7 +126,7 @@ def check_wrap_fixes() -> str:
         assert all("--in-place --" in do for do in said if "bmaya wrap" in do), said
         assert "`fixes`" in reply["hint"], reply["hint"]
 
-        named = [kind for kind in _wrapadvice.ADVICE if kind != "few flipped"]
+        named = [kind for kind in _wrapadvice.ADVICE if kind not in _wrapadvice.INSTEAD]
         every = {
             "problems": [{"kind": kind, "worst": 7, "point": "nose"} for kind in reversed(named)],
             "quality": {"flipped": 500},
@@ -134,6 +134,21 @@ def check_wrap_fixes() -> str:
         fixes = _wrapadvice.fixes(every, "a b", False)
         assert [fix["kind"] for fix in fixes] == named, fixes
         assert not any("{" in fix["do"] for fix in fixes), fixes
+
+        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 1.4, "times": 6}
+        do = {fix["kind"]: fix["do"] for fix in _wrapadvice.fixes(every, "a b", False)}["coarse"]
+        assert "6 times finer" in do and "1.5 wide" in do, do
+        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 2.8, "times": 0}
+        do = {fix["kind"]: fix["do"] for fix in _wrapadvice.fixes(every, "a b", False)}["coarse"]
+        assert "Do not subdivide" in do and "2.8 times" in do, do
+
+        flipped = {"kind": "flipped", "worst": 7, "centre": [0.0, 0.0, 1.0]}
+        told = {"problems": [flipped], "quality": {"flipped": 500}}
+        spots = {"wrist": np.array([0.0, 0.0, 3.0]), "crown": np.array([0.0, 60.0, 0.0])}
+        _wrapadvice.name_near(told["problems"], spots, 100.0)
+        (fix,) = _wrapadvice.fixes(told, "a b", False)
+        assert flipped["near"] == ["wrist"], flipped
+        assert "--remove it" in fix["do"] and "--add body" not in fix["do"], fix
     return f"what to do about {', '.join(kinds)}"
 
 
@@ -257,9 +272,16 @@ def check_wrap_points() -> str:
         assert kept["set"] == 2 and kept["proposed"] == 0, kept
         landing = next(row["target"] for row in kept["points"] if row["name"] == "ear_r")
         assert np.allclose(landing, points(TARGET)[400], atol=1e-2), landing
+        assert "other_side" not in kept["points"][0], kept["points"]
         cmds.undo()
         assert call("wrap_points", **IN_PLACE)["set"] == 0, "one undo left the points set"
         cmds.redo()
+
+        behind = points(TARGET)[int(np.argmin(points(TARGET)[:, 2]))]
+        front = call("wrap_points", **IN_PLACE, set=[f"ear_l={','.join(map(str, behind))}"])
+        assert [row["name"] for row in front["points"] if row.get("other_side")] == ["ear_l"], front
+        assert "ear_l lands on the other side" in front["hint"], front["hint"]
+        cmds.undo()
         wrapped = call("wrap_mesh", **IN_PLACE)
         assert wrapped["points"]["used"] == 2
         assert not cmds.attributeQuery("mwrapPoints", node=wrapped["mesh"], exists=True)
@@ -294,6 +316,12 @@ def check_wrap_lines() -> str:
         assert drawn["only"] == ["lip"], "the CLI takes a reply without it for an older bridge"
         Path(drawn["path"]).unlink()
         assert call("wrap_mesh", **IN_PLACE, keep="none")["lines"] == {"used": [], "on_base": 1}
+
+        assert "zigzag" not in drawn["lines"][0], drawn["lines"]
+        across = [f"{name}=vtx:{row * 16 + row}" for name, row in (("a", 2), ("b", 5), ("c", 8))]
+        bent = call("wrap_points", **IN_PLACE, add=across, line=["slant=a,b,c"])
+        assert bent["lines"][1]["zigzag"] >= 2 and "slant zigzags" in bent["hint"], bent
+        cmds.undo()
 
         expect_error("wrap_points", "is on line lip", **IN_PLACE, remove="low")
         expect_error("wrap_points", "no point 'top' for the line", **IN_PLACE, line=["b=low,top"])
@@ -654,6 +682,8 @@ def check_wrap_finds_face() -> str:
         assert lines["lip_upper"]["state"] == "waits", lines["lip_upper"]
         assert found["proposed"] == len(rows) and "nose_root" in found["to_check"], found
         assert "nose_tip" not in found["to_check"], found["to_check"]
+        assert found["no_opening"] == ["eye_l", "eye_r"], found.get("no_opening")
+        assert "no opening at eye_l, eye_r" in found["hint"], found["hint"]
         tip = np.array(rows["nose_tip"]["target"])
         nose = 100.0 * other_head(np.array(FEATURES[:1]))[0]
         assert np.linalg.norm(tip - nose) < 1.2, f"the nose landed at {tip}, it is at {nose}"

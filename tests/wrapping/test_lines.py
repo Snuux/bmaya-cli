@@ -40,6 +40,15 @@ def test_a_line_that_turns_back_is_refused_by_its_name() -> None:
         Line("lip", (0, 6 * SIDE, 3 * SIDE)).spans(sheet(EVEN))
 
 
+def test_a_line_across_the_loops_goes_round_the_corners_of_polygons() -> None:
+    net = sheet(EVEN)
+    assert Line("loop", (6 + 2 * SIDE, 6 + 9 * SIDE)).around_corners(net) == 0
+    assert Line("two loops", (4 + 3 * SIDE, 4 + 6 * SIDE, 8 + 6 * SIDE)).around_corners(net) == 0
+    slant = sheet(EVEN)
+    slant.points[:, 1] += 0.5 * slant.points[:, 0]
+    assert Line("across", (4 + 3 * SIDE, 8 + 7 * SIDE)).around_corners(slant) >= 2
+
+
 def test_the_vertices_of_a_line_keep_their_spacing_on_an_arc() -> None:
     uneven = np.linspace(0.0, 1.0, SIDE) ** 2
     net = sheet(uneven)

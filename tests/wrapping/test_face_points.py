@@ -13,12 +13,15 @@ from bmaya_bridge.wrapping.face import (
     LINES,
     ON_RIM,
     Face,
+    _at_rim,
     lines_on_rims,
+    openings_missing,
     paired,
     read_face,
     rows,
     with_corners_of,
 )
+from bmaya_bridge.wrapping.folds import Rim
 from bmaya_bridge.wrapping.frame import Frame, Seen
 from bmaya_bridge.wrapping.landmarks import Reading, _face_pairs, hints, kind_of, match
 from bmaya_bridge.wrapping.lay import lay
@@ -144,6 +147,18 @@ def test_a_mouth_with_a_pocket_has_corners_lips_and_both_lines(head: Mesh, face:
     assert np.abs(rim).max() < 0.03 * HEAD_LONG
 
 
+def test_a_place_on_a_rim_is_not_past_it_in_the_pocket() -> None:
+    """The edge under the rim goes from the skin of the lip into the mouth, and its end inside
+    lies nearer."""
+    points = np.array([[0.0, 0.0, 1.0], [0.0, 0.1, 0.0], [1.0, 0.0, 1.0]])
+    frame = Frame(np.zeros(3), np.eye(3)[0], np.eye(3)[1], np.eye(3)[2], 1.0)
+    mesh = Mesh.of(points, [[0, 1, 2]])
+    dives = Rim(np.array([0.0, 0.07, 0.3]), np.array([0, 1]))
+    assert _at_rim(mesh, frame, dives, 1.0).vertex == 0
+    along = Rim(np.array([0.9, 0.0, 1.0]), np.array([0, 2]))
+    assert _at_rim(mesh, frame, along, 1.0).vertex == 2
+
+
 def test_sockets_without_an_opening_and_a_shut_mouth_are_not_named(face: Face) -> None:
     shut = read_face(turned(built(mouth=False)))
 
@@ -151,6 +166,8 @@ def test_sockets_without_an_opening_and_a_shut_mouth_are_not_named(face: Face) -
     assert not [name for name in shut.places if "mouth" in name or "lip" in name]
     assert not shut.rims
     assert "nose_tip" in shut.places
+    assert openings_missing(face) == ["eye_l", "eye_r"]
+    assert openings_missing(shut) == ["eye_l", "eye_r", "mouth"]
 
 
 def test_eyes_shut_and_smoothed_over_are_not_named_and_the_base_knows_it(holed: Mesh) -> None:

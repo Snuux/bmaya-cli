@@ -172,7 +172,8 @@ def hand_of(mesh: Mesh, inside: Mask, wrist: Mask) -> Hand | None:
         ordered, webs, long, thick = ordered[::-1], webs[::-1], long[::-1], thick[::-1]
 
     band = np.flatnonzero(up <= max(0.02 * reach, 1.5 * float(np.median(graph.links.data))))
-    sides = [int(band[np.argmin(graph.away(ordered[k])[band])]) for k in (0, -1)]
+    nearer = (graph.away(ordered[0]) - graph.away(ordered[-1]))[band]
+    sides = int(band[np.argmin(nearer)]), int(band[np.argmax(nearer)])
     nearest = np.argmin([graph.away(node) for node in ordered], axis=0)
     floor = floor[::-1] if not thumb_first else floor
     owner = np.where(up > np.asarray(floor)[nearest], nearest, -1)
@@ -184,7 +185,7 @@ def hand_of(mesh: Mesh, inside: Mask, wrist: Mask) -> Hand | None:
         vertices,
         tuple(ends),
         tuple(webs),
-        (sides[0], sides[1]),
+        sides,
         long / reach,
         thick / reach,
         sure,

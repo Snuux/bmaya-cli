@@ -126,7 +126,7 @@ class Spec:
 
 def parse_spec(text: str) -> Spec:
     raw = text.strip().lower()
-    numbers = r"(-?[\d.]+)"
+    numbers = r"(-?[\d.]+(?:e[-+]?\d+)?)"
     found = re.fullmatch(rf"(\w+):{numbers},{numbers}", raw)
     if found:
         name = found.group(1)

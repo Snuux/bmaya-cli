@@ -14,6 +14,7 @@ import numpy as np
 
 from bmaya_bridge.wrapping.limbs import BANDS, Bands, Graph, Values, above, apex, bands, tips
 from bmaya_bridge.wrapping.mesh import Points
+from bmaya_bridge.wrapping.settle import turn_onto
 
 LIMB = 0.1
 """An end is a limb when it stands out by this share of the way from the middle of the body to its
@@ -55,9 +56,15 @@ SKULL = 0.1
 its farthest place: the skull without the face."""
 TOES = 0.25
 """The end of a foot is read from this share of its length, as the end of a finger is."""
+AXIS = 4
+"""The way of a limb at a joint is read over so many bands to each side of it."""
 SAME = 0.05
 """The joints of the left and the right limb lie at the same share of its length; when they differ
 by more than this, neither is sure."""
+
+
+RINGS = ("wrist", "elbow", "shoulder")
+"""The joints of an arm, from the hand on: rings with no sign of where around them a place lies."""
 
 
 @dataclass(frozen=True)
@@ -246,6 +253,35 @@ def _on_way(figure: Figure, limb: Limb, band: int) -> int:
     """The node of a band that the shortest way from the crown to the tip passes."""
     nodes = limb.cut.nodes(band)
     return int(nodes[np.argmin(figure.from_crown[nodes] + limb.from_tip[nodes])])
+
+
+def around_like(here: Figure, node: int, there: Figure, name: str) -> int:
+    """The node on the ring `name` of an arm of `there` that lies on the same side of the arm as
+    `node` lies on the arm of `here`: in the axes of the two bodies, with the arm swung from one
+    pose to the other and not twisted. The ring alone gives the outer side on one mesh and the
+    inner on the next."""
+    joint, side = name.rsplit("_", 1)
+    one, other = (figure.arms["lr".index(side)] for figure in (here, there))
+    bands_of = {"wrist": "narrow", "elbow": "joint"}
+    first, second = (
+        getattr(arm, bands_of[joint]) if joint in bands_of else BANDS - 1 for arm in (one, other)
+    )
+    turn = np.stack([there.left, there.up, there.front]).T @ np.stack(
+        [here.left, here.up, here.front]
+    )
+    before, now = turn @ _axis(one, first), _axis(other, second)
+    aside = turn @ (here.graph.points[node] - one.cut.middles[first])
+    aside = turn_onto(before, now) @ (aside - (aside @ before) * before)
+    ring = other.cut.nodes(second)
+    out = there.graph.points[ring] - other.cut.middles[second]
+    out -= (out @ now)[:, None] * now
+    return int(ring[np.argmax(out @ aside / np.maximum(np.linalg.norm(out, axis=1), 1e-30))])
+
+
+def _axis(limb: Limb, band: int) -> Points:
+    """The way of a limb at a band, toward its tip."""
+    middles = limb.cut.middles
+    return _unit(middles[max(band - AXIS, 0)] - middles[min(band + AXIS, BANDS - 1)])
 
 
 def _same(one: int, other: int) -> float:
