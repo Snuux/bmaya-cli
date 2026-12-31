@@ -59,6 +59,8 @@ class Marks:
 @dataclass(frozen=True)
 class Masks:
     """Per-vertex roles. Free vertices are not pulled to the target; kept ones do not move.
+    Lumped ones, fingers that are one lump on the target, are pulled only where they lie: the skin
+    of the lump over the gaps between them would bend them sideways.
 
     Where the kept border stands off the target, the wrap fades in over `feather` base diagonals.
     `mirror` gives each vertex's twin across the plane where coordinate `mirror_axis` is 0; the
@@ -70,9 +72,10 @@ class Masks:
     feather: float = FEATHER
     mirror: Index | None = None
     mirror_axis: int = 0
+    lumped: NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
-        for name in ("keep", "free"):
+        for name in ("keep", "free", "lumped"):
             named = getattr(self, name)
             if self.mirror is not None and named is not None:
                 assert np.array_equal(named, named[self.mirror]), (

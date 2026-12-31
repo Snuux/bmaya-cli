@@ -104,6 +104,8 @@ def test_fingers_grown_together_are_named_and_pull_nothing() -> None:
     assert inside.mean() > 0.9
     webs = [Reading(base).find("hands").places[f"{name}_web"].vertex for name in NAMES[1:4]]
     assert np.isin(webs, found.between).all()
+    assert np.isin(np.flatnonzero(points[:, 1] > 0.025), found.lumped).all()
+    assert not np.isin(np.flatnonzero(points[:, 0] > 0.07), found.lumped).any()
 
 
 def test_a_curled_finger_keeps_its_name() -> None:
