@@ -42,11 +42,11 @@ LIMITS = {
     "uncovered": 2.0,
 }
 """A metric above its limit is reported as a problem; so is any flipped face. What the base does
-not reach is `uncovered`, or `coarse` where its vertices lie on the target and only the polygons
-between them do not: relief finer than the net, which no point can mend. `parts` says the base is
-made of separate parts and the target has no part for most of them. One polygon in a
-hundred may be a strip three times as long as wide, in an armpit or behind an ear; neighbors that
-differ in size by more than a third read as patches."""
+not reach is `uncovered`, or `coarse` when nearly everywhere its vertices lie on the target and
+only the polygons between them do not: relief finer than the net, which no point can mend. `parts`
+says the base is made of separate parts and the target has no part for most of them. One polygon
+in a hundred may be a strip three times as long as wide, in an armpit or behind an ear; neighbors
+that differ in size by more than a third read as patches."""
 
 CALM = 1.2
 SKEWED = 3.0
@@ -59,6 +59,9 @@ GAP = 1.0
 
 ON_IT = 0.5
 """A vertex lies on the target when it is nearer than this share of `GAP`."""
+MISSED = 0.2
+"""With more than this of the bare spots left out by the vertices too, a part was missed: a mouth
+that did not open has 0.26, a hair cap on a scan of fine locks 0.11."""
 MANY_PARTS = 3
 """So many separate parts beside the biggest, making up more of the mesh than `riding.EXTRAS`, are
 the model itself: without a part of the target for each of most of them the target does not fit."""
@@ -173,12 +176,10 @@ def measure(
     at = result[corners]
     wide = np.linalg.norm(at - np.roll(at, -1, axis=1), axis=2).mean(axis=1)
     fine = bare & (distance[corners].max(axis=1) < ON_IT * GAP) & (reached.distances < wide)
-    uncovered, coarse = np.zeros(len(result), dtype=bool), np.zeros(len(result), dtype=bool)
-    uncovered[corners[bare & ~fine].ravel()] = True
-    coarse[corners[fine].ravel()] = True
-    if metrics["uncovered"] <= LIMITS["uncovered"]:
-        uncovered[:] = False
-        coarse[:] = False
+    left_out = np.zeros(len(result), dtype=bool)
+    if metrics["uncovered"] > LIMITS["uncovered"]:
+        left_out[corners[bare].ravel()] = True
+    missed = (bare & ~fine).sum() > MISSED * bare.sum()
 
     if metrics["distance_p95"] > LIMITS["distance_p95"]:
         problems.append({"kind": "loose", "distance_p95": metrics["distance_p95"]})
@@ -186,10 +187,10 @@ def measure(
     skewed = checked & (shear > SKEWED) & (metrics["shear_p99"] > LIMITS["shear_p99"])
     uneven = checked & (jump > UNEVEN) & (metrics["jump_p95"] > LIMITS["jump_p95"])
     for kind, mask, badness in (
+        ("coarse", left_out & ~missed, distance),
         ("far", far, distance),
         ("edge", short, distance),
-        ("uncovered", uncovered, distance),
-        ("coarse", coarse, distance),
+        ("uncovered", left_out & missed, distance),
         ("flipped", flipped_vertices, distance),
         ("skewed", skewed, shear),
         ("uneven", uneven, jump),
