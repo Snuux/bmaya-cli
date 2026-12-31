@@ -8,6 +8,7 @@ from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles
 BODY = body_sample.body()
 Z_UP = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])
 BACKWARD = np.diag([-1.0, 1.0, -1.0])
+SLANTED = bodyposes.turned(np.array([1.0, 2.0, -0.5]), 37.0)
 
 
 def measured(
@@ -107,3 +108,37 @@ def test_poses_point_the_bones_where_their_names_say() -> None:
 def test_turns_survive_as_quaternions() -> None:
     x, y, z, w = bodyposes.quaternion(bodyposes.turned(np.array([0.0, 1.0, 0.0]), 90.0))
     assert (x, y, z, w) == pytest.approx((0.0, 0.5**0.5, 0.0, 0.5**0.5))
+
+
+def carried_off(body: bodyroles.Body, turn: np.ndarray, size: float) -> bodyroles.Body:
+    joints = [
+        joint._replace(at=tuple((size * np.array(joint.at) @ turn).tolist()))
+        for joint in body.joints
+    ]
+    out = {side: way @ turn for side, way in body.out.items()}
+    return body._replace(joints=joints, up=body.up @ turn, front=body.front @ turn, out=out)
+
+
+@pytest.mark.parametrize("size", [0.01, 1.0, 100.0])
+@pytest.mark.parametrize("turn", [np.eye(3), BACKWARD, SLANTED], ids=["as is", "back", "slanted"])
+def test_axes_and_size_move_no_skin_to_another_bone(turn: np.ndarray, size: float) -> None:
+    sample = body_sample.torn_armpit(BODY)
+    counts, corners = np.array(sample.counts), np.array(sample.corners)
+    found = body_sample.roles(sample)
+    other = carried_off(found, turn, size)
+    plain = bendcheck.Skin(found, sample.points, counts, corners)
+    moved = bendcheck.Skin(other, size * sample.points @ turn, counts, corners)
+    assert np.flatnonzero(plain.home != moved.home).tolist() == []
+
+    changed = sample._replace(points=moved.points)
+    names = {"arm_roll_out", "elbow_140", "squat"}
+    pairs = zip(bodyposes.poses_of(found), bodyposes.poses_of(other), strict=True)
+    for one, two in [pair for pair in pairs if pair[0].name in names]:
+        first = plain.measure(
+            one, body_sample.deformed(sample, found, one), bodyposes.carried(found, one.turns)
+        )
+        second = moved.measure(
+            two, body_sample.deformed(changed, other, two), bodyposes.carried(other, two.turns)
+        )
+        for before, after in zip(first, second, strict=True):
+            assert before[2:6] == pytest.approx(after[2:6], abs=1e-3), (before, after)
