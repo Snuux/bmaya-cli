@@ -60,6 +60,17 @@ class Line:
             raise self._wrong(f"it passes vertex {twice} twice; name its points in order along it")
         return out
 
+    def around_corners(self, net: Net) -> int:
+        """At how many vertices between its points the row goes round a corner of a polygon and not
+        straight on: where BASE has no loop of edges from one point to the next, the shortest way
+        is a zigzag."""
+        inside = [np.stack([span[:-2], span[2:]], axis=1) for span in self.spans(net)]
+        polygon = np.repeat(np.arange(len(net.counts)), net.counts)
+        shape = (len(net.points), len(net.counts))
+        around = sp.csr_matrix((np.ones(len(polygon)), (net.indices, polygon)), shape)
+        first, second = np.concatenate(inside).T
+        return int((around[first].multiply(around[second]).sum(axis=1) > 0).sum())
+
     def places(
         self, net: Net, spans: list[Index], landings: Points, surface: Surface
     ) -> list[Points]:

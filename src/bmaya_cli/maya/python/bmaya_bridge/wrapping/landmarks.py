@@ -26,7 +26,7 @@ from bmaya_bridge.wrapping.face import (
     with_corners_of,
 )
 from bmaya_bridge.wrapping.face import NAMES as FACE
-from bmaya_bridge.wrapping.figure import Figure, body_marks, figure_of
+from bmaya_bridge.wrapping.figure import RINGS, Figure, around_like, body_marks, figure_of
 from bmaya_bridge.wrapping.fingers import NAMES as FINGERS
 from bmaya_bridge.wrapping.fingers import Hand, hand_of, lone_hand
 from bmaya_bridge.wrapping.lids import Rows, rows_onto
@@ -247,6 +247,10 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
     if kind == "body":
         names = [name for name in here.places if name in there.places]
         both = {name: (here.places[name], there.places[name]) for name in names}
+        both = {
+            name: (at, _same_side(read, other_read, name, at, to))
+            for name, (at, to) in both.items()
+        }
         pairs = _checked(read, other_read, both, None, None)
         none = np.empty(0, dtype=np.int64)
         return Matched(pairs, [], none, none)
@@ -309,6 +313,16 @@ def match(read: Reading, other_read: Reading, kind: str) -> Matched:
         }
     free, whole = (np.unique(np.concatenate(some)) for some in (between, lumped))
     return Matched(pairs, fused, free, whole, alone)
+
+
+def _same_side(read: Reading, other: Reading, name: str, at: Place, to: Place) -> Place:
+    """The place of the target, for a joint of an arm on the side of it where the base has it."""
+    if name.rsplit("_", 1)[0] not in RINGS:
+        return to
+    here, there = read.figure, other.figure
+    assert here is not None and there is not None
+    node = around_like(here, int(here.graph.node_of[at.vertex]), there, name)
+    return replace(to, vertex=int(there.graph.vertices[node]))
 
 
 def _faces(read: Reading, other_read: Reading) -> Matched:

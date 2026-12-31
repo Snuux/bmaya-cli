@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from bmaya_bridge.wrapping.mesh import Points
 
 FEW_FACES = 12
 """So many flipped faces at fingertips and toes are common and nothing to mend."""
@@ -15,6 +20,16 @@ FACING = (
     "facing the other way, --flip; another size, --scale; TARGET stood right already, --in-place"
 )
 ASIDE = "TARGET stands elsewhere, leave --in-place out"
+OWN_POINT = (
+    "{near} stands right there and may be the cause. Look: `bmaya wrap {pair} --points --only "
+    "{near} -o pairs.png`. Not one place on BASE and on TARGET: move it with --set, or --remove "
+    "it, and wrap again. Only then add another point."
+)
+BY_POINTS = ("flipped", "skewed", "uneven")
+"""The kinds a point put in a wrong place causes itself."""
+BESIDE = 0.05
+"""A set point is named beside a problem within this share of BASE's diagonal: 9 cm on a body, the
+width of a hand."""
 ADVICE = {
     "loose": (
         "Much of BASE stays off TARGET: it was placed wrong, or the poses differ. Look at both: "
@@ -27,9 +42,25 @@ ADVICE = {
         "shell, or cut TARGET into the same parts first."
     ),
     "coarse": (
-        "TARGET has folds smaller than the polygons of BASE at these spots and does not fit this "
-        "BASE there: the vertices lie on it, the polygons between them cannot. Points do not help, "
-        "nor against the other problems there: subdivide BASE, or wrap onto a smoothed TARGET."
+        "TARGET has relief smaller than the polygons of BASE there: the vertices lie on it, the "
+        "polygons between them cannot. Points do not help: subdivide BASE, or wrap onto a smoothed "
+        "copy of TARGET."
+    ),
+    "folds": (
+        "TARGET's folds are {width:g} wide there, from ridge to ridge, and BASE's polygons "
+        "{polygon:g} across them. Points do not help, nor against the other problems there: cut "
+        "the polygons of BASE across the folds {times} times finer (in a copy: "
+        "`cmds.polySubdivideFacet(COPY, subdMethod=1, divisionsU={times}, divisionsV=1)`; when "
+        "`bmaya views COPY --style wire` shows the new edges lying across the folds, not along "
+        "them, V instead of U), and wrap the copy."
+    ),
+    "deep folds": (
+        "TARGET's folds are {width:g} wide there, from ridge to ridge, and hold {surface:g} times "
+        "the surface of BASE: too deep and narrow. Do not subdivide BASE, a finer one tears in "
+        "them, and points do not help. Wrap onto a copy of TARGET smoothed until the folds are "
+        "gone (`for _ in range(20): cmds.polyAverageVertex(COPY, iterations=10)`; its open ends "
+        "draw back, so scale it back to its old length) and bake the folds into a normal map, or "
+        "model folds in BASE first, as many as TARGET has."
     ),
     "mark": (
         "The wrap could not reach {marks}: the landing is off TARGET's skin or fights the points "
@@ -77,7 +108,9 @@ ADVICE = {
         "are right: the proportions differ this much, points do not help, relax the spot by hand."
     ),
 }
-"""By kind, the ones that cause the others first."""
+"""By kind, the ones that cause the others first. INSTEAD are no kinds: what is said for
+`coarse` or `flipped` when more is known."""
+INSTEAD = ("folds", "deep folds", "few flipped")
 
 
 def fixes(summary: dict[str, Any], pair: str, in_place: bool) -> list[dict[str, str]]:
@@ -85,6 +118,7 @@ def fixes(summary: dict[str, Any], pair: str, in_place: bool) -> list[dict[str, 
     caller gave them."""
     problems = summary["problems"]
     faces = summary["quality"]["flipped"]
+    folds = summary.get("folds", {})
     marks = [
         problem.get("point", "a point of a line")
         for problem in problems
@@ -95,16 +129,38 @@ def fixes(summary: dict[str, Any], pair: str, in_place: bool) -> list[dict[str, 
     for kind in sorted({problem["kind"] for problem in problems}, key=list(ADVICE).index):
         worst = next(problem for problem in problems if problem["kind"] == kind)
         vertex = worst.get("worst", 0)
-        few = kind == "flipped" and faces <= FEW_FACES
-        do = ADVICE["few flipped" if few else kind].format(
+        entry = kind
+        if kind == "flipped" and faces <= FEW_FACES:
+            entry = "few flipped"
+        if kind == "coarse" and folds:
+            entry = "folds" if folds["times"] else "deep folds"
+        near = [name for each in problems if each["kind"] == kind for name in each.get("near", [])]
+        text = OWN_POINT if near else ADVICE[entry]
+        do = text.format(
+            near=",".join(dict.fromkeys(near)),
             pair=pair,
             pin=PIN.format(pair=pair, vertex=vertex),
             placing=ASIDE if in_place else FACING,
             marks=", ".join(dict.fromkeys(marks)),
             faces=faces,
+            **folds,
         )
         out.append({"kind": kind, "do": do})
     return out
+
+
+def name_near(problems: list[dict[str, Any]], spots: dict[str, Points], diagonal: float) -> None:
+    """Names the set points beside each problem that a point in a wrong place causes; `spots` is
+    where they are on the result."""
+    for problem in problems:
+        if problem["kind"] not in BY_POINTS:
+            continue
+        centre = np.array(problem["centre"])
+        near = [
+            name for name, at in spots.items() if np.linalg.norm(at - centre) < BESIDE * diagonal
+        ]
+        if near:
+            problem["near"] = near
 
 
 def stands(summary: dict[str, Any], pair: str) -> str:

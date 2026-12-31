@@ -47,7 +47,7 @@ class Laid:
 
 def lay_patch(patch: Patch, surface: Surface, at: Points, normal: Points) -> Laid:
     """Lay the patch on `surface`, starting with its place on `at` and looking along `normal`."""
-    turn = _turn_onto(patch.normals[0], normal)
+    turn = turn_onto(patch.normals[0], normal)
     shift = at - turn @ patch.points[0]
     near = NEAR * patch.reach
     off = 1.0
@@ -75,7 +75,7 @@ def _rigid(here: Points, there: Points) -> tuple[Points, Points]:
     return turn, goal - turn @ middle
 
 
-def _turn_onto(one: Points, other: Points) -> Points:
+def turn_onto(one: Points, other: Points) -> Points:
     """The smallest turn that takes the direction `one` to `other`."""
     one, other = one / np.linalg.norm(one), other / np.linalg.norm(other)
     axis = np.cross(one, other)

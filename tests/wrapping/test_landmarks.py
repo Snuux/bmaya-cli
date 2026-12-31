@@ -6,14 +6,14 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 from bmaya_bridge.wrapping.landmarks import Reading, hints, match
-from bmaya_bridge.wrapping.limbs import Graph, tips
+from bmaya_bridge.wrapping.limbs import BANDS, Graph, tips
 from bmaya_bridge.wrapping.mesh import Mesh, Points
 from bmaya_bridge.wrapping.points import CHECK_BELOW
 from scipy.spatial.transform import Rotation
 
 from wrapping.body import BODY_HIGH, BODY_LOW, body_sdf, quads_to_mesh, surface_nets
 from wrapping.heads_and_hands import FINGERS, curl, hand_sdf, head_sdf, mitten_sdf
-from wrapping.stand_shapes import HAND
+from wrapping.stand_shapes import HAND, body_pose
 
 HAND_LOW, HAND_HIGH = (np.array(corner) for corner in HAND)
 NAMES = ("little", "ring", "middle", "index", "thumb")
@@ -80,6 +80,32 @@ def test_a_body_tells_left_from_right_whatever_the_axes() -> None:
     assert at["toe_l"][2] > at["heel_l"][2]
     assert at["knee_l"][1] > at["ankle_l"][1] > at["toe_l"][1]
     assert found.places["crown"].sure >= CHECK_BELOW
+
+
+def test_an_arm_in_another_pose_has_its_places_on_the_same_side() -> None:
+    """The arms of the target hang lower and turn about the shoulder: the outer side of an arm
+    goes onto the outer side, and the two ends of a wrist lie across from each other."""
+    case = body_pose()
+    read, other = Reading(case.base), Reading(case.target)
+    pairs = match(read, other, "body").pairs
+    figure = other.figure
+    assert figure is not None
+    for side, arm in zip("lr", figure.arms, strict=True):
+        for joint, band in (("wrist", arm.narrow), ("elbow", arm.joint), ("shoulder", BANDS - 1)):
+            pair = pairs[f"{joint}_{side}"]
+            middles = arm.cut.middles
+            along = middles[max(band - 4, 0)] - middles[min(band + 4, BANDS - 1)]
+            along /= np.linalg.norm(along)
+            aside = [
+                at - middles[band] - ((at - middles[band]) @ along) * along
+                for at in (pair.target, case.answer[pair.base])
+            ]
+            cosine = aside[0] @ aside[1] / np.prod(np.linalg.norm(aside, axis=1))
+            assert np.degrees(np.arccos(cosine)) < 20.0, f"{joint}_{side}"
+
+    for hand in read.hands.hands.values():
+        first, second = read.normals[hand.at(hand.wrist)]
+        assert first @ second < -0.5, "both ends of the wrist lie on one side of it"
 
 
 def test_a_head_reads_as_neither() -> None:

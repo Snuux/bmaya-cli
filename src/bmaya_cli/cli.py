@@ -2346,7 +2346,7 @@ def build_parser() -> argparse.ArgumentParser:
         "has the opening eye_inner_l, eye_outer_l, lid_top_l, lid_bottom_l, mouth_l (a corner),\n"
         "lip_top, lip_bottom, with the lines lid_upper_l, lid_lower_l, lip_upper, lip_lower.\n"
         "An eye is found as a hole, a pocket behind the lids or an eyeball of its own between\n"
-        "them; a sculpted eye and a shut mouth have no rim to find and are not named. Places\n"
+        "them; a sculpted eye and a shut mouth have no rim to find: `no_opening`. Places\n"
         "TARGET does not show come in `unseen` and get no landing. A pair whose two faces\n"
         "differ (an eye open on one, shut on the other) comes in to_check.\n\n"
         "A line pins a whole row of edges, where a few points are not enough: the lips, the\n"

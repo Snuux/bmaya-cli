@@ -34,6 +34,9 @@ if TYPE_CHECKING:
     from bmaya_bridge.wrapping.net import Net
     from bmaya_bridge.wrapping.points import Spec
 
+ZIGZAG = 2
+"""A line that goes round so many corners of polygons is said to zigzag; one is a step from a loop
+to the next."""
 SHOWS = ("", "pairs", "overview")
 KINDS = ("body", "hands", "face")
 """What `--add` finds by itself; the math has the same list, read only once scipy is there."""
@@ -95,6 +98,25 @@ def points_step(summary: dict[str, Any], pair: str, drawn: bool) -> str:
             "without an opening has none. They have no landing; --set NAME=crop:U,V gives one "
             "by hand, --remove takes the point and its line away. "
         )
+    shut = summary.get("no_opening")
+    if shut:
+        grown += (
+            f"{summary['base']} has no opening at {', '.join(shut)}, sculpted into the skin or "
+            "shut, so no points there: the wrap lays it as skin. "
+        )
+    behind = [row["name"] for row in rows if row.get("other_side")]
+    if behind:
+        grown += (
+            f"{', '.join(behind)} lands on the other side of the limb than on BASE, which a crop "
+            "does not show: --set it with an X,Y,Z on the right side, or --remove it. "
+        )
+    bent = [line["name"] for line in summary["lines"] if line.get("zigzag")]
+    if bent:
+        grown += (
+            f"{', '.join(bent)} zigzags: BASE has no loop of edges through these points, and the "
+            "wrap pulls the faces along it crooked. --remove it, or move its points onto one loop "
+            "(`bmaya topo BASE --ids`). "
+        )
     if check:
         return grown + (
             f"Check {', '.join(check)} on the pairs sheet: --set NAME=crop:U,V moves a target "
@@ -138,6 +160,7 @@ class PointSession:
         self.fused: list[str] = []
         self.alone: list[str] = []
         self.unseen: list[str] = []
+        self.no_opening: list[str] = []
 
     @functools.cached_property
     def reading(self) -> Reading:
@@ -203,9 +226,18 @@ class PointSession:
     def find_face_lines(self) -> None:
         """The lids and the lips of the base that have an opening and a row of edges along it,
         each as a line through its points; a name that is taken keeps what it has."""
-        from bmaya_bridge.wrapping.face import LINES, lines_on_rims
+        from bmaya_bridge.wrapping.face import LINES, lines_on_rims, openings_missing
 
-        for name in lines_on_rims(self.reading.seen_face, self.base_net):
+        face = self.reading.seen_face
+        self.no_opening = openings_missing(face)
+        on_rims = lines_on_rims(face, self.base_net)
+        off = [name for name in face.rims if name not in on_rims]
+        if off:
+            self.notes.append(
+                f"No line for {', '.join(off)}: BASE has no row of edges along that rim, and a "
+                "line across the rows pulls the faces into a zigzag."
+            )
+        for name in on_rims:
             taken = name in self.pairs.lines or name in self.pairs.base
             if not taken and all(point in self.pairs.base for point in LINES[name]):
                 self.pairs.lines[name] = list(LINES[name])
@@ -386,6 +418,7 @@ class PointSession:
         from bmaya_bridge.wrapping.points import CHECK_BELOW
 
         sim = placement.fit.transform
+        behind = self.other_side(placement)
         rows = []
         for name, spot in self.pairs.base.items():
             landing = self.pairs.target.get(name)
@@ -400,11 +433,31 @@ class PointSession:
                 row["state"] = "set" if landing.set else "proposed"
                 if not landing.set:
                     row["confidence"] = round(landing.confidence, 2)
-                    row["check"] = landing.confidence < CHECK_BELOW
+                    row["check"] = landing.confidence < CHECK_BELOW or name in behind
+                if name in behind:
+                    row["other_side"] = True
             else:
                 row["state"] = "missing"
             rows.append(row)
         return rows
+
+    def other_side(self, placement: Placement) -> list[str]:
+        """The points whose landing looks the other way than their place on the base: the inner
+        side of an arm instead of the outer. A crop looks along that depth and does not show it.
+        The skin of a curled finger turns right round, so the points of hands are left out."""
+        from bmaya_bridge.wrapping.landmarks import kind_of
+        from bmaya_bridge.wrapping.surface import Surface
+
+        names = [n for n in self.pairs.base if n in self.pairs.target and kind_of(n) != "hands"]
+        if not names:
+            return []
+        surface = Surface(placement.target)
+        at = np.array([self.pairs.target[name].at for name in names])
+        landed = surface.closest(placement.fit.transform.apply(self.frames.target_to_base(at)))
+        spots = [self.pairs.base[name] for name in names]
+        mine = [spot.weights @ self.normals[spot.vertices(self.base_mesh)] for spot in spots]
+        alike = np.einsum("ij,ij->i", np.array(mine), surface.normals[landed.triangles])
+        return [name for name, cosine in zip(names, alike) if cosine < 0]  # noqa: B905
 
     def line_rows(self) -> list[dict[str, Any]]:
         rows = []
@@ -412,6 +465,9 @@ class PointSession:
             line = _wrappoints.base_line(self.pairs, name, self.base_mesh)
             edges = sum(len(span) - 1 for span in line.spans(self.base_net))
             row: dict[str, Any] = {"name": name, "through": through, "edges": edges}
+            corners = line.around_corners(self.base_net)
+            if corners >= ZIGZAG:
+                row["zigzag"] = corners
             waits = self.pairs.waits_for(name)
             row["state"] = "waits" if waits else "set"
             if waits:
@@ -513,6 +569,8 @@ def wrap_points(params: dict[str, Any]) -> dict[str, Any]:
             summary["fused"] = session.fused
         if session.unseen:
             summary["unseen"] = session.unseen
+        if session.no_opening:
+            summary["no_opening"] = session.no_opening
         if seconds:
             summary["seconds"] = round(seconds, 2)
         if session.notes:
