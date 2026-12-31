@@ -14,6 +14,7 @@ def test_every_kind_and_unions() -> None:
     kinds = [zone.kind for zone in zonespec.parse("a + vtx:1 + near:b:2")]
     assert kinds == ["joint", "ids", "near"]
     assert zonespec.parse("") == []
+    assert zonespec.parse("near:-1,90.5,0:2") == [Zone("near", radius=2.0, point=(-1.0, 90.5, 0.0))]
 
 
 def test_zones_tell_from_node_names() -> None:
@@ -25,10 +26,19 @@ def test_zones_tell_from_node_names() -> None:
 
 @pytest.mark.parametrize(
     "spec",
-    ["vtx:", "vtx:a", "vtx:5:2", "near:knee", "near::4", "near:knee:0", "near:knee:x"]
+    ["vtx:", "vtx:a", "vtx:5:2", "near:knee", "near::4", "near:knee:0", "near:knee:x", "near:1,2:3"]
     + ["a=0", "a=2", "a=nan", "a+"],
 )
 def test_bad_zones_explain_the_forms(spec: str) -> None:
     with pytest.raises(BridgeError) as info:
         zonespec.parse(spec)
     assert "vtx:0:20,45" in info.value.hint
+
+
+def test_a_long_list_comes_back_short() -> None:
+    many = "vtx:" + ",".join(str(number) for number in range(1000))
+    assert zonespec.brief(many) == "vtx:0,1,2,3,4,... (1000 vertices)"
+    assert zonespec.brief("near:knee_l:5+" + many).startswith("near:knee_l:5+vtx:0,1,")
+    names = ",".join(f"body_part_{number}" for number in range(30))
+    assert zonespec.brief(names).endswith("... (30 names)")
+    assert zonespec.brief("vtx:0:999") == "vtx:0:999"

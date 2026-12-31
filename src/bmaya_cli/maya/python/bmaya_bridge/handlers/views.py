@@ -11,7 +11,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import softrender
+from bmaya_bridge import softrender, zonespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _checker,
@@ -794,7 +794,7 @@ def get_model_views(
     if sweep:
         result["shapes"] = sweep.report
     if fit_text:
-        result["fitted"] = fit_text
+        result["fitted"] = zonespec.brief(fit_text)
     if light:
         result["light"] = light
     if offscreen and not drawn:

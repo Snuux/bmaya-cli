@@ -4,6 +4,7 @@ thigh_l          the vertices thigh_l and the joints below it move by half or mo
 thigh_l=0.2      the same with another share
 vtx:0:20,45      these vertex numbers (ranges include both ends)
 near:knee_l:5    within 5 scene units of where knee_l is
+near:0,90,4:5    the same around a point of the world
 a+b              every vertex of a or b
 
 No character in these means anything to bash or PowerShell, so they need no quotes.
@@ -18,13 +19,16 @@ from bmaya_bridge.statespec import number
 
 ZONE_HINT = (
     "A zone is a joint (thigh_l, or thigh_l=0.2 for another weight share), vertex numbers "
-    "(vtx:0:20,45), a ball around a node (near:knee_l:5, radius in scene units), or several "
+    "(vtx:0:20,45), a ball around a node or a point (near:knee_l:5 or near:0,90,4:5, radius in "
+    "scene units), or several "
     "joined with + (thigh_l+butt_l)."
 )
 DEFAULT_SHARE = 0.5
 IDS = "vtx:"
 NEAR = "near:"
 MAX_IDS = 10_000_000
+LONG_FIT = 100
+SHOWN_OF_FIT = 5
 
 
 class Zone(NamedTuple):
@@ -33,6 +37,7 @@ class Zone(NamedTuple):
     share: float = DEFAULT_SHARE
     radius: float = 0.0
     ids: tuple[int, ...] = ()
+    point: tuple[float, ...] = ()
 
 
 def bad(text: str, why: str = "") -> BridgeError:
@@ -74,11 +79,16 @@ def parse_one(text: str, whole: str) -> Zone:
     if text.startswith(NEAR):
         node, colon, radius = text[len(NEAR) :].rpartition(":")
         if not colon or not node:
-            raise bad(whole, "a ball is near:NODE:RADIUS")
+            raise bad(whole, "a ball is near:NODE:RADIUS or near:X,Y,Z:RADIUS")
         size = finite(radius, whole)
         if size <= 0:
             raise bad(whole, "the radius must be above 0")
-        return Zone("near", node=node, radius=size)
+        if "," not in node:
+            return Zone("near", node=node, radius=size)
+        point = tuple(finite(value, whole) for value in node.split(","))
+        if len(point) != 3:
+            raise bad(whole, "a point is three numbers, X,Y,Z")
+        return Zone("near", radius=size, point=point)
     node, mark, share = text.partition("=")
     if mark:
         value = finite(share, whole)
@@ -91,6 +101,29 @@ def parse_one(text: str, whole: str) -> Zone:
 def is_zone(text: str) -> bool:
     """Whether a --fit text is a zone rather than node names."""
     return any(mark in text for mark in "=+") or text.startswith((IDS, NEAR))
+
+
+def shortened(items: list[str], what: str) -> str:
+    if len(items) <= SHOWN_OF_FIT:
+        return ",".join(items)
+    return f"{','.join(items[:SHOWN_OF_FIT])},... ({len(items)} {what})"
+
+
+def brief(text: str) -> str:
+    """A --fit text for a reply: a long list comes back as its first few items and a count."""
+    if len(text) <= LONG_FIT:
+        return text
+    if not is_zone(text):
+        return shortened([item.strip() for item in text.split(",") if item.strip()], "names")
+
+    parts = []
+    for part in text.split("+"):
+        part = part.strip()
+        if part.startswith(IDS):
+            ids = [str(number) for number in parse_ids(part[len(IDS) :])]
+            part = IDS + shortened(ids, "vertices")
+        parts.append(part)
+    return "+".join(parts)
 
 
 def parse(text: str) -> list[Zone]:

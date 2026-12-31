@@ -7,7 +7,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import softrender
+from bmaya_bridge import softrender, zonespec
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _clay,
@@ -429,7 +429,7 @@ def compare_views(params: dict[str, Any]) -> dict[str, Any]:
         result["breaks"] = _highlight.breaks_report(breaks, owners, per_unit)
         result["compare"]["breaks"] = {"both": shared}
     if fit_text:
-        result["fitted"] = fit_text
+        result["fitted"] = zonespec.brief(fit_text)
     if notes:
         result["note"] = "; ".join(notes)
     return result
