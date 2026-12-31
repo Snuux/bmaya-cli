@@ -11,7 +11,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import bendcheck, skinweights
+from bmaya_bridge import bendcheck, bodyposes, skinweights
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bend, _zone
 from bmaya_bridge.handlers._common import (
@@ -105,6 +105,13 @@ def read_subject(shape: str, cluster: str) -> Subject:
         a,
         b,
     )
+
+
+def measured(subject: Subject, role: str) -> _bend.Measured | None:
+    """How the skin bends now, or None when the skeleton is not that of a body."""
+    if not bodyposes.poses_of(_bend.find_body(subject.rig, role)):
+        return None
+    return _bend.measure(subject.cluster, subject.shape, role)
 
 
 def component_of(verts: Iterable[int]) -> om.MObject:

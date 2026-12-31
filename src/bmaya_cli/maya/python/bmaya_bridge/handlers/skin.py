@@ -5,10 +5,12 @@ import os
 from typing import Any
 
 import maya.api.OpenMaya as om
+import numpy as np
 from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _keep
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -43,6 +45,7 @@ from bmaya_bridge.handlers._skin import (
     write_undoable,
 )
 from bmaya_bridge.handlers.mesh import meshes_under, single_mesh, transform_of
+from bmaya_bridge.skinmemory import Step
 from bmaya_bridge.skinweights import Row
 
 MOST_BUDGET = 32
@@ -79,6 +82,7 @@ def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[st
     )
     if found.unused:
         entry["unused"] = listing(found.unused, NAMES_SHOWN)
+    entry.update(_keep.report(skin.cluster, shape))
     entry["issues"] = skin_issues(skin.cluster, shape, found, budget)
     picked = skinweights.samples(found)
     if picked:
@@ -370,6 +374,8 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
     cluster = clusters[0] if clusters else ""
     verts = vertex_count(shape)
     before = read_skin(cluster, shape).rows if cluster else [{} for _ in range(verts)]
+    kept = _keep.read(cluster, shape) if cluster else None
+    hand = None
     after = list(before)
     touched: list[int] = list(range(verts))
     result: dict[str, Any] = {"name": display_name(transform_of(shape))}
@@ -435,8 +441,10 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
                 hint="The plane goes through 0 by default; --mirror +x=12.5 moves it.",
             )
         sampler = Sampler(cluster, shape)
-        for vertex in touched:
-            row = sampler.weights_at(reflected(points[vertex], mirror))
+        asked = [reflected(points[vertex], mirror) for vertex in touched]
+        hand = _keep.mirrored_hand(kept, np.array([*points, *asked])[:, :3], touched)
+        for vertex, spot in zip(touched, asked, strict=True):
+            row = sampler.weights_at(spot)
             after[vertex] = skinweights.renamed_row(row, skinweights.other_side)
         result["source"] = {"half": ("+" if mirror.sign > 0 else "-") + AXES[mirror.axis]}
         if sampler.far:
@@ -473,6 +481,9 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
 
     finished = skinweights.finish(before, after, touched, prune, most)
     write_undoable(cluster, shape, before, finished.rows)
+    step = Step.of("edit_skin", params)
+    given = bool(load or copy_from or mirror)
+    by_hand = _keep.edited(kept, cluster, shape, finished.rows, touched, given, step, hand)
     names = influence_names(cluster)
     found = skinweights.survey(finished.rows, names, most or BUDGET)
     result["skin"] = cluster
@@ -485,6 +496,8 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
         if count:
             result[key] = count
     result["after"] = {"influences": len(names), "most_per_vertex": found.most}
+    if by_hand:
+        result["by_hand"] = by_hand
     result["issues"] = skin_issues(cluster, shape, found, most or BUDGET)
     top = found.influences[0]["name"] if found.influences else "JOINT"
     result["next"] = (

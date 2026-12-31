@@ -16,6 +16,8 @@
 | `unused` | Influences that carry no weight. |
 | `issues`, `sample` | What a game engine trips on, with a few vertex numbers per kind. |
 | `rows` | With `--verts 0:20,57`: the weights of those vertices. |
+| `by_hand` | The vertices the artist painted since bmaya's last edit: `verts`, `where` (patches, each with a vertex and the joint that holds most), `lost_joints`. `null` when bmaya cannot tell. See [Hand work](#hand-work). |
+| `steps` | The edits that made this skin, as the options of `bmaya skin`. `--replay` does them again. |
 
 The issues are:
 - vertices with more influences than `--max` (default 4: Godot and Unity take 4 by default);
@@ -85,7 +87,7 @@ bmaya skin body --check hips -o joints.png
 
 `bmaya skin MESH --bind [ROOT]` binds a mesh to a skeleton that is ready, in one undo step and without a window. Maya's own binds are of little use here: the closest-distance bind gives the hip to a hand that hangs beside it, and the heat map and geodesic voxel binds need a window.
 
-ROOT is the top joint of the skeleton or a group that holds it. Without it the command takes the only skeleton of the scene. The joints are taken as they stand, so put the skeleton into its rest pose first. On a mesh that has a skin, all its weights are made anew at the bind pose, on the skin's own joints unless ROOT is given; the pose and the keys do not change.
+ROOT is the top joint of the skeleton or a group that holds it. Without it the command takes the only skeleton of the scene. The joints are taken as they stand, so put the skeleton into its rest pose first. On a mesh that has a skin, all its weights but [hand work](#hand-work) are made anew at the bind pose, on the skin's own joints unless ROOT is given; the pose and the keys do not change.
 
 Some rigs skin a helper that stands in the shoulder and follows the arm, not the arm itself. The helper then holds the flesh of the arm. When there are several, the command turns the arm for a moment and takes the one that turns with it; `stand_ins` in the reply names them.
 
@@ -293,6 +295,43 @@ Because the widths are radii, the same call bends a child and a giant alike. `ra
 **What changes.** At every vertex the two bones divide what they held together before; their sum, all other joints and the skin of other limbs stay. A bone is its joint and the twist joints along it that move as it does, listed in `upper` and `lower`; each keeps its part of it. Joints that turn part of the way keep their weights and are listed in `kept`, and so do joints with locked weights. A weight depends on the place along the limb, so an edge loop square to the limb gets one weight, and a slanting one passes evenly.
 
 **What was there.** `was.set` gives the old passage as options. `off` is how far the real weights were from that shape on average: near 0 the options bring them back, above 0.05 only `bmaya undo` or a file from `--save` does.
+
+## Hand work
+
+An artist corrects a bind with a brush. The next `--bind`, `--fix` or `--fold` keeps what was painted:
+
+```bash
+bmaya skin body                              # by_hand: how many vertices, and where
+bmaya skin body --bind hips                  # new weights for all but those
+bmaya skin body --bind hips --free shoulder_l   # and for the painted shoulder too
+bmaya skin body --free all                   # nothing is held any more; no weight changes
+```
+
+bmaya keeps with the skin the weights it gave last. A vertex whose weights differ from them now by more than 0.002 was changed by somebody else, and counts as hand work from then on: painted, smoothed, or set by a script. The skin beside such a vertex comes to it within a few edges, so no step appears. Where bmaya gives the same weights as before nothing beside it changes, and an edge the artist left sharp stays sharp.
+
+- The record is one string attribute on the skin cluster, `bmayaSkin`, about 7 bytes a vertex. It is saved with the scene, undone with the edit, needs no plug-in to open, and does not get into an FBX or glTF.
+- `--free ZONE` takes the zones of `--fix`: a place of `--bend`, a joint, `vtx:`, `near:`, `selection`, joined with `+`. With `--fix` and `--fold` it frees only what these change.
+- `by_hand: null` means that nobody can tell: the skin was made in Maya or by an older bmaya, or the mesh is another one now. A `--bind` there replaces every weight, as it always did, and says so in `by_hand.notes`. A `--fix` or a `--fold` starts the record, and what is painted after it is hand work.
+- `--load`, `--copy-from` and `--mirror` bring weights that you chose, so they do replace hand work; `by_hand.replaced` counts it. What `--mirror` copies from hand work is hand work on the other half too. `--prune`, `--max` and `--normalize` trim every vertex and hold the same ones as before.
+- A joint may get another name: the record goes by its number in the skin. When a joint was deleted, `lost_joints` names it as bmaya last knew it, with the hand work it held; a bind scales up what the other joints have there. A vertex that the deleted joint held alone gets new weights.
+
+### A changed mesh
+
+```bash
+bmaya skin body_new --replay body            # the skin of body on a mesh with other loops
+bmaya skin body --replay                     # the same steps again on one mesh
+```
+
+`--replay OLD` does the steps of OLD on a mesh without a skin that stands at the same place: the bind on the same joints, then the fixes, folds and edits. The hand work of OLD goes to the same places of the surface, only where the surface faces the same way, so it does not jump from finger to finger. Vertex numbers in the steps are found by place too. The reply lists every step with the vertices it `changed` and the `verdict` on the bends.
+
+`issues` names what did not go over:
+- a step that could not be done, with the reason; the others are done;
+- hand work with no place on the new mesh (`by_hand.no_place`);
+- hand work that was on a joint which is gone.
+
+OLD has to be bound by bmaya and stand at its bind pose. For a skin that came from elsewhere there is nothing to do again: `--copy-from OLD` takes its weights as they are.
+
+Loops may also be cut into the skinned mesh itself. Bake them first (Edit > Delete by Type > Non-Deformer History, or `cmds.bakePartialHistory("body", prePostDeformers=True)`); vertices between painted ones then count as painted.
 
 ## The skin of two scenes
 

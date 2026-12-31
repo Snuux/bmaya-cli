@@ -16,7 +16,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bindcheck, _scipy
+from bmaya_bridge.handlers import _bindcheck, _keep, _scipy
 from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
@@ -39,7 +39,6 @@ from bmaya_bridge.handlers._skin import (
     new_cluster,
     read_skin,
     skin_issues,
-    write_undoable,
 )
 from bmaya_bridge.handlers._standins import closest_follower, rest_matrices
 from bmaya_bridge.handlers.bones import (
@@ -51,12 +50,12 @@ from bmaya_bridge.handlers.bones import (
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 from bmaya_bridge.handlers.rig import ik_chains
 from bmaya_bridge.handlers.skin import MOST_BUDGET, NAMES_SHOWN, bind_points, skinned_mesh
+from bmaya_bridge.skinmemory import AUTO, Step
 
 if TYPE_CHECKING:
     from bmaya_bridge.skinning.binding import Bound
     from bmaya_bridge.skinning.bones import Skeleton
 
-AUTO = "auto"
 VERTS_NAMED = 10
 DRIVEN_NAMED = 3
 BEND = 90
@@ -67,11 +66,16 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     most = int_param(params, "max", BUDGET, 1, MOST_BUDGET)
     shape = single_mesh(name)
     cluster = skinned_mesh(name)[1] if clusters_of(shape) else ""
-    joints, spare = joints_to_bind(name, text_param(params, "root"), cluster)
+    root, like = text_param(params, "root"), text_param(params, "like")
+    joints, spare = joints_to_bind(name, root, skinned_mesh(like)[1] if like else cluster)
+    if not (cluster or like) and root in ("", AUTO):
+        root = display_name(joints[0])
+    step = Step.of("bind_skin", {**params, "root": root or AUTO})
     skipped = spare | to_skip(joints, spare, split_names(text_param(params, "skip")))
     _scipy.load(("skinning.binding",), "bmaya skin --bind")
 
     began = time.perf_counter()
+    kept = _keep.before_bind(name, cluster, shape, text_param(params, "free"))
     points, own = at_bind(name, shape, cluster, joints, skipped)
     skeleton, doubles, rest = skeleton_of(joints, own, skipped, points)
     bound = solve(name, shape, points, skeleton, most)
@@ -94,8 +98,9 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
         result["bound"] = cluster
     select_only([node for node in selection if cmds.objExists(node)])
 
-    rows = rows_of(bound.weights, joints)
-    write_undoable(cluster, shape, before, rows)
+    rows, by_hand = _keep.bind_rows(
+        kept, cluster, shape, before, rows_of(bound.weights, joints), most, step
+    )
     found = skinweights.survey(rows, influence_names(cluster), most)
     result.update(
         {
@@ -103,11 +108,12 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
             "changed": sum(map(skinweights.differs, before, rows)),
             "after": {"influences": len(working), "most_per_vertex": found.most},
             **left_out(bound, skeleton, doubles),
+            **({"by_hand": by_hand} if by_hand else {}),
             "seconds": rnd(seconds, 1),
             "issues": [
                 *missing_joints(name, joints, spare, own, bound),
                 *skin_issues(cluster, shape, found, most),
-                *spoiled(name, text_param(params, "root"), seen),
+                *spoiled(name, root, seen),
             ],
             "next": next_step(name, joints, skeleton, bound, doubles),
         }

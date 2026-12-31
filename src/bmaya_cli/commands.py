@@ -872,7 +872,7 @@ def skin_fix(args: argparse.Namespace, name: str) -> int:
     )
     if any(others):
         raise usage(
-            "--fix takes only --bones, --grow, --pin, --mirror, --max, --role and --limit.",
+            "--fix takes only --bones, --grow, --pin, --free, --mirror, --max, --role and --limit.",
             f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
         )
     if len(args.names) != 1:
@@ -886,6 +886,7 @@ def skin_fix(args: argparse.Namespace, name: str) -> int:
         "bones": args.bones,
         "grow": args.grow,
         "pin": args.pin,
+        "free": args.free,
         "mirror": args.mirror,
         "max": args.max,
         "role": args.role,
@@ -925,12 +926,13 @@ def skin_fold(args: argparse.Namespace, name: str) -> int:
     )
     if any(others):
         raise usage(
-            "--fold takes only --width, --inside, --shift, --mirror, --max, --role and --limit.",
+            "--fold takes only --width, --inside, --shift, --free, --mirror, --max, --role and "
+            "--limit.",
             f"Run the rest in a call of its own, for example: bmaya skin {name} --bend",
         )
-    if (args.mirror or args.max) and not changing:
+    if (args.mirror or args.max or args.free) and not changing:
         raise usage(
-            "--fold without numbers only reads; --mirror and --max go with an edit.",
+            "--fold without numbers only reads; --mirror, --max and --free go with an edit.",
             f"bmaya skin {name} --fold {args.fold} --width 1,1 --mirror x",
         )
     if len(args.names) != 1:
@@ -938,7 +940,27 @@ def skin_fold(args: argparse.Namespace, name: str) -> int:
     params = {"name": name, "joint": args.fold, "role": args.role, "limit": args.limit}
     if not changing:
         return forward(args, "get_skin_fold", params)
-    return forward(args, "fold_skin", {**params, **numbers, "mirror": args.mirror, "max": args.max})
+    edit = {"mirror": args.mirror, "max": args.max, "free": args.free}
+    return forward(args, "fold_skin", {**params, **numbers, **edit})
+
+
+def skin_replay(args: argparse.Namespace, name: str, others: list[Any]) -> int:
+    if any(others) or len(args.names) != 1:
+        raise usage(
+            "--replay works on one mesh and takes no other flag.",
+            "bmaya skin body_new --replay body",
+        )
+    source = "" if args.replay == "auto" else args.replay
+    return forward(args, "replay_skin", {"name": name, "source": source})
+
+
+def skin_free(args: argparse.Namespace, name: str, others: list[Any]) -> int:
+    if any(others) or len(args.names) != 1:
+        raise usage(
+            "--free goes with --bind, --fix or --fold, or alone with one mesh.",
+            f"bmaya skin {name} --free shoulder_l, or bmaya skin {name} --bind ROOT --free all",
+        )
+    return forward(args, "free_skin", {"name": name, "zone": args.free})
 
 
 def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
@@ -989,6 +1011,13 @@ def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
 def cmd_skin(args: argparse.Namespace) -> int:
     editing = bool(args.load or args.copy_from or args.mirror or args.prune or args.normalize)
     name = args.names[0] if args.names else "MESH"
+    others = [args.verts, args.limit, args.save, args.rebind, args.keep_shape, args.skip, args.bend]
+    others += [args.rename, args.max, args.role, args.against, args.output, args.bones, args.grow]
+    others += [args.pin, args.width, args.inside, args.shift, args.check, editing]
+    if args.replay:
+        return skin_replay(args, name, [*others, args.free, args.bind, args.fix, args.fold])
+    if args.free and not (args.bind or args.fix or args.fold):
+        return skin_free(args, name, others)
     if args.check:
         return skin_check(args, name, editing)
     if args.fold or args.width or args.inside or args.shift:
@@ -1074,10 +1103,16 @@ def bind_skin(args: argparse.Namespace, name: str, editing: bool) -> int:
         raise usage("--bind works on one mesh.", f"Name it first: bmaya skin {name} --bind hips")
     if editing or args.save or args.verts or args.limit or args.rename:
         raise usage(
-            "--bind takes no other flag but --skip and --max.",
+            "--bind takes no other flag but --skip, --max and --free.",
             f"Bind first, then edit in a second call: bmaya skin {name} --bind hips",
         )
-    params = {"name": name, "root": args.bind, "skip": args.skip, "max": args.max}
+    params = {
+        "name": name,
+        "root": args.bind,
+        "skip": args.skip,
+        "max": args.max,
+        "free": args.free,
+    }
     return forward(args, "bind_skin", params)
 
 
