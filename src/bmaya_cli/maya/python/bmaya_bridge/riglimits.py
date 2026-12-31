@@ -31,7 +31,8 @@ LEAST_PULL = 0.01
 LEAST_JUMP = 0.1
 LEAST_DRIFT = 0.01
 STRAIGHT = 0.995
-FOLDED = 0.2
+# Below this Maya's own IK leaves the plane of the pole and swings back when the limb opens.
+FOLDED = 0.25
 FOLD_MARGIN = 0.05
 LEAST_TURN = 45.0
 LEAST_TURN_DRIFT = 5.0
