@@ -986,7 +986,7 @@ def check_compare_views(outer: str) -> None:
             "get_model_views", names=outer, compare="mark", views="front", max_size=600
         )
         assert edit["compare"]["second"] == f"{outer} (mark)", edit
-        assert edit["compare"]["moved"] == [0, 0, 0], edit
+        assert "moved" not in edit["compare"], edit
         assert edit["compare"]["differ"]["front"] > 0.1, edit
         cmds.move(0, -1, 0, outer + ".vtx[2:3]", relative=True)
 
@@ -1001,8 +1001,8 @@ def check_compare_views(outer: str) -> None:
         tall = assert_read_only(
             "get_model_views", names=outer, compare=wide, views="all", max_size=800
         )
-        # Three entries under each other in a legend 300 px wide.
-        assert tall["width"] <= 800 and tall["height"] < 890, tall
+        # Two views to a line of tiles that are not smaller than 300 px.
+        assert tall["width"] == 1800 and tall["height"] < 1300, tall
 
         saved = views_compare.MAX_WORK
         try:

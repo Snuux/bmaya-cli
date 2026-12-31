@@ -132,6 +132,38 @@ def check_compare_mark() -> str:
     return "clay and zebra against the mark, which keeps its own normals"
 
 
+def check_compare_in_place() -> str:
+    """Two on each other stay; a strand that moves the box does not move the rest."""
+    new, source = ball("compare_new"), ball("compare_source")
+    try:
+        tip = f"{new}.vtx[{vertex_near(new, (0.0, 0.0, 5.0))}]"
+        cmds.move(0, 0, 3, tip, relative=True)
+        stayed = compare(new, source, style="silhouette")
+        assert "moved" not in stayed["compare"], stayed["compare"]
+        assert stayed["compare"]["differ"]["front"] == 0, stayed["compare"]
+        cmds.move(30, 0, 0, source)
+        apart = compare(new, source, style="silhouette")
+        assert apart["compare"]["moved"] == [-30, 0, 1.5], apart["compare"]
+    finally:
+        cmds.delete(new, source)
+    return "two on each other stay, two apart are brought together"
+
+
+def check_compare_dense() -> str:
+    new = cmds.polySphere(name="compare_new", r=5, sx=12, sy=10, ch=False)[0]
+    source = cmds.polySphere(name="compare_source", r=5, sx=200, sy=200, ch=False)[0]
+    try:
+        reply = compare(new, source, max_size=900)
+        assert reply["note"] == f"edges left out on {source}: too dense for these tiles", reply
+        dark = [int((tile(reply["path"], column).sum(axis=2) < 300).sum()) for column in (0, 1)]
+        assert dark[0] > 1000 and dark[0] > 5 * dark[1], f"edges of the two sides: {dark}"
+        many = compare(new, source, views="all", style="silhouette", max_size=900)
+        assert many["width"] == 1800 and many["height"] < 1300, many
+    finally:
+        cmds.delete(new, source)
+    return "the light mesh keeps its edges beside a dense one; eight views stay readable"
+
+
 def check_compare_fit() -> str:
     new, source = ball("compare_new"), ball("compare_source")
     cmds.move(30, 0, 0, source)
@@ -175,5 +207,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare zebra breaks", check_compare_zebra_breaks),
     ("compare mark styles", check_compare_mark),
     ("compare fit", check_compare_fit),
+    ("compare in place", check_compare_in_place),
+    ("compare dense", check_compare_dense),
     ("zone near vertex", check_zone_near_a_vertex),
 ]
