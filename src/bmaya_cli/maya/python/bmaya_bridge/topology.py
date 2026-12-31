@@ -24,6 +24,9 @@ RUN_LENGTH = 3
 PARALLEL = 0.5
 STACKED = 0.7
 APART = 0.05
+MOSTLY = 0.5
+SAME_PLACE = 1e-5
+"""Vertices this near, against the size of the mesh, are at one place."""
 
 
 class Loop(NamedTuple):
@@ -75,6 +78,50 @@ def valence(faces: Sequence[Sequence[int]]) -> dict[int, int]:
 
 def border_edges(faces: Sequence[Sequence[int]]) -> int:
     return sum(1 for owners in edge_faces(faces).values() if len(owners) == 1)
+
+
+def seam_edges(points: Sequence[Vec], faces: Sequence[Sequence[int]]) -> int:
+    """Open edges that lie on another open edge: a tube closed to the eye, its two borders never
+    merged."""
+    cell = SAME_PLACE * max(
+        (max(p[axis] for p in points) - min(p[axis] for p in points) for axis in range(3)),
+        default=0.0,
+    )
+    open_edges = [edge for edge, owners in edge_faces(faces).items() if len(owners) == 1]
+    places: dict[frozenset[tuple[int, ...]], int] = {}
+    for edge in open_edges:
+        ends = frozenset(
+            tuple(round(value / max(cell, 1e-12)) for value in points[v]) for v in edge
+        )
+        places[ends] = places.get(ends, 0) + 1
+    return sum(count for count in places.values() if count > 1)
+
+
+def why_no_loops(points: Sequence[Vec], faces: Sequence[Sequence[int]]) -> str:
+    """What about this mesh leaves it without a closed edge loop around a tube."""
+    quads = sum(len(face) == 4 for face in faces) / max(len(faces), 1)
+    walked = "Closed loops are walked across vertices with four edges. "
+    if quads < MOSTLY:
+        return walked + (
+            f"{quads:.0%} of the faces here are quads, and loops need quads around the tube: "
+            "`bmaya audit NAME` shows the faces by kind."
+        )
+    seam = seam_edges(points, faces)
+    if seam:
+        return walked + (
+            f"The faces are quads, but {seam} open edges lie on one another in pairs: a seam whose "
+            "vertices were never merged, and every loop ends at it. `cmds.polyMergeVertex(COPY, "
+            "d=0.001)` on a copy closes it."
+        )
+    if border_edges(faces):
+        return walked + (
+            "The faces are quads, but none of their loops comes back to its start: the mesh is "
+            "an open sheet, or its loops end at a border."
+        )
+    return walked + (
+        "The faces are quads, but every loop runs into a vertex with more or fewer edges: "
+        "`valence` counts them."
+    )
 
 
 def shells(faces: Sequence[Sequence[int]]) -> int:

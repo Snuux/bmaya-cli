@@ -1002,10 +1002,11 @@ def build_parser() -> argparse.ArgumentParser:
         "of them, 1.2 by default) and tighter than the gaps on both sides of it; the middle loop\n"
         "of every run of three or more is where a joint goes (`joints`), as a modeler places a\n"
         "knuckle in the middle of the loops around it.\n\n"
-        "Loops are walked across vertices with four edges: they need quads, and a\n"
-        "triangulated mesh has none. --ids adds each loop's vertex numbers. -o draws the mesh\n"
-        "from several sides like `bmaya views`, each tube's loops in its color, the joint\n"
-        "places as black dots; --tubes 0,3 draws only those tubes and frames on them.",
+        "Loops are walked across vertices with four edges: they need quads, and a seam whose\n"
+        "vertices were never merged cuts them. When there is none, `note` says why. --ids adds\n"
+        "each loop's vertex numbers. -o draws the mesh from several sides like `bmaya views`,\n"
+        "each tube's loops in its color, the joint places as black dots; --tubes 0,3 draws\n"
+        "only those tubes and frames on them.",
         examples(
             "bmaya topo hand_r",
             "bmaya topo hand_r -o loops.png --views front,top",

@@ -27,10 +27,6 @@ TUBES_SHOWN = 30
 IDS_SHOWN = 64
 LONE: softrender.Color = (140, 140, 140)
 JOINT: softrender.Color = (15, 15, 15)
-NO_LOOPS_HINT = (
-    "Loops are walked across vertices with four edges, so they need quads around the tube. "
-    "A triangulated mesh has none: `bmaya audit NAME` shows the faces by kind."
-)
 
 
 def mesh_data(shape: str) -> tuple[list[topology.Vec], list[list[int]]]:
@@ -189,7 +185,7 @@ def get_topology(params: dict[str, Any]) -> dict[str, Any]:
         "gap": rnd(gap),
     }
     if not found:
-        result["note"] = NO_LOOPS_HINT
+        result["note"] = topology.why_no_loops(points, faces)
     picked = parse_tubes(text_param(params, "tubes"), len(tubes))
     if bool_param(params, "image"):
         drawn = topology.loops(raw, faces)
