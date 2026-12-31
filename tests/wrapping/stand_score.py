@@ -21,7 +21,9 @@ from bmaya_bridge.wrapping.mesh import (
     sample_surface,
     triangulate_polygons,
 )
+from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import CUT
+from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.surface import Surface
 from numpy.typing import NDArray
 from scipy.spatial import cKDTree
@@ -62,6 +64,9 @@ class Case:
     slide over a smooth skull or along an arm, so with them only they are held to `answer`."""
     ends_short: bool = False
     """The target ends before the base does: what comes to lie past its end is not measured."""
+    unfit: tuple[str, ...] = ()
+    """The problems the reply has to name, for a target that this base cannot take on: folds finer
+    than its polygons. Such a case is judged by that answer, its numbers only against the saved."""
     symmetric: bool = False
     mirror: bool = False
     morph: bool = False
@@ -229,6 +234,14 @@ def answer_failures(case: Case, own: dict[str, float]) -> list[str]:
     """What the right answer itself breaks: such a limit asks for something nobody can do."""
     judged = own if case.exact else {name: own[name] for name in own if name not in EVEN}
     return failures(judged, limits_of(case, own))
+
+
+def unsaid(case: Case, result: Points) -> list[str]:
+    """The problems of an unfit target that the reply does not name."""
+    net = Net.of(case.points, case.counts, case.indices)
+    told = measure(net, result, Surface(case.target), case.marks, case.changing).problems
+    kinds = {problem["kind"] for problem in told}
+    return [f"the reply does not say {kind}" for kind in case.unfit if kind not in kinds]
 
 
 def score(case: Case, result: Points) -> dict[str, float]:

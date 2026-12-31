@@ -17,7 +17,7 @@ from bmaya_bridge.wrapping.surface import Surface
 
 from wrapping import stand_shapes
 from wrapping.stand import worsened
-from wrapping.stand_score import EVEN, Case, answer_failures, failures, limits_of, score
+from wrapping.stand_score import EVEN, Case, answer_failures, failures, limits_of, score, unsaid
 
 
 @cache
@@ -199,6 +199,15 @@ def test_skin_may_slide_beside_a_cut_end_and_nowhere_else() -> None:
 
 def test_a_wrist_that_ends_on_the_target_too_is_no_cut_end() -> None:
     assert built("hand").told.all()
+
+
+def test_an_unfit_target_passes_only_when_the_reply_says_so() -> None:
+    fits = replace(built("cape"), unfit=("coarse",))
+    assert unsaid(fits, answer(fits)) == ["the reply does not say coarse"]
+
+    case = built("crinkled")
+    near = Surface(case.target).closest(case.points)
+    assert unsaid(case, near.points) == []
 
 
 def test_the_bag_of_a_mouth_may_not_come_out_through_the_lips() -> None:

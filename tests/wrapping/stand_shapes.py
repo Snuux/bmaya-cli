@@ -531,6 +531,20 @@ def lining_alone() -> Case:
     return _case("lining_alone", "clothes", base, quads, target, answer, loose=inner)
 
 
+def crinkled() -> Case:
+    """The cape onto cloth with folds finer than its polygons, which no wrap can lay it into."""
+
+    def folded(grid: Points) -> Points:
+        turn = np.pi + 0.62 * np.arctan2(grid[:, 0], grid[:, 2])
+        t = 1.0 - grid[:, 1]
+        return _pleats(_cloth(t, turn, 0.17, 0.26, 0.62), t, turn, 80, 0.08)
+
+    flat = cape()
+    fine, fine_quads = tube(500, 60, close=False)
+    target = split(folded(fine), fine_quads)
+    return replace(flat, name="crinkled", target=target, answer=None, unfit=("coarse",))
+
+
 CASES: dict[str, Callable[[], Case]] = {
     case.__name__: case
     for case in (
@@ -555,5 +569,6 @@ CASES: dict[str, Callable[[], Case]] = {
         cape,
         lining,
         lining_alone,
+        crinkled,
     )
 }

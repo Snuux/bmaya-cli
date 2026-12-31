@@ -7,6 +7,7 @@ BMAYA_WRAP_STAND names. The limits are in `stand_score.py`.
 
 A part cut off its model has no limit for `slide`, how far all of it lies from the answer: `err`
 and `err95` are measured farther from the cut end than it is wide (`Case.told`).
+A target that is not fit for the base (`Case.unfit`) passes when the reply says so.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from wrapping.stand_score import (  # noqa: E402
     failures,
     limits_of,
     score,
+    unsaid,
 )
 from wrapping.stand_shapes import CASES  # noqa: E402
 
@@ -126,6 +128,7 @@ def load(folder: Path, entry: dict[str, Any]) -> Case:
     if "marks_vertices" in arrays:
         spots = arrays.pop("marks_vertices")
         options["marks"] = Marks.at_vertices(spots, arrays.pop("marks_targets"))
+    options["unfit"] = tuple(options.get("unfit", ()))
     return Case(target=target, **arrays, **options)
 
 
@@ -164,7 +167,8 @@ def work(
     numbers = {"seconds": seconds, **score(case, result)}
     if out is not None:
         save(case, result, out / f"{name}.npz")
-    pipe.send((case.job, numbers, failures(numbers, limits)))
+    failed = unsaid(case, result) if case.unfit else failures(numbers, limits)
+    pipe.send((case.job, numbers, failed))
 
 
 def save(case: Case, result: Points, path: Path) -> None:
