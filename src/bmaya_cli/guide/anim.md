@@ -13,6 +13,16 @@ Writing keys is plain `bmaya exec`. You cannot watch the motion, so read it off 
 
 For game clips the last frame of a cycle repeats the first pose (`motion --loop` checks it), and every animated channel has a key on the first and last frame of its clip; otherwise the pose at the clip's edge leans toward the next clip on the timeline.
 
+## Building or changing a rig
+
+Clips that match prove nothing about a rig: they show the poses somebody already made, and the user will pull a control further. In this order:
+
+1. Before weights: `bmaya skin BODY --check ROOT -o joints.png` names every joint that stands outside the body or beside the middle of its limb, knuckles too, and where to move it: skin around a joint 2 cm beside its finger cannot be painted right. `bmaya bones ROOT` names joints and sides that do not mirror.
+2. After weights: `bmaya skin BODY --bend` (`bmaya guide skin`).
+3. Controls past their reach: `bmaya rig ROOT --limits -o limits.png` takes every limb control beyond the length of its limb in all directions and back, and names a joint pulled out of its socket, a jump and a pose that does not come back. Body, single-bone and custom attributes (foot roll, finger curl) are not in it: hold them at both ends with `bmaya views BODY --row "foot_ctrl.roll=40" --row "foot_ctrl.roll=-40"`. Say how many controls you checked out of how many.
+4. Before you change a rig that has clips, save its skin: `bmaya diff --clip walk,run --save before.npz`. In the changed scene `bmaya diff --against before.npz -o worst.png` compares the skin at the same frames, the worst place first. Joints that match to zero are no answer: a helper joint under another parent moved the hips' skin 10 cm.
+5. Mend the cause, not the clip: extra keys or a turned head hide a broken control and are in the way of the next edit.
+
 ## Commands
 
 - `bmaya anim [NAME]` reports curves, key ranges, fps, clips, the skeleton and skin clusters. `bmaya anim hips --plot -o curves.png` draws a node's curves like the Graph Editor: a panel each for translate, rotate, scale and the rest, dots on keys, red ticks on Euler jumps. `--attrs ty,rx` and `--frames` / `--clip` narrow it.
