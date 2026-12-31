@@ -1,15 +1,15 @@
 ---
 id: TASK-89
 title: Каркас и ровная серая форма есть в `views` под привычными именами
-status: In Progress
+status: Waiting
 assignee:
   - '@claude'
 created_date: '2026-12-31T10:24:19Z'
-updated_date: '2026-12-31T12:26:15Z'
+updated_date: '2026-12-31T12:33:54Z'
 field_updated_at:
-  status: '2026-12-31T12:26:15.459Z'
+  status: '2026-12-31T12:33:54.640Z'
   assignee: '2026-12-31T12:26:15.459Z'
-  content: '2026-12-31T12:26:15.833Z'
+  content: '2026-12-31T12:33:54.640Z'
 labels:
   - views
 milestone: m-8
@@ -23,6 +23,10 @@ workflow_history:
   - at: '2026-12-31T12:26:15Z'
     from: To Do
     status: In Progress
+  - at: '2026-12-31T12:33:54Z'
+    from: In Progress
+    status: Waiting
+    checked: {ac: [1, 2, 4]}
 ---
 
 ## Description
@@ -33,10 +37,10 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Каркас без заливки и ровная серая форма со светом рисуются в `views` стилями с именами, которые агенты набирали
-- [ ] #2 Отказ на незнакомый стиль называет ближайший существующий
+- [x] #1 Каркас без заливки и ровная серая форма со светом рисуются в `views` стилями с именами, которые агенты набирали
+- [x] #2 Отказ на незнакомый стиль называет ближайший существующий
 - [ ] #3 Владелец посмотрел листы обоих стилей и принял вид
-- [ ] #4 `guide model`, `docs/commands.md` и `--help` называют новые стили
+- [x] #4 `guide model`, `docs/commands.md` и `--help` называют новые стили
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -48,6 +52,12 @@ workflow_history:
 4. Проверки в mayapy и pytest, один раз сломать. guide model, docs, --help.
 5. Листы на голове и собаке в notes/styles-2026-12-31, вопрос владельцу о виде.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Сделано: стили wire и clay, wireframe и plain принимаются, отказ называет ближайший стиль (matcap -> clay, silhouete -> silhouette). Проверки в mayapy: 219, все проходят (одна старая брала clay как пример незнакомого стиля, слово заменено, прогнана заново); pytest 1345 + 180; обе новые проверки ловят поломку. Вживую из CLI с Maya без окна. Не проверено: Maya с окном. Ждёт слова владельца о виде (вопрос 1).
+<!-- SECTION:NOTES:END -->
 
 ## Questions & answers
 

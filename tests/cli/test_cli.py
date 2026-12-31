@@ -7,7 +7,7 @@ from bmaya_bridge.journal import Journal
 from bmaya_bridge.server import BridgeServer
 
 from bmaya_cli import admin
-from bmaya_cli.cli import build_parser, main
+from bmaya_cli.cli import GUESSED_STYLES, STYLE_NAMES, build_parser, main
 from bmaya_cli.launch import MayaInstall
 
 
@@ -209,3 +209,35 @@ def test_logs_leave_out_connection_records(home: Path, capsys: pytest.CaptureFix
     out = capsys.readouterr().out
     assert "(2 of 2 records)" in out
     assert "client_connect" not in out
+
+
+@pytest.mark.parametrize(
+    ("typed", "style"),
+    [("wire", "wire"), ("wireframe", "wire"), ("Plain", "clay"), ("clay", "clay")],
+)
+def test_a_style_is_known_by_the_names_agents_type(typed: str, style: str) -> None:
+    assert build_parser().parse_args(["views", "x", "--style", typed]).style == style
+
+
+@pytest.mark.parametrize(
+    ("argv", "near"),
+    [
+        (["views", "x", "--style", "silhouete"], "silhouette"),
+        (["views", "x", "--style", "matcap"], "clay"),
+        (["views", "x", "--style", "edges"], "wire"),
+        (["shot", "--light", "sooft"], "soft"),
+    ],
+)
+def test_a_wrong_choice_names_the_nearest(
+    argv: list[str], near: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        main(argv)
+    assert f"hint: did you mean `{near}`?" in capsys.readouterr().err
+
+
+def test_every_guessed_style_leads_to_a_real_one() -> None:
+    views = build_parser().commands["views"]  # type: ignore[attr-defined]
+    choices = next(action.choices for action in views._actions if action.dest == "style")
+    assert {*GUESSED_STYLES.values(), *STYLE_NAMES.values()} <= set(choices)
+    assert not {*GUESSED_STYLES, *STYLE_NAMES} & set(choices)

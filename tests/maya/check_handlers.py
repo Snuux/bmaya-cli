@@ -889,7 +889,7 @@ def check_get_model_views() -> str:
         check_views_without_geometry(outer)
 
         expect_error("get_model_views", "--views", names=names, views="front,under")
-        expect_error("get_model_views", "--style", names=names, style="clay")
+        expect_error("get_model_views", "--style", names=names, style="cartoon")
         expect_error("get_model_views", "--section", names=names, section="w")
         expect_error("get_model_views", "inside that span", names=names, section="x=5")
         expect_error("get_model_views", "--style shaded", names=names, light="soft")

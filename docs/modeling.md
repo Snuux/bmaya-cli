@@ -23,6 +23,8 @@ The default is `front,right,top,persp`; `--views all` draws all eight. In a Z-up
 | `materials` | A color per material (the surface shader's name), edges on top; a mesh with several materials is cut into one part per material. `parts` in the result lists materials with `meshes`, `shown` and `total` count materials. |
 | `weights` | One joint's skin weights (`--joint J`), blue for none to red for all. See [skin weights](skin.md). |
 | `influence` | A color per joint, blended where joints share a vertex. |
+| `wire` (or `wireframe`) | The edges alone, without a fill, in the color of their mesh. Edges behind a surface are hidden; `xray` shows them too. |
+| `clay` (or `plain`) | Plain grey under one soft light from the upper left, without edges: the form alone, smooth or faceted as the mesh's normals make it. |
 | `zebra` | Reflection stripes, to see how a surface catches a highlight. See [below](#zebra-stripes). |
 | `checker` | Squares on the UVs, to see how a texture will lie. See [below](#uv-checker). |
 | `shaded` | Maya's own render with materials and textures; `--light unlit\|soft\|day\|scene` as in `bmaya shot`. |

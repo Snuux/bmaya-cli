@@ -168,3 +168,12 @@ def test_marks_draw_over_the_mesh_without_a_depth_test() -> None:
     open_line = softrender.Mark(loop.points, red)
     plain = softrender.render([wall], view, 40, 40, "parts", False, 1, None, [open_line])
     assert plain.color_at(15, 25) != red
+
+
+def test_wire_draws_edges_without_a_fill_and_hides_those_behind() -> None:
+    near = facing_quad(-0.5, 0.5, -1.0, RED)
+    far = facing_quad(-0.3, 0.3, -2.0, BLUE)
+    canvas = softrender.render([near, far], ORTHO, SIZE, SIZE, style="wire")
+    assert canvas.color_at(40, 60) == BACKGROUND
+    drawn = {canvas.color_at(x, 50) for x in range(SIZE)}
+    assert drawn == {BACKGROUND, softrender.edge_color(near, "wire")}

@@ -15,12 +15,14 @@ from bmaya_bridge.projection import Vec, View, to_camera
 Color = tuple[int, int, int]
 Spot = tuple[float, float, float]
 
-STYLES = ("parts", "silhouette", "xray", "weights", "influence", "materials")
+STYLES = ("parts", "silhouette", "xray", "weights", "influence", "materials", "wire")
 COLORED = ("weights", "influence")
 BACKGROUND: Color = (240, 242, 245)
 EDGE: Color = (30, 34, 44)
 # How much of the edge color a mesh's edges have; the rest is the mesh's own.
 EDGE_SHARE = 0.66
+# The same without a fill, where the edges alone tell the meshes apart.
+WIRE_SHARE = 0.4
 # Stands for the mesh's own color when its points have different ones.
 NO_COLOR: Color = (110, 114, 122)
 CUT: Color = (220, 30, 30)
@@ -401,7 +403,7 @@ def render(
     for index, part in enumerate(parts):
         spots = placed[index]
         triangles = part.triangles
-        flat = pack(SILHOUETTE if style == "silhouette" else mix(part.color, BACKGROUND, 0.72))
+        flat = pack(flat_color(part, style))
         colors = part.colors or []
         blended = style in COLORED and len(colors) == len(part.points)
         for start in range(0, len(triangles), 3):
@@ -432,7 +434,7 @@ def render(
                 hidden = pack(mix(part.color, BACKGROUND, 0.35))
                 draw_edges(canvas, part, placed[index], hidden, 1, None)
         for index, part in enumerate(parts):
-            color = scaled(part.color, 0.4) if style == "xray" else edge_color(part)
+            color = scaled(part.color, 0.4) if style == "xray" else edge_color(part, style)
             draw_edges(canvas, part, placed[index], pack(color), thickness, bias)
 
     for start_point, end_point in outline or []:
@@ -445,9 +447,16 @@ def render(
     return canvas
 
 
-def edge_color(part: Part) -> Color:
+def flat_color(part: Part, style: str) -> Color:
+    """The fill of a style without light. In `wire` it only hides the edges behind it."""
+    if style == "silhouette":
+        return SILHOUETTE
+    return BACKGROUND if style == "wire" else mix(part.color, BACKGROUND, 0.72)
+
+
+def edge_color(part: Part, style: str = "parts") -> Color:
     own = NO_COLOR if part.colors else part.color
-    return mix(own, EDGE, EDGE_SHARE)
+    return mix(own, EDGE, WIRE_SHARE if style == "wire" else EDGE_SHARE)
 
 
 def draw_mark(canvas: Canvas, mark: Mark, view: View, thickness: int) -> None:

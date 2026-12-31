@@ -12,7 +12,7 @@ from bmaya_bridge import softrender
 from bmaya_bridge.projection import View
 
 # The styles of `views` drawn this way: from the corner normals, without edges or a section.
-STYLES = ("zebra", "checker")
+STYLES = ("zebra", "checker", "clay")
 # The edge of a stripe blends over this many pixels.
 EDGE_PIXELS = 1.6
 BEHIND = (np.nan, np.nan, np.nan)

@@ -123,6 +123,21 @@ ELSEWHERE = {
     "`shot` renders the scene as it is, with --light and --camera.",
 }
 
+# Other names of the styles of `views`, taken as they are.
+STYLE_NAMES = {"wireframe": "wire", "plain": "clay"}
+
+# Words for a look that is a style under a name of its own.
+GUESSED_STYLES = {
+    **dict.fromkeys(("edges", "mesh", "topology"), "wire"),
+    **dict.fromkeys(("gray", "grey", "solid", "smooth", "matcap", "lambert", "sculpt"), "clay"),
+    **dict.fromkeys(("textured", "texture", "render", "lit", "beauty"), "shaded"),
+    **dict.fromkeys(("reflection", "normals", "curvature"), "zebra"),
+    **dict.fromkeys(("outline", "mask", "black"), "silhouette"),
+    **dict.fromkeys(("uv", "uvs", "grid"), "checker"),
+    **dict.fromkeys(("skin", "heat", "heatmap"), "weights"),
+    **dict.fromkeys(("transparent", "ghost"), "xray"),
+}
+
 # argparse takes `-10:5` for an option, and `--frames -10:5` fails; it does not take `-10`.
 NEGATIVE_FRAMES = re.compile(r"-\.?\d")
 
@@ -172,8 +187,16 @@ class Parser(argparse.ArgumentParser):
         from bmaya_cli.refusals import note_usage
 
         note_usage(self.prog, message, Parser.argv)
-        wrong = re.search(r"invalid choice: '([^']*)'", message)
-        self.fail(message, self.meant(wrong[1]) if wrong and self.commands else "")
+        wrong = re.search(r"invalid choice: '([^']*)' \(choose from (.*)\)", message)
+        hint = ""
+        if wrong and self.commands:
+            hint = self.meant(wrong[1])
+        elif wrong:
+            styles = GUESSED_STYLES if message.startswith("argument --style:") else {}
+            choices = wrong[2].replace("'", "").split(", ")
+            near = styles.get(wrong[1]) or nearest(wrong[1], choices)
+            hint = f"did you mean `{near}`?" if near else ""
+        self.fail(message, hint)
 
     def meant(self, word: str) -> str:
         """What to call instead of a word that is no command."""
@@ -230,6 +253,10 @@ def frame_size(text: str) -> tuple[int, str]:
             f"'{text}' is no size: give the longest side, like 1280, or 1280x720"
         )
     return max(sides), f"{width}:{height}" if cross else ""
+
+
+def style_name(text: str) -> str:
+    return STYLE_NAMES.get(text.lower(), text.lower())
 
 
 def day_count(text: str) -> int:
@@ -613,6 +640,8 @@ def build_parser() -> argparse.ArgumentParser:
         "  weights     one joint's skin weights (--joint J), blue for none to red for all;\n"
         "              unskinned meshes are grey\n"
         "  influence   a color per joint, blended where joints share a vertex\n"
+        "  wire        the edges alone, without a fill; those behind a surface are hidden\n"
+        "  clay        plain grey under one soft light, without edges: the form alone\n"
         "  zebra       reflection stripes, to see how a surface catches a highlight\n"
         "  checker     squares on the UVs, to see how a texture will lie: a color per UV\n"
         "              island, red lines on the seams\n"
@@ -670,6 +699,8 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya views hero --style shaded --light soft -o look.png",
             "bmaya views hand_r --style weights --joint index_01_r -o weights.png",
             "bmaya views hand_r --style influence --views front,persp -o joints.png",
+            "bmaya views hand --style wire --views front,persp -o wire.png",
+            "bmaya views hand --style clay --views front,persp -o clay.png",
             "bmaya views head --style zebra --views front,right,persp -o zebra.png",
             "bmaya views head --style zebra --shapes -o shapes.png   # every blend shape",
             "bmaya views crate --style checker -o checker.png   # how a texture will lie",
@@ -695,11 +726,15 @@ def build_parser() -> argparse.ArgumentParser:
             "materials",
             "weights",
             "influence",
+            "wire",
+            "clay",
             "zebra",
             "checker",
             "shaded",
         ),
-        help="how to draw (default parts; shaded for very dense meshes)",
+        type=style_name,
+        help="how to draw (default parts; shaded for very dense meshes); wireframe is wire, "
+        "plain is clay",
     )
     views.add_argument(
         "--joint", default="", metavar="J", help="the joint whose weights --style weights shows"

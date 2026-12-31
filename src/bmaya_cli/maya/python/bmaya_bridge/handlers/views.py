@@ -15,6 +15,7 @@ from bmaya_bridge import softrender
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import (
     _checker,
+    _clay,
     _finish,
     _highlight,
     _images,
@@ -74,7 +75,7 @@ SECTION_VIEWS = {1: ("right", "top", "front"), 2: ("right", "back", "top")}
 STYLES = (*softrender.STYLES, *_pixels.STYLES, "shaded")
 WIRELESS = ("silhouette", *_pixels.STYLES)
 # In the other styles a color is the message, and a darker one would say something else.
-SHADED_BY_DEPTH = ("parts", "materials")
+SHADED_BY_DEPTH = ("parts", "materials", "clay")
 AXES = "xyz"
 RIG = "bmaya_views"
 ORTHO_MARGIN = 1.3
@@ -133,7 +134,8 @@ def parse_style(raw: str) -> str:
             hint="Use --style parts (a color per mesh, edges on top), silhouette, xray "
             "(see through to the inside), materials (a color per material), "
             "weights --joint J (one joint's skin weights), "
-            "influence (a color per joint), zebra (reflection stripes, to see dents and creases), "
+            "influence (a color per joint), wire (edges alone), clay (plain grey under a soft "
+            "light), zebra (reflection stripes, to see dents and creases), "
             "checker (squares on the UVs, to see how a texture lies) "
             "or shaded (Maya's own render with materials).",
         )
@@ -563,6 +565,11 @@ def get_model_views(
         style = "shaded"
         notes.append(dense_note(triangles, drawings, bool(section_text)))
     drawn = style != "shaded"
+    if style == "wire" and bool_param(params, "no_wire"):
+        raise BridgeError(
+            "--style wire draws nothing but the edges, and --no-wire leaves them out.",
+            hint="bmaya views NAME --style clay draws the form without edges.",
+        )
     wire = drawn and style not in WIRELESS and not bool_param(params, "no_wire")
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
@@ -589,6 +596,12 @@ def get_model_views(
     in_sight = triangles
     if box is not whole:
         in_sight = max(triangles_in(meshes, points, box) for points in read.points)
+    if style == "wire" and not softrender.wire_fits(in_sight, tile):
+        raise BridgeError(
+            f"{in_sight} triangles are too dense for edges in {tile} px tiles.",
+            hint="Frame a place with --fit ZONE, name fewer meshes, pass fewer --views or a "
+            "bigger --size.",
+        )
     if wire and not softrender.wire_fits(in_sight, tile):
         wire = False
         notes.append(
@@ -645,7 +658,7 @@ def get_model_views(
 
     unit = cmds.currentUnit(query=True, linear=True)
     names = list(dict.fromkeys(part_name(shape) for shape in meshes))
-    if drawn and style in ("parts", "xray") and not paint:
+    if drawn and style in ("parts", "xray", "wire") and not paint:
         colors: dict[str, softrender.Color] = {}
         for index, shape in enumerate(meshes):
             colors.setdefault(part_name(shape), parts[index].color)
@@ -694,6 +707,8 @@ def get_model_views(
                     normals = read.normals[row_index] if by_pixel else []
                     if zebra:
                         canvas = _zebra.draw(shown_parts, normals, triangle_corners, view, pixels)
+                    elif style == "clay":
+                        canvas = _clay.draw(shown_parts, normals, triangle_corners, view, pixels)
                     elif style == "checker":
                         canvas = _checker.draw(
                             shown_parts, normals, triangle_corners, checker, view, pixels, scale
