@@ -1,12 +1,15 @@
 ---
-id: DRAFT-10
+id: TASK-96
 title: '`stop` закрывает Maya с окном, которую запустил этот же клиент'
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-31T10:26:05Z'
 labels:
   - sessions
 dependencies: []
+workflow_history:
+  - at: '2026-12-31T11:20:36Z'
+    status: To Do
 ---
 
 ## Description

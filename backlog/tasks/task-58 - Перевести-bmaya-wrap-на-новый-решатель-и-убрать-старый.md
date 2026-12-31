@@ -5,11 +5,11 @@ status: Waiting
 assignee:
   - '@claude'
 created_date: '2026-12-24T23:46:19Z'
-updated_date: '2026-12-28T12:24:31Z'
+updated_date: '2026-12-31T11:20:31Z'
 field_updated_at:
   status: '2026-12-28T12:24:31.999Z'
   assignee: '2026-12-25T01:18:45.272Z'
-  content: '2026-12-25T09:19:14.031Z'
+  content: '2026-12-31T11:20:31.255Z'
 labels:
   - wrap
 milestone: m-5
@@ -82,4 +82,8 @@ Answered 2026-12-24T23:55:40Z
 Asked 2026-12-25T09:19:13Z by @claude
 
 > Принять, как теперь ложится сетка? Листы в notes/checks/wrap-new/live: scan_muscular.png и pair_body.png (тело), chest_06.png (большой объём), face_on_scan.png (лицо), face_mouth_open.png и face_eyes_closed.png (рот и веки по линиям). Серое сохранило форму, жёлтое растянуто, красное испорчено. Советую принять для тел, голов и больших объёмов. Кисти, одежда и волосы пока хуже старого, они идут следующими задачами 48 и 49.
+
+Answered 2026-12-31T11:20:31Z by @Snuux
+
+> Принято, как рекомендовано: для тел, голов и больших объёмов. Кисти, одежда и волосы идут задачами 48 и 49. (ответ владельца в чате 2026-12-31)
 <!-- SECTION:QUESTIONS:END -->
