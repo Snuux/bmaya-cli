@@ -17,7 +17,7 @@
 
 Tubes are ordered along the shortest tree that joins their loops' centres, so a bent tube, like a curled finger or a U, keeps its loops in order. A loop is walked edge by edge: at each four-edge vertex it takes the edge that shares no face with the one it came along, the way Maya's edge loop selection goes across a quad. Only loops that come back to where they started count. Two loops join a tube when the larger radius is under 1.3 times the smaller and their centres are closer than half the sum of their radii. Tubes come thinnest first.
 
-A run is a stretch of tightly spaced loops. Within a tube a gap larger than `--gap` times the tube's closest gap (1.2 by default) starts a new run. Modelers put three close loops around a knuckle, an elbow or a wrist, so the middle one of such a run is where the joint bends. A run of one loop marks no joint, and neither does a tube whose loops are all evenly spaced: it is one run, and nothing in it stands out.
+A run is a stretch of loops spaced alike and tighter than around it: gaps within `--gap` times the closest of them (1.2 by default) make one run when the gaps on both sides of them are wider. So two very close loops at a shoulder crease do not hide the run at the elbow of the same tube. Modelers put three close loops around a knuckle, an elbow or a wrist, so the middle one of such a run is where the joint bends. A run of one loop marks no joint, and neither does a tube whose loops are all evenly spaced: it is one run, and nothing in it stands out.
 
 Loops need quads: a triangulated mesh has none, and `note` says so.
 
@@ -33,4 +33,4 @@ Loops need quads: a triangulated mesh has none, and `note` says so.
 
 On the author's hand mesh (`hand_r`, 623 vertices) `topo` finds the 46 loops and the 4 finger tubes plus the forearm that `fp_hands_fit.py` found, and its 9 joint places (the wrist and the second and third joint of each finger) match `fp_hands_fit.json` within 1e-4 cm. The first joints computed from `axis` with 1.4 and 2.6 match within 4e-4. One call takes 0.6 s.
 
-The thumb's two runs are split by a gap 3.5% over the 1.2 threshold, so thresholds matter. On the same hand straightened into the game's rest pose the wrist run's gaps became 0.81 and 0.99, and no single `--gap` finds both: at 1.25 the wrist run is whole but the thumb's two runs merge into one. `--gap` applies to every tube, so when a joint is missing, read that tube's `gaps` and place it from them rather than moving the threshold for the whole mesh.
+`--gap` applies to every tube, so when a joint is missing, read that tube's `gaps` and place it from them rather than moving the threshold for the whole mesh. A dense place that is not a joint (the loops round an eye, seen along a head) can be listed too: check each joint against the picture.

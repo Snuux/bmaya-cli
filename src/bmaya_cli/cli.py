@@ -985,10 +985,10 @@ def build_parser() -> argparse.ArgumentParser:
         "go around a tube, like the loops of a finger or an arm: each with its center, mean\n"
         "radius and plane normal. Loops of a size that sit closer than their radius make a\n"
         "tube, listed from its thick end to its thin end with the gaps between loops and its\n"
-        "`axis`. A run is a stretch of tightly spaced loops (a gap over --gap times the\n"
-        "closest one, 1.2 by default, starts a new run); the middle loop of every run of\n"
-        "three or more is where a joint goes (`joints`), as a modeler places a knuckle in\n"
-        "the middle of the loops around it.\n\n"
+        "`axis`. A run is a stretch of loops spaced alike (gaps within --gap times the closest\n"
+        "of them, 1.2 by default) and tighter than the gaps on both sides of it; the middle loop\n"
+        "of every run of three or more is where a joint goes (`joints`), as a modeler places a\n"
+        "knuckle in the middle of the loops around it.\n\n"
         "Loops are walked across vertices with four edges: they need quads, and a\n"
         "triangulated mesh has none. --ids adds each loop's vertex numbers. -o draws the mesh\n"
         "from several sides like `bmaya views`, each tube's loops in its color, the joint\n"
@@ -1009,7 +1009,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=0,
         metavar="G",
-        help="a gap over G times a tube's closest one starts a new run (default 1.2)",
+        help="gaps within G times the closest of them make a run (default 1.2)",
     )
     topo.add_argument("--limit", type=int, default=0, metavar="N", help="loops listed (default 60)")
     topo.add_argument(
