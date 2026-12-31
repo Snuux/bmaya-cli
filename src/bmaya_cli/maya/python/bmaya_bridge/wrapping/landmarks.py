@@ -46,6 +46,9 @@ torso 0.17."""
 ROUGH = 1500
 """A body shows its head, arms and legs with so few nodes; a wrap that is not led anyway asks no
 more of it: every body of the stand reads the same with these as with all, in half the time."""
+MOUTH_BAG = 0.25
+"""The bag of a mouth is this many head lengths across, 5 cm: on a body no more than any pocket, on
+a head alone the pocket has to be looked for so much deeper."""
 FACING = 0.5
 """A vertex looks at the next finger when its normal is within 60 degrees of the way there."""
 FLAT = 0.87
@@ -422,6 +425,8 @@ class Hints:
     unseen: Index
     """Vertices on the rims of the eyes and the mouth of the base that the target does not show:
     the corners and the middles of the lids or lips."""
+    pocket: float = 0.0
+    """How deep the pocket behind such a rim may be, in diagonals of the base."""
 
 
 def hints(base: Mesh, target: Mesh) -> Hints:
@@ -454,22 +459,24 @@ def hints(base: Mesh, target: Mesh) -> Hints:
     try:
         there = _face_like(here, target)
     except ValueError:
-        return replace(nothing, unseen=_unseen(here, set()))
+        return _with_unseen(nothing, here, base, set())
     found = paired(with_corners_of(here, base), there, base.points)
     pairs = _sure({name: Pair(vertex, at, sure) for name, (vertex, at, sure) in found.items()})
     landings = {name: pair.target for name, pair in pairs.items()}
     led = rows_onto(here, there, base, landings)
     rims = Rows(list(led.values())) if led else None
-    unseen = _unseen(here, set(there.places))
-    return replace(nothing, marks=_marks(pairs), names=[*pairs, *led], rims=rims, unseen=unseen)
+    led_by = replace(nothing, marks=_marks(pairs), names=[*pairs, *led], rims=rims)
+    return _with_unseen(led_by, here, base, set(there.places))
 
 
-def _unseen(here: Face, shown: set[str]) -> Index:
-    """The vertices of the places at the openings of a face that none of the `shown` places
-    lies at."""
+def _with_unseen(found: Hints, here: Face, base: Mesh, shown: set[str]) -> Hints:
+    """`found` with the openings of the face of the base that none of the `shown` places lies at."""
     openings = {opening_of(name) for name in shown} | {""}
     lone = {at.vertex for name, at in here.places.items() if opening_of(name) not in openings}
-    return np.array(sorted(lone), dtype=np.int64)
+    if not lone:
+        return found
+    deep = MOUTH_BAG * here.frame.unit / base.diagonal
+    return replace(found, unseen=np.array(sorted(lone), dtype=np.int64), pocket=deep)
 
 
 def _sure(pairs: dict[str, Pair]) -> dict[str, Pair]:

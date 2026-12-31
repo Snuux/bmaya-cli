@@ -50,6 +50,8 @@ class Case:
     keep: Mask | None = None
     loose: Mask | None = None
     """Vertices the target has nothing for (the inside of a mouth); nothing is measured there."""
+    bag: Mask | None = None
+    """Those of them that belong under the skin of the target: the bag of a mouth."""
     part: Mask | None = None
     """Target triangles the result has to cover, when there is no answer to tell them by."""
     marks: Marks | None = None
@@ -91,6 +93,7 @@ GAP = 1.0
 COMMON = {
     "dist95": 0.4,  # 7 mm on a body, 1.4 mm on a head: the shape reads as the target's
     "dist_max": 1.0,  # one vertex as far off as this already shows as a dent
+    "out": 1.0,  # and the bag of a mouth does not come out through the skin either
     "bare": 1.0,  # a hundredth of the shape left out is a fingertip or a crease, not a part
     "turned": 0.5,  # a right answer on a real head has 0.4; more than this is a crumpled spot
     "folds": 0.2,  # a few edges in thousands, where the mesh doubles back and the target does not
@@ -198,6 +201,9 @@ def score(case: Case, result: Points) -> dict[str, float]:
     out["dist_max"] = float(distance.max())
     out["bare"] = _bare(case, wrapped, unit)
 
+    if case.bag is not None:
+        out["out"] = _sticking_out(surface, result[case.bag]) / unit
+
     mine = changing[base.triangles].any(axis=1)
     if case.loose is not None:
         mine &= ~case.loose[base.triangles].any(axis=1)
@@ -239,6 +245,13 @@ def score(case: Case, result: Points) -> dict[str, float]:
         apart = np.linalg.norm(move[twin] * [-1.0, 1.0, 1.0] - move, axis=1)
         out["asym"] = 100.0 * float(np.quantile(apart[found & changing], 0.95) / np.median(now))
     return out
+
+
+def _sticking_out(surface: Surface, points: Points) -> float:
+    """How far the farthest of the points stands outside the surface."""
+    near = surface.closest(points)
+    normals = surface.normals[near.triangles]
+    return max(0.0, float(np.einsum("ij,ij->i", points - near.points, normals).max()))
 
 
 def _bare(case: Case, wrapped: Mesh, unit: float) -> float:

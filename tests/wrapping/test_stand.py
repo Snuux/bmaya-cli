@@ -185,6 +185,15 @@ def test_skin_may_slide_between_the_features_but_no_feature_may() -> None:
     assert "spot" in broken(case, moved)
 
 
+def test_the_bag_of_a_mouth_may_not_come_out_through_the_lips() -> None:
+    case = built("head_shut")
+    assert case.bag is not None
+    result = answer(case)
+    assert "out" not in broken(case, result)
+    result[case.bag] += [0.0, 0.0, 0.3 * case.base.diagonal]
+    assert broken(case, result) == {"out"}
+
+
 def test_a_crease_of_the_target_is_no_fold() -> None:
     """A strip doubled back on itself is right on such a target and a fault on a flat one."""
     along, across = np.meshgrid(np.linspace(-1, 1, 21), np.linspace(0, 1, 11), indexing="ij")

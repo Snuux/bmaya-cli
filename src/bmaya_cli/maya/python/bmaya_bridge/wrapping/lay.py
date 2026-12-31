@@ -40,6 +40,7 @@ from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
 from bmaya_bridge.wrapping.still import (
     HOLE_SKIN,
+    POCKET,
     Mask,
     Values,
     aside,
@@ -195,6 +196,7 @@ def lay(
     hints: Marks | None = None,
     rims: Rows | None = None,
     unseen: Index | None = None,
+    pocket: float = 0.0,
 ) -> Laid:
     """New positions for the base vertices, lying on the target, which shares their frame and
     comes without its turned-in ends (`turnups.outer`).
@@ -206,7 +208,8 @@ def lay(
     `rims` are lids and lips of the base with the rims of the target they belong on, found by
     shape as well: they are led there softly at every level.
     `unseen` are vertices on the rims of the eyes and the mouth of the base that the target does
-    not show: the skin around such a hole keeps the form the control nodes gave it.
+    not show: the skin around such a hole keeps the form the control nodes gave it, and what lies
+    behind it, a bag up to `pocket` diagonals deep, is not pulled.
     A symmetric base on a symmetric target is laid symmetrically without being asked.
     """
     masks = masks or Masks()
@@ -229,7 +232,12 @@ def lay(
     parts, owned = apart(rest.mesh, whole, _named(keep, marks, masks.mirror))
     rides = np.zeros(n, dtype=bool)
     rides[np.concatenate([np.empty(0, dtype=np.int64), *parts])] = True
-    pockets = np.zeros(n, dtype=bool) if counterpart else cavities(_without_locks(rest.mesh, parts))
+    pockets = np.zeros(n, dtype=bool)
+    if not counterpart:
+        whole_skin = _without_locks(rest.mesh, parts)
+        pockets = cavities(whole_skin)
+        if pocket > POCKET:
+            pockets |= cavities(whole_skin, pocket)
     pockets[np.setdiff1d(rest.mesh.triangles[turned], outer.triangles)] = True
     pulled = ~pockets if masks.free is None else ~pockets & ~masks.free
     lies = off_it = np.zeros(n, dtype=bool)

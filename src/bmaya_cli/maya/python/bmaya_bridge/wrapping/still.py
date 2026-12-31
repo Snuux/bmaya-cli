@@ -27,6 +27,9 @@ MOSTLY = 0.5
 MOVED = 0.2
 """So far a border of the base goes in a morph, against its length: a mouth opened wide has 0.18."""
 
+POCKET = 0.03
+"""How far across a pocket is seen, in diagonals: 5 cm on a body."""
+
 HOLE_MOST = 0.5
 """A hole is no longer around than this many diagonals: big cartoon eyes of a head have 0.38, the
 rim of a hair cap 1.1."""
@@ -45,7 +48,7 @@ Held so on the bulge of a shut eye, the eyes of the two scanned bodies of the st
 slid as before and turned them by 9.8 and 3.7 degrees."""
 
 
-def cavities(mesh: Mesh, depth: float = 0.03, enclosed: int = 5) -> Mask:
+def cavities(mesh: Mesh, depth: float = POCKET, enclosed: int = 5) -> Mask:
     """Vertices inside a pocket of the base: a mouth bag, eye sockets, a nostril.
 
     Seven rays leave each vertex (along the normal and tilted 50 degrees
