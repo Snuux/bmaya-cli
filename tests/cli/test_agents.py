@@ -1,12 +1,16 @@
+import re
+import shutil
 from pathlib import Path
 
 import pytest
 
 from bmaya_cli import agents
-from bmaya_cli.cli import main
+from bmaya_cli.cli import build_parser, main
 
 SHARED = Path(".agents/skills/bmaya/SKILL.md")
 CLAUDE = Path(".claude/skills/bmaya/SKILL.md")
+CRAFT = Path(".agents/skills/bmaya-craft/SKILL.md")
+CLAUDE_CRAFT = Path(".claude/skills/bmaya-craft/SKILL.md")
 
 
 @pytest.fixture
@@ -18,16 +22,17 @@ def user(home: Path) -> Path:
 
 
 def update_bmaya(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
-    newer = tmp_path / "newer.md"
-    text = agents.packaged_text() + "- One more rule.\n"
-    newer.write_text(text, encoding="utf-8")
+    newer = tmp_path / "newer"
+    shutil.copytree(agents.PACKAGED, newer)
+    text = agents.packaged_text(agents.TOOL) + "- One more rule.\n"
+    (newer / agents.TOOL / "SKILL.md").write_text(text, encoding="utf-8")
     monkeypatch.setattr(agents, "PACKAGED", newer)
     return text
 
 
-def test_the_skill_goes_to_the_shared_folder_and_to_agents_found_here(user: Path) -> None:
+def test_both_skills_go_to_the_shared_folder_and_to_agents_found_here(user: Path) -> None:
     assert main(["install", "--agents"]) == 0
-    for file in (SHARED, CLAUDE):
+    for file in (SHARED, CLAUDE, CRAFT, CLAUDE_CRAFT):
         assert agents.state_of(user / file) == agents.CURRENT
     assert not (user / ".trae").exists()
 
@@ -37,7 +42,7 @@ def test_a_copy_keeps_its_front_matter_valid(user: Path) -> None:
     _, front, body = (user / SHARED).read_text(encoding="utf-8").split("---\n", 2)
     assert front.startswith("name: bmaya\ndescription: ")
     assert '\nmetadata:\n  installed-by: bmaya install --agents\n  checksum: "' in front
-    assert body == agents.packaged_text().split("---\n", 2)[2]
+    assert body == agents.packaged_text(agents.TOOL).split("---\n", 2)[2]
 
 
 def test_claude_code_with_a_folder_of_its_own(user: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -86,6 +91,19 @@ def test_a_plain_install_updates_the_copies_it_wrote(
     assert (user / CLAUDE).read_text(encoding="utf-8") == agents.stamped(text)
 
 
+def test_an_update_adds_the_craft_skill_beside_ours_only(
+    user: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["install", "--agents"])
+    (user / CRAFT).unlink()
+    (user / CLAUDE_CRAFT).unlink()
+    (user / CLAUDE).unlink()
+    main(["install", "--maya-app-dir", str(tmp_path / "maya")])
+    assert agents.state_of(user / CRAFT) == agents.CURRENT
+    assert "Added the agent skill" in capsys.readouterr().out
+    assert not (user / CLAUDE_CRAFT).exists()
+
+
 def test_a_copy_changed_by_hand_is_never_lost(
     user: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -120,6 +138,7 @@ def test_uninstall_leaves_other_skills_alone(
     main(["install", "--agents"])
     assert main(["uninstall", "--agents"]) == 0
     assert not (user / SHARED).parent.exists()
+    assert not (user / CRAFT).parent.exists()
     assert other.is_file()
     capsys.readouterr()
     assert main(["uninstall", "--agents"]) == 0
@@ -131,16 +150,17 @@ def test_doctor_names_the_state_of_every_copy(
 ) -> None:
     doctor = ["doctor", "--maya-app-dir", str(tmp_path / "maya")]
     main(["install", "--agents"])
-    (user / SHARED).unlink()
+    for file in (SHARED, CRAFT):
+        (user / file).unlink()
     capsys.readouterr()
     main(doctor)
     out = capsys.readouterr().out
-    assert "Claude Code: up to date" in out
-    assert "most others: not there" in out
+    assert out.count("bmaya: up to date") == out.count("bmaya-craft: up to date") == 1
+    assert out.count("bmaya: not there") == out.count("bmaya-craft: not there") == 1
 
 
 def test_the_skill_names_a_command_for_each_common_job_and_stays_short() -> None:
-    text = agents.packaged_text()
+    text = agents.packaged_text(agents.TOOL)
     for command in (
         "bmaya skin NAME",
         "--bend",
@@ -153,6 +173,15 @@ def test_the_skill_names_a_command_for_each_common_job_and_stays_short() -> None
     ):
         assert command in text, command
     assert len(text.splitlines()) < 60
+
+
+def test_every_command_in_the_craft_skill_is_real() -> None:
+    text = agents.packaged_text(agents.CRAFT)
+    calls = re.findall(r"`bmaya ([^`]+)`", text)
+    assert len(calls) > 10
+    for call in calls:
+        assert build_parser().parse_args(call.split()), call
+    assert len(text.splitlines()) < 80
 
 
 def test_the_command_table_opens_the_manual(capsys: pytest.CaptureFixture[str]) -> None:
