@@ -20,6 +20,12 @@ FLAT_SHARE = 1e-4
 """A polygon whose rest area is under this share of its size squared has no shape to compare."""
 
 
+THIN = 0.05
+"""A polygon twenty times as long as wide is a sliver."""
+DOT = 0.01
+"""And one so many times smaller than most is a dot."""
+
+
 def polygons(counts: Index, indices: Index) -> list[tuple[Index, Index]]:
     """The polygons by their number of corners: which ones, and their vertices (n, corners)."""
     ends = np.cumsum(counts)
@@ -120,8 +126,20 @@ class Spread:
     """How many degrees more its corners stand out of its plane."""
     known: Mask
     """False where the rest shape is too thin to compare."""
+    thin: Mask
+    """A sliver, a dot, or a quad with crossed sides, on the rest shape already: the least move
+    changes its form many times over, and nothing is spoiled by that."""
     pairs: Index
     """Neighbours whose growth can be compared."""
+
+    def seen(self, asked: float) -> tuple[Values, Values]:
+        """The shear and the jump of every polygon as an eye judges them: beside the stretch
+        `asked` of all of them, and without what the slivers of the rest shape do."""
+        jump = np.ones(len(self.counts))
+        pairs = self.pairs[~self.thin[self.pairs].any(axis=1)]
+        np.maximum.at(jump, pairs.ravel(), np.repeat(_apart(self.growth, pairs), 2))
+        shear = np.where(self.thin, 1.0, np.maximum(self.shear / asked, 1.0))
+        return shear, jump
 
     def numbers(self, changing: Mask) -> dict[str, float]:
         """The worst twentieth, and hundredth, of the polygons with a changing vertex."""
@@ -146,7 +164,27 @@ def spread_of(rest: Points, now: Points, counts: Index, indices: Index) -> Sprea
     jump = np.ones(len(counts))
     np.maximum.at(jump, pairs.ravel(), np.repeat(_apart(growth, pairs), 2))
     bend = np.maximum(lean(now, counts, indices) - lean(rest, counts, indices), 0.0)
-    return Spread(counts, indices, shear(most, least), growth, jump, bend, known, pairs)
+    return Spread(
+        counts,
+        indices,
+        shear(most, least),
+        growth,
+        jump,
+        bend,
+        known,
+        _thin(rest, counts, indices),
+        pairs,
+    )
+
+
+def _thin(points: Points, counts: Index, indices: Index) -> Mask:
+    out = np.zeros(len(counts), dtype=bool)
+    size = np.zeros(len(counts))
+    for which, faces in polygons(counts, indices):
+        aa, ab, bb = _dots(*_frame(points[faces]))
+        out[which] = np.sqrt(np.maximum(aa * bb - ab**2, 0.0)) < THIN * (aa + bb)
+        size[which] = np.sqrt(aa + bb)
+    return out | (size < DOT * np.median(size))
 
 
 def _apart(growth: Values, pairs: Index) -> Values:

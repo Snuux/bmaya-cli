@@ -30,6 +30,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import cut_ends
+from bmaya_bridge.wrapping.pleats import Pleats, pleats_at
 from bmaya_bridge.wrapping.riding import EXTRAS, loose, twins
 from bmaya_bridge.wrapping.surface import Surface
 
@@ -81,6 +82,13 @@ class Quality:
     vertex was not asked to lie on it."""
     spoiled: NDArray[np.float64] = field(default_factory=lambda: np.zeros(0))
     """Per base vertex, how spoiled the worst polygon around it is, 0 to 1."""
+
+    asked: float = 1.0
+    """How many times longer one way than the other half of all faces became: what the target
+    asks of every face, not damage."""
+
+    pleats: Pleats | None = None
+    """The folds of the target that are finer than the base, where it is `coarse`."""
 
     @property
     def ok(self) -> bool:
@@ -198,11 +206,16 @@ def measure(
     ):
         problems.extend(_spots(kind, mask, wrapped, badness, spots))
     problems.extend(_unmatched_parts(mesh, surface.mesh))
+    starts = np.cumsum(base.counts) - base.counts
+    asked = float(np.median(spread.shear[np.logical_or.reduceat(checked[base.indices], starts)]))
+    shear, jump = (_worst_around(base, values) for values in spread.seen(asked))
     spoiled = np.maximum(
         np.log(shear / CALM) / np.log(SKEWED / CALM), np.log(jump / CALM) / np.log(UNEVEN / CALM)
     )
+    too_fine = left_out & ~missed
+    pleats = pleats_at(base, result, surface.mesh, too_fine) if too_fine.any() else None
     shown = np.where(checked, distance, 0.0)
-    return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0))
+    return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats)
 
 
 def _unmatched_parts(mesh: Mesh, target: Mesh) -> list[dict[str, Any]]:

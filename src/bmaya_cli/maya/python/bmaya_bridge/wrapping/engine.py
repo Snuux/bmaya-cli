@@ -86,12 +86,15 @@ class Result:
     """Per base vertex, how much it stayed at the base under a keep mask (1 fully)."""
 
     def summary(self) -> dict[str, Any]:
+        pleats = self.quality.pleats
+        folds = {} if pleats is None else {"folds": pleats.summary()}
         return {
             "seconds": round(self.seconds, 2),
             "fit": self.placement.summary(),
             "quality": self.quality.metrics,
             "ok": self.quality.ok,
             "problems": self.quality.problems,
+            **folds,
             **self.extra,
         }
 
