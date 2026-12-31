@@ -79,10 +79,10 @@ def test_small_place_is_named_on_a_mesh_that_fits() -> None:
     assert side is gap.back
     assert place.value == pytest.approx(3.0, abs=0.2)
     assert np.allclose(side.spots[place.sample][[0, 2]], (20.0, 10.0), atol=0.6)
-    assert side.ahead[place.sample]
+    assert side.lean[place.sample] > 0.5
     found = surfacegap.worst_places(gap, 0.01, 5)
     assert len(found) == 2, found
-    assert not found[1][0].ahead[found[1][1].sample]
+    assert found[1][0].lean[found[1][1].sample] < -0.5
     assert gap.paint.max() == pytest.approx(place.value)
 
 

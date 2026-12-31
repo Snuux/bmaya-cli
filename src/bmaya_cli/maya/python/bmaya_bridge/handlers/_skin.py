@@ -5,6 +5,7 @@ from typing import Any, NamedTuple
 
 import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
+import numpy as np
 from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
@@ -48,6 +49,25 @@ def skin_fn(cluster: str) -> oma.MFnSkinCluster:
     selection = om.MSelectionList()
     selection.add(cluster)
     return oma.MFnSkinCluster(selection.getDependNode(0))
+
+
+def strongest_joint(shape: str, vertex: int) -> str:
+    """The joint that moves the vertex most; empty when nothing does, or when history after the
+    skin made other vertices than the weights are for."""
+    clusters = clusters_of(shape)
+    if not clusters:
+        return ""
+    component = om.MFnSingleIndexedComponent()
+    one = component.create(om.MFn.kMeshVertComponent)
+    component.addElement(vertex)
+    skin = skin_fn(clusters[0])
+    moved = skin.findPlug("outputGeometry", False).elementByPhysicalIndex(0).asMObject()
+    if om.MFnMesh(moved).numVertices != om.MFnMesh(dag_path(shape)).numVertices:
+        return ""
+    weights, _ = skin.getWeights(dag_path(shape), one)
+    if not len(weights):
+        return ""
+    return skin.influenceObjects()[int(np.argmax(np.array(weights)))].partialPathName()
 
 
 def all_verts(count: int) -> om.MObject:

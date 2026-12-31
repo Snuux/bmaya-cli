@@ -49,12 +49,13 @@ class Place(NamedTuple):
 
 class Side(NamedTuple):
     """One surface seen from the other: its samples, their distances, and what they meet there.
-    `ahead` is true where the sample lies on the side the other surface faces."""
+    `lean` is the cosine between the way from there to the sample and the way the other surface
+    faces: above 0 the sample lies in front of it, below behind it, near 0 past an open edge."""
 
     spots: np.ndarray
     distances: np.ndarray
     hits: Hits
-    ahead: np.ndarray
+    lean: np.ndarray
 
 
 class Gap(NamedTuple):
@@ -129,8 +130,9 @@ def side_of(samples: np.ndarray, mesh: Mesh, surface: Surface) -> Side:
     hits = surface.closest(samples)
     normals = point_normals(mesh)[mesh.triangles[hits.triangles]]
     facing = np.einsum("nk,nkx->nx", hits.shares, normals)
-    ahead = np.einsum("nx,nx->n", samples - hits.points, facing) >= 0.0
-    return Side(samples, hits.distances, hits, ahead)
+    ahead = np.einsum("nx,nx->n", samples - hits.points, facing)
+    lengths = hits.distances * np.linalg.norm(facing, axis=1)
+    return Side(samples, hits.distances, hits, ahead / np.maximum(lengths, 1e-30))
 
 
 def samples_of(fine: Fine) -> np.ndarray:

@@ -26,9 +26,10 @@ TITLE = 17
 DETAIL = 15
 LARGEST_TILE = 900
 RING = 15.0
-# Shares of the whole for the least a close-up shows around a place, and how much of the place's
-# own size it shows.
+# Shares of the whole for the least a close-up shows and for the most a wide place gets, and how
+# much of the place's own size it shows.
 AROUND = 0.1
+WIDEST = 0.3
 ROOM = 2.4
 # A figure is hard to know from above or below, so another side is taken unless it is much worse.
 STEEP = 0.3
@@ -67,8 +68,9 @@ def box_around(spots: np.ndarray, span: float, whole: Box) -> Box:
     """What a close-up of the spots shows: the size of the place and some of what is around it."""
     middle = (spots.min(axis=0) + spots.max(axis=0)) / 2.0
     longest = float(np.ptp(spots, axis=0).max())
-    half = max(ROOM * longest, ROOM * span, AROUND * views.longest_side(whole)) / 2.0
-    half = min(half, views.longest_side(whole) / 2.0)
+    size = views.longest_side(whole)
+    wide = min(ROOM * span, WIDEST * size)
+    half = min(max(ROOM * longest, wide, AROUND * size), size) / 2.0
     return tuple((middle - half).tolist()), tuple((middle + half).tolist())
 
 
@@ -88,39 +90,52 @@ def eyes() -> dict[str, np.ndarray]:
     }
 
 
-def best_view(spots: np.ndarray, shift: np.ndarray, meshes: list[Painted], box: Box) -> str:
-    """The side that sees most of the spots; when the shift is long enough to be seen in a picture
-    of the box, also most of it."""
+class Look(NamedTuple):
+    """Spots of a surface that a close-up is to show, and the meshes that may hide them."""
+
+    spots: np.ndarray
+    meshes: list[Painted]
+
+
+def best_view(looks: list[Look], shift: np.ndarray, box: Box) -> str:
+    """The side that sees most of the spots of every look; when the shift is long enough to be seen
+    in a picture of the box, also most of it."""
     length = float(np.linalg.norm(shift))
     plain = min(1.0, PLAIN * length / views.longest_side(box))
-    starts = np.cumsum([0, *(len(mesh.points) for mesh in meshes)])
-    everything = surfacegap.Mesh(
-        np.concatenate([mesh.points for mesh in meshes]),
-        np.concatenate(
-            [mesh.triangles + start for mesh, start in zip(meshes, starts, strict=False)]
-        ),
-    )
-    few_spots = spots[:: max(1, len(spots) // SPOTS)]
+    chosen = [(joined(look.meshes), look.spots[:: 1 + len(look.spots) // SPOTS]) for look in looks]
 
     def shown(name: str) -> float:
         eye = eyes()[name]
         flat = float(np.linalg.norm(shift - eye * float(shift @ eye))) / max(length, 1e-12)
-        seen = surfacegap.seen_from(eye, everything, few_spots) + 0.5 * plain * flat
+        clear = [surfacegap.seen_from(eye, mesh, spots) for mesh, spots in chosen]
+        seen = sum(clear) / len(clear) + 0.5 * plain * flat
         return seen - STEEP if name in ("top", "bottom") else seen
 
     return max(eyes(), key=shown)
 
 
+def joined(meshes: list[Painted]) -> surfacegap.Mesh:
+    starts = np.cumsum([0, *(len(mesh.points) for mesh in meshes)])
+    triangles = [mesh.triangles + start for mesh, start in zip(meshes, starts, strict=False)]
+    return surfacegap.Mesh(
+        np.concatenate([mesh.points for mesh in meshes]), np.concatenate(triangles)
+    )
+
+
 def draw(
     tag: str,
-    pictures: list[Picture],
+    pictures: list[Picture | None],
     columns: int,
     longest: int,
     footer: list[dict[str, Any]],
 ) -> dict[str, Any]:
+    """The pictures in lines of `columns`; None leaves a tile empty."""
     tile = min(longest // columns, LARGEST_TILE)
-    whole = box_of([mesh for picture in pictures for mesh in picture.meshes])
-    images = [("", picture_image(picture, whole, tile)) for picture in pictures]
+    whole = box_of([mesh for picture in pictures if picture for mesh in picture.meshes])
+    images = [
+        ("", picture_image(picture, whole, tile) if picture else empty_image(tile))
+        for picture in pictures
+    ]
     path = _images.new_image_path(tag)
     lines = math.ceil(len(images) / columns)
     strip = _images.legend_strip(footer, columns * tile, tile)
@@ -128,6 +143,13 @@ def draw(
     heights = [tile + CAPTION] * lines
     width, height = _images.compose_sheet(images, columns, size, path, strip, heights)
     return {"path": path, "width": width, "height": height}
+
+
+def empty_image(tile: int) -> QImage:
+    gui = qt_gui()
+    image = gui.QImage(tile, tile + CAPTION, gui.QImage.Format_RGB32)
+    image.fill(gui.QColor(*_images.PAPER))
+    return image
 
 
 def picture_image(picture: Picture, whole: Box, tile: int) -> QImage:
@@ -140,8 +162,7 @@ def picture_image(picture: Picture, whole: Box, tile: int) -> QImage:
     body = views.to_image(_heat.draw(picture.meshes, view, tile * scale, scale), tile)
 
     gui = qt_gui()
-    image = gui.QImage(tile, tile + CAPTION, gui.QImage.Format_RGB32)
-    image.fill(gui.QColor(*_images.PAPER))
+    image = empty_image(tile)
     painter = gui.QPainter(image)
     try:
         painter.drawImage(0, CAPTION, body)

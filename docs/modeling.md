@@ -161,7 +161,23 @@ When a command handles an issue, the reply has `next`: one entry per kind of fix
 
 `bmaya diff NAME --mark` remembers a mesh. After an edit, `bmaya diff NAME` gives the counts, size, surface area and volume before and after. When the topology is the same it adds `moved`, `max_move`, `mean_move` and `moved_box`, the box around the vertices that moved. `--against OTHER` compares two meshes as they are. A mark belongs to one client and lives in that Maya until it stops.
 
-`-o moved.png` (with `--views` and `--size` as in `views`) draws the mesh with each vertex colored by how far it moved: blue for not at all, through green and yellow, to red for the longest move. The colors follow the square root of each move's share of `max_move`, so small moves still show beside a big one; the legend gives the moves at 1/25, 1/4 and all of `max_move`, in scene units. A topology change has no picture; the `note` points to `views --compare mark` (or `--compare OTHER` after `--against OTHER`). When the picture cannot be drawn in time, the numbers come back with a `note`.
+`-o moved.png` (with `--views` and `--size` as in `views`) draws the mesh with each vertex colored by how far it moved: blue for not at all, through green and yellow, to red for the longest move. The colors follow the square root of each move's share of `max_move`, so small moves still show beside a big one; the legend gives the moves at 1/25, 1/4 and all of `max_move`, in scene units. When the picture cannot be drawn in time, the numbers come back with a `note`.
+
+### Meshes with other faces
+
+After `reduce` or `remesh`, or for a retopology and its source, vertices do not pair up. `bmaya diff` then measures how far the two surfaces are from each other, both ways, at vertices and also inside big faces, so a coarse face that cuts through a dense mesh is seen.
+
+```
+bmaya diff retopo --against scan -o off.png
+```
+
+| Field | Meaning |
+|---|---|
+| `surface` | `to_other`: from the points of the mesh to the other surface. `from_other`: back. Each has the `median`, the distance `p95` that 95 of 100 points are under, and the `max`, in scene units. |
+| `worst` | Separate places, largest first (`--limit N`, default 5): `distance`, `side`, `vertex` (the nearest one of the mesh you named), `at`, `other_at` (the point on the other mesh), `span` (how wide the place is), `near` (the joint, on a skinned mesh) and `from`, the mesh whose point is that far off. `side` is where your mesh is: `inside` or `outside` the other one, or `beside` when one goes past an open edge of the other. |
+| `issues` | Places that stand out: over a thousandth of the size of the mesh and over three times `p95`, or over half a percent of its size. A small dent is named even when the median is about zero. Meshes that stand apart are told as such. |
+
+`-o` draws the mesh in the colors of the distance with the places ringed and numbered, then the two worst places close up, both meshes from one camera. The meshes are compared where they stand. Two meshes of 220,000 triangles take about 12 seconds, 25 with the picture; over 1,500,000 triangles together only the counts come back, with a `note`.
 
 ## Whole-mesh edits
 
