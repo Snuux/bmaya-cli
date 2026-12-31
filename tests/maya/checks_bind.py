@@ -8,7 +8,7 @@ from typing import Any
 
 import maya.api.OpenMaya as om
 import numpy as np
-from harness import call, expect_error
+from harness import assert_read_only, call, expect_error
 from maya import cmds
 
 BODY = "bind_body"
@@ -73,6 +73,7 @@ def body() -> Iterator[dict[str, np.ndarray]]:
         cmds.select("persp")
         yield parts()
     finally:
+        cmds.currentTime(1)
         cmds.delete([node for node in (BODY, ROOT) if cmds.objExists(node)])
         left = [n for n in set(cmds.ls(long=True)) - before if cmds.objExists(n)]
         cmds.delete([node for node in left if cmds.nodeType(node) in ("dagPose", "objectSet")])
@@ -202,6 +203,8 @@ def check_bind_doubles() -> str:
                 told = [f"{double} for {main}" for main, double in taken.items()]
                 assert reply["stand_ins"]["items"] == told, reply
                 assert "bt_a_half" in reply["helpers"]["items"] and reply["issues"] == [], reply
+                checked = assert_read_only("check_skin", name=BODY)
+                assert checked["issues"] == [], checked
                 found, now = weights(cluster)
                 mine = [taken.get(name, name) for name in names]
                 assert sorted(mine) == found, found

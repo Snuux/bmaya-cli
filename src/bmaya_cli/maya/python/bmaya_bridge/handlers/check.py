@@ -6,7 +6,7 @@ from typing import Any
 
 from bmaya_bridge.bindcheck import Finding
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bindcheck
+from bmaya_bridge.handlers import _bindcheck, _scipy
 from bmaya_bridge.handlers._bindcheck import MISPLACED, Look
 from bmaya_bridge.handlers._common import (
     bool_param,
@@ -18,7 +18,8 @@ from bmaya_bridge.handlers._common import (
     text_param,
 )
 from bmaya_bridge.handlers._skin import bind_pose, clusters_of
-from bmaya_bridge.handlers.bind import AUTO, at_bind, joints_to_bind, to_skip
+from bmaya_bridge.handlers._standins import rest_matrices
+from bmaya_bridge.handlers.bind import AUTO, at_bind, joints_to_bind, skeleton_of, to_skip
 from bmaya_bridge.handlers.mesh import single_mesh
 from bmaya_bridge.handlers.skin import skinned_mesh
 
@@ -44,7 +45,13 @@ def check_skin(params: dict[str, Any]) -> dict[str, Any]:
             hint=f"bmaya bones {name} --bind puts it there; without -o the check needs no pose.",
         )
 
-    seen = _bindcheck.look(shape, joints, own, idle, points, text_param(params, "role"))
+    if posed and idle:
+        # Such a joint may move with a stand-in of the skin and not with its parent.
+        _scipy.load(("skinning.bones",), "bmaya skin --check of a posed skeleton")
+        rest = skeleton_of(joints, own, idle, points)[2]
+    else:
+        rest = rest_matrices(joints, own, {})
+    seen = _bindcheck.look(shape, joints, rest, idle, points, text_param(params, "role"))
     result: dict[str, Any] = {
         "name": seen.name,
         "joints": len(joints),

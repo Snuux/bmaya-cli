@@ -72,10 +72,10 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
 
     began = time.perf_counter()
     points, own = at_bind(name, shape, cluster, joints, skipped)
-    skeleton, doubles = skeleton_of(joints, own, skipped, points)
+    skeleton, doubles, rest = skeleton_of(joints, own, skipped, points)
     bound = solve(name, shape, points, skeleton, most)
     seconds = time.perf_counter() - began
-    seen = _bindcheck.look(shape, joints, own, skipped, points)
+    seen = _bindcheck.look(shape, joints, rest, skipped, points)
 
     count = len(points)
     before = read_skin(cluster, shape).rows if cluster else [{} for _ in range(count)]
@@ -222,9 +222,9 @@ def to_bind_pose(name: str, moved: list[str]) -> str:
 
 def skeleton_of(
     joints: list[str], own: dict[str, om.MMatrix], skipped: set[str], points: np.ndarray
-) -> tuple[Skeleton, dict[int, int]]:
-    """The skeleton as it was bound, or stands now, and which joints of the skin took the
-    places of joints that must hold nothing."""
+) -> tuple[Skeleton, dict[int, int], dict[str, om.MMatrix]]:
+    """The skeleton as it was bound, or stands now, which joints of the skin took the places of
+    joints that must hold nothing, and the world matrices of all of them then."""
     from bmaya_bridge.skinning import bones
 
     index = {joint: number for number, joint in enumerate(joints)}
@@ -243,7 +243,7 @@ def skeleton_of(
     rest = rest_matrices(joints, own, doubles)
     bound = replace(now, at=places_of([rest[joint] for joint in joints]))
     by_number = {index[joint]: index[double] for joint, double in doubles.items()}
-    return bones.stood_in(bound, by_number), by_number
+    return bones.stood_in(bound, by_number), by_number, rest
 
 
 def places_of(matrices: list[om.MMatrix]) -> np.ndarray:

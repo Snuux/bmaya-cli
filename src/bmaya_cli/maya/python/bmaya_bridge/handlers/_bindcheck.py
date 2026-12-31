@@ -22,7 +22,6 @@ from bmaya_bridge.handlers._common import (
     scaled,
     unit_per_cm,
 )
-from bmaya_bridge.handlers._standins import rest_matrices
 from bmaya_bridge.handlers.mesh import read_faces, transform_of
 from bmaya_bridge.handlers.views import get_model_views
 
@@ -63,14 +62,13 @@ class Look(NamedTuple):
 def look(
     shape: str,
     joints: list[str],
-    own: dict[str, om.MMatrix],
+    rest: dict[str, om.MMatrix],
     idle: set[str],
     points: np.ndarray,
     given: str = "",
 ) -> Look:
-    """`joints` come parents first, `own` holds the world matrices of those the skin knows, from
-    when it was made, `idle` those that hold no flesh; `points` are in centimeters."""
-    rest = rest_matrices(joints, own, {})
+    """`joints` come parents first, `rest` holds their world matrices from when the skin was
+    made, `idle` those that hold no flesh; `points` are in centimeters."""
     number = {joint: index for index, joint in enumerate(joints)}
     skeleton = set(joints)
     rig = _bend.Rig(
