@@ -13,13 +13,15 @@ Most returned work had one cause: the agent's own check had already named the ba
 2. Look at it: `bmaya views SRC --style clay -o src.png`, and close up with `--fit ZONE` where the work will be.
 3. Write down two to four things that must stay true, in words that can be checked: "flat facets on the thigh stay flat", "the silhouette from the side", "the parts cut into each other on purpose". The shape is the user's decision: no check of yours is a reason to cut it away.
 4. Find the first step where it went wrong, if you repair somebody's work. A bad base (wrong loops, a source smoothed too early, joints beside the bones) is rebuilt, not patched on top.
-5. Take the topic for the job: `bmaya guide model` (retopology, shapes), `wrap`, `skin`, `bones`, `anim` (rigs, motion).
+5. Know what was broken before you came: `bmaya audit SRC` and a `zebra` sheet of the source. Mend what lies in your way or shows in the result, and say so; list the rest in one line, it is not your defect.
+6. A wish about the whole ("make him a warrior", "softer", "older") lets you change what must follow for it to look whole: a neck after broader shoulders. Say what else you changed. What was not asked and does not follow is a question at the end, not a change.
+7. Take the topic for the job: `bmaya guide model` (retopology, shapes), `wrap`, `skin`, `bones`, `anim` (rigs, motion).
 
 ## While you work
 
 - One defect, one guess at its cause, one change, one check. Then the next.
 - From large to small: silhouette and proportions, then big forms, then loops, then small forms. Do not mend a finger while the arm is off.
-- After every change `bmaya diff NAME` against its `--mark`: only what you meant to move has moved. If a number got worse, `bmaya undo` and think, do not go on and tidy up later.
+- After every change `bmaya diff NAME` against its `--mark`: only what you meant to move has moved. `remesh`, `reduce` and `cleanup` set that mark anew, so the source stays a mesh of its own. If a number got worse, `bmaya undo` and think, do not go on and tidy up later.
 - Parts that touch (a sleeve and an arm, a lid and an eye) are found and named, not pushed apart vertex by vertex until the numbers are quiet.
 - Show a rough draft early, beside the source. An hour of silent work in a wrong direction is an hour lost.
 
