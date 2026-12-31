@@ -749,6 +749,14 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--bend", "--verts", "0"],
         ["skin", "a", "--bend", "--rebind"],
         ["skin", "a", "--bend", "--size", "2880"],
+        ["skin", "a", "--bend", "--poses", "squat"],
+        ["skin", "a", "--poses", "squat", "-o", "sheet.png"],
+        ["skin", "a", "--bend", "--poses", "a,b,c,d,e", "-o", "sheet.png"],
+        ["skin", "a", "--bend", "--over", "body", "--poses", "squat"],
+        ["skin", "a", "--mend"],
+        ["skin", "a", "--bind", "hips", "--mend"],
+        ["skin", "a", "--check", "hips", "--mend", "-o", "joints.png"],
+        ["skin", "a", "--check", "hips", "--mend", "--limit", "3"],
         ["skin", "a", "-o", "sheet.png"],
         ["skin", "a", "--prune", "-o", "sheet.png"],
         ["skin", "a", "--fix", "elbow_l", "--bend"],
@@ -871,6 +879,7 @@ def test_skin_bend_sends_its_params_and_wants_the_file_told(
         "role": "hand_l=bone",
         "save": new.resolve().as_posix(),
         "against": old.resolve().as_posix(),
+        "poses": "",
         "limit": 0,
         "image": False,
         "max_size": 0,
@@ -911,6 +920,19 @@ def test_skin_check_sends_its_params_and_takes_no_edit(
         code, _, err = run(capsys, "skin", "body", *wrong)
         assert code == commands.EXIT_USAGE and "bmaya skin body --" in err
     assert len(bridge.requests) == sent
+
+
+def test_skin_check_with_mend_moves_the_joints(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("mend_joints"))
+    asked = ["--check", "hips", "--mend", "--skip", "weapon_r", "--role", "hand_l=bone"]
+    assert run(capsys, "skin", "body", *asked)[1]["got"] == {
+        "name": "body",
+        "root": "hips",
+        "skip": "weapon_r",
+        "role": "hand_l=bone",
+    }
 
 
 def test_skin_bend_moves_the_sheet_where_it_is_wanted(

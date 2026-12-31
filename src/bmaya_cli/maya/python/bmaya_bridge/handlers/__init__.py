@@ -125,6 +125,7 @@ COMMANDS: dict[str, Handler] = {
     "cleanup_mesh": modeling.cleanup_mesh,
     "bake_occlusion": modeling.bake_occlusion,
     "edit_skin": skin.edit_skin,
+    "mend_joints": check.mend_joints,
     "bind_skin": bind.bind_skin,
     "rebind_skin": skin.rebind_skin,
     "fix_skin": fix.fix_skin,

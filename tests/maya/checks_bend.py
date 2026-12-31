@@ -11,7 +11,7 @@ import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
 import numpy as np
 from body_sample import Sample
-from harness import WORK_DIR, assert_read_only, expect_error
+from harness import WORK_DIR, assert_read_only, call, expect_error
 from maya import cmds
 
 BACKWARD = np.diag([-1.0, 1.0, -1.0])
@@ -32,9 +32,10 @@ OTHER_NAMES = {
 }
 
 
-def set_weights(sample: Sample) -> None:
-    """Stands for another skin, so what bmaya remembered of the last one goes."""
-    if cmds.attributeQuery("bmayaSkin", node="body_skin", exists=True):
+def set_weights(sample: Sample, by_hand: bool = False) -> None:
+    """Stands for another skin, so what bmaya remembered of the last one goes; `by_hand` for the
+    artist's work on this one."""
+    if not by_hand and cmds.attributeQuery("bmayaSkin", node="body_skin", exists=True):
         cmds.deleteAttr("body_skin.bmayaSkin")
     selection = om.MSelectionList().add("body_skin").add("body")
     fn = oma.MFnSkinCluster(selection.getDependNode(0))
@@ -275,6 +276,29 @@ def check_save_and_compare() -> str:
     )
 
 
+def check_next_tells_what_a_bind_replaces() -> str:
+    """bmaya knows the hand work only in a skin it made."""
+    build(body_sample.fingerless(body_sample.body()))
+    file = str(WORK_DIR / "bind.json")
+    sample = body_sample.fingerless(body_sample.body())
+    waist = np.abs(body_sample.off_joint(sample, "pelvis")[:, 1]) < 14.0
+    held = body_sample.given_to(sample, "", waist * 0.5, {"hand_l": 1.0})
+    set_weights(held)
+    foreign = bend(save=file)["next"]
+    assert "--bind` gives every vertex new weights, one painted by hand too" in foreign, foreign
+    assert "ask the user" in foreign, foreign
+
+    joints = [name for name in sample.names if cmds.objExists(name)]
+    call("bind_skin", name="body", root=joints[0])
+    painted = [int(vertex) for vertex in np.flatnonzero(waist)]
+    set_weights(held, by_hand=True)
+    known = bend(save=file)["next"]
+    assert "--bind` gives the mesh new weights but for the" in known, known
+    count = int(known.partition("but for the ")[2].split()[0])
+    assert count >= len(painted), (count, len(painted))
+    return f"asks first for a foreign skin, names {count} vertices for its own"
+
+
 def check_errors() -> str:
     build(body_sample.body())
     missing = str(WORK_DIR / "nothing.json")
@@ -304,5 +328,6 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bend roles", check_roles),
     ("bend scene stays", check_the_scene_stays),
     ("bend save and compare", check_save_and_compare),
+    ("bend bind words", check_next_tells_what_a_bind_replaces),
     ("bend errors", check_errors),
 ]

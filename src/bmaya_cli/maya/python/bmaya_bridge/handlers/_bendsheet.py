@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Any
 
-from bmaya_bridge import bendlayout, bendreport, motionlayout
+from bmaya_bridge import bendlayout, bendreport, bodyposes, motionlayout
 from bmaya_bridge.bendlayout import Places
 from bmaya_bridge.bendreport import Report
 from bmaya_bridge.handlers import _bendstage
@@ -76,43 +76,58 @@ def draw(
     changes: dict[str, Any] | None,
     old: Report | None,
     against: str,
+    poses: list[str],
     width: int,
-) -> tuple[QImage, list[int]]:
-    """The sheet and the numbers of the troubles that have a close-up. `rows` are those of
-    `bendreport.problem_rows`, `table` those of `place_rows` and `changes` what `compare` gives;
-    `old` is the report compared with, from the file `against`."""
+) -> tuple[QImage, list[int], list[Row]]:
+    """The sheet, the numbers of the troubles that have a close-up, and which place in which pose
+    each close-up shows. `rows` are those of `bendreport.problem_rows`, `table` those of
+    `place_rows` and `changes` what `compare` gives; `old` is the report compared with, from the
+    file `against`. `poses` are those the caller asked to see."""
     gui = qt_gui()
     scale = width / WIDTH
     # On a 32-bit picture Qt for Windows tints the edges of letters.
     image = gui.QImage(width, round(HEIGHT * scale), gui.QImage.Format_RGB888)
     image.fill(gui.QColor(*PAPER))
     counts = (len(changes["worse"]), len(changes["better"])) if changes else None
-    drawn = _bendstage.looked_at(measured, rows)
+    deepest = not poses and not bendreport.to_mend(rows)
+    if deepest:
+        known = {cell.pose for cell in measured.cells}
+        poses = [pose for pose in bodyposes.DEEPEST if pose in known][: bendlayout.MAX_SHOTS]
+    drawn = _bendstage.looked_at(measured, rows, poses, old)
     bad = sum(row["score"] > 1.0 for row in rows)
     listed = max(bad, min(len(rows), FEWEST_LISTED))
     places = bendlayout.places(len(drawn.shots), listed, len(table), counts)
-    pictured = sorted(rows[index]["n"] for shot in drawn.shots for index in shot.rows)
+    in_shots = [[drawn.rows[index] for index in shot.rows] for shot in drawn.shots]
+    pictured = sorted(row["n"] for own in in_shots for row in own if "n" in row)
+    firsts = [own[0] for own in in_shots]
+    told = [{key: row[key] for key in ("pose", "place", "score")} for row in firsts]
 
     painter = gui.QPainter(image)
     painter.scale(scale, scale)
     try:
         board = BoneBoard(painter, measured.report)
         draw_header(board, measured.report, rows, old, against)
-        draw_heading(board, places, measured.report, len(drawn.figures))
-        _bendstage.draw_stage(board, places, drawn, rows, scale)
+        count, whole = len(drawn.figures), len(measured.report.poses)
+        note = f"the {count} of {whole} that hurt this skin most"
+        if deepest:
+            note = f"the {count} deepest of {whole}: this skin holds, see it at its hardest"
+        elif poses:
+            note = f"{count} of {whole}, by name"
+        draw_heading(board, places, note)
+        _bendstage.draw_stage(board, places, drawn, scale)
         draw_troubles(board, places, rows, pictured)
         draw_table(board, places.table, measured.report, table)
         if changes:
             draw_changes(board, places.changes, changes, against)
         cut = [
-            rows[shot.rows[0]]["n"]
-            for shot, close in zip(drawn.shots, drawn.closes, strict=True)
+            row.get("n", row["pose"])
+            for row, close in zip(firsts, drawn.closes, strict=True)
             if close.cut
         ]
         draw_footer(board, against, cut)
     finally:
         painter.end()
-    return image, pictured
+    return image, pictured, told
 
 
 def draw_header(
@@ -123,10 +138,11 @@ def draw_header(
     facts = [scene, report.skin, f"{report.verts} vertices"]
     taken = board.text(right, 43, "   ·   ".join(facts), NORMAL, align="right", room=900)
 
-    count = sum(row["score"] > 1.0 for row in rows)
-    verdict = f"{count} trouble{'' if count == 1 else 's'} worse than usual"
+    count = bendreport.to_mend(rows)
+    limit = f"over {bendreport.HOLDS:g}× usual"
+    verdict = f"{count} trouble{'' if count == 1 else 's'} {limit}"
     if not count:
-        verdict = "no trouble worse than usual"
+        verdict = f"holds: nothing {limit}"
     width = board.width(verdict, NORMAL, True) + 26
     before = before_text(old, os.path.basename(against)) if old else ""
     told = board.width(before, NORMAL)
@@ -140,16 +156,15 @@ def draw_header(
 
 def before_text(old: Report, name: str) -> str:
     rows = bendreport.problem_rows(old)
-    count = sum(row["score"] > 1.0 for row in rows)
+    count = bendreport.to_mend(rows)
     worst = fixed(rows[0]["score"], bendreport.DIGITS["score"]) if rows else "0"
     return f"{count} in {name}, the worst {worst}×"
 
 
-def draw_heading(board: Board, places: Places, report: Report, poses: int) -> None:
+def draw_heading(board: Board, places: Places, note: str) -> None:
     heading, legend = places.heading, places.legend
     x = heading.left
     x += board.text(x, heading.top + 14, "Extreme poses", HEADING_SIZE, INK, bold=True) + 10
-    note = f"the {poses} of {len(report.poses)} that hurt this skin most"
     board.text(x, heading.top + 14, note, room=heading.right - x)
 
     title = "times worse than usual"
@@ -279,7 +294,7 @@ def changes_words(way: str, count: int, within: int) -> tuple[str, str]:
     return title, ", ".join(told)
 
 
-def draw_footer(board: BoneBoard, against: str, cut: list[int]) -> None:
+def draw_footer(board: BoneBoard, against: str, cut: list[int | str]) -> None:
     baseline = HEIGHT - 20
     text = (
         "Usual is what the skins of three bodies made by hand come to. "
@@ -288,7 +303,10 @@ def draw_footer(board: BoneBoard, against: str, cut: list[int]) -> None:
     if against:
         text += f" Blue is {os.path.basename(against)}."
     if cut:
-        text += f" In {number_text(cut)} the limb in front is cut away."
+        numbers = [name for name in cut if isinstance(name, int)]
+        names = [name for name in cut if isinstance(name, str)]
+        told = ", ".join([number_text(numbers)] * bool(numbers) + names)
+        text += f" In {told} the limb in front is cut away."
     shared = [unescaped(end) for end in board.ends if end]
     if shared:
         text += f" Bones are named without {' and '.join(shared)}."

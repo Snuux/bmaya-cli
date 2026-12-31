@@ -53,6 +53,9 @@ MEASURES = ("volume", "bulge", "crease", "stretch")
 COLUMNS = (*MEASURES, "twist")
 ISSUES = {"volume": "thin", "bulge": "bulge", "crease": "crease", "stretch": "tear"}
 DIGITS = {"volume": 0, "bulge": 0, "crease": 0, "stretch": 2, "twist": 1, "score": 1}
+HOLDS = 1.5
+"""A place no more than this many times worse than usual is good enough to leave: the finished skins
+of three characters have places of 1.6 to 2.8."""
 CHANGED = 0.1
 WORTH = 0.5
 """An edit is worth it when what it spoils is less than this share of what it mends."""
@@ -235,29 +238,41 @@ def problem_rows(report: Report, old: Report | None = None) -> list[dict[str, An
     for problem in report.problems:
         if (problem.place, problem.issue) in told:
             continue
-        row: dict[str, Any] = {"n": len(rows) + 1, "place": problem.place}
+        also = ""
         twin = by_kind.get((twin_of(problem.place), problem.issue))
         if twin and twin.score >= ALIKE * problem.score:
-            row["also"] = twin.place
+            also = twin.place
             told.add((twin.place, twin.issue))
-        if problem.spot:
-            row["spot"] = problem.spot
-        row.update(
-            issue=problem.issue,
-            pose=problem.pose,
-            **{problem.measure: shown(problem.measure, problem.value)},
-        )
         was = before.get((problem.place, problem.measure, problem.pose))
-        if was:
-            row["was"] = shown(problem.measure, was[0])
-        row.update(
-            usual=shown(problem.measure, usual(problem.measure, problem.place, problem.pose)),
-            score=shown("score", problem.score),
-            verts=problem.verts,
-            bones=problem.bones,
-        )
-        rows.append(row)
+        rows.append({"n": len(rows) + 1, **problem_row(problem, also, was[0] if was else None)})
     return rows
+
+
+def problem_row(problem: Problem, also: str = "", was: float | None = None) -> dict[str, Any]:
+    row: dict[str, Any] = {"place": problem.place}
+    if also:
+        row["also"] = also
+    if problem.spot:
+        row["spot"] = problem.spot
+    row.update(
+        issue=problem.issue,
+        pose=problem.pose,
+        **{problem.measure: shown(problem.measure, problem.value)},
+    )
+    if was is not None:
+        row["was"] = shown(problem.measure, was)
+    row.update(
+        usual=shown(problem.measure, usual(problem.measure, problem.place, problem.pose)),
+        score=shown("score", problem.score),
+        verts=problem.verts,
+        bones=problem.bones,
+    )
+    return row
+
+
+def to_mend(rows: list[dict[str, Any]]) -> int:
+    """How many troubles are bad enough to work on; a skin without one holds."""
+    return sum(row["score"] > HOLDS for row in rows)
 
 
 def measure_of(row: dict[str, Any]) -> str:

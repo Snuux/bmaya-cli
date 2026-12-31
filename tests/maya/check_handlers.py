@@ -2289,6 +2289,8 @@ def check_scene_file() -> str:
     assert imported["imported"]["total"] >= 1, imported
     imported_ma = call("scene_file", action="import", path=saved["scene"])
     assert imported_ma["imported"]["total"] == 8, imported_ma
+    assert "cannot undo an import" in imported_ma["note"], imported_ma
+    assert cmds.undoInfo(query=True, undoQueueEmpty=True), "an import can be undone after all"
     fbx = str(WORK_DIR / "crate.fbx")
     for wanted in ("src", "src1"):
         spaced = call("scene_file", action="import", path=fbx, namespace="src")
@@ -2719,6 +2721,9 @@ def check_get_skin_info() -> str:
         entry = report["meshes"][0]
         assert entry["skin"].startswith("skinCluster"), entry
         assert entry["verts"] == 156 and entry["influences"]["total"] == 4, entry
+        short = call("get_skin_info", names="arm_r", limit=1)["meshes"][0]["influences"]
+        weighted = 4 - entry.get("unused", {"total": 0})["total"]
+        assert short["shown"] == 1 and short["with_weight"] == weighted, short
         assert entry["most_per_vertex"] <= 3 and entry["issues"] == [], entry
         assert entry["bind_pose"] == {"at": True, "moved": {"items": [], "shown": 0, "total": 0}}
         assert entry["method"] == "linear" and entry["normalize"] == "interactive", entry

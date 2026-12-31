@@ -250,13 +250,18 @@ class Bench:
             found.append(Finding("loops", joint, 2.5 - rows / 2.0, data, self.edges_along(stand)))
         if bare:
             names = [self.name(stand.place.joint) for stand, _ in bare]
-            least = min(rows for _, rows in bare)
-            self.notes.append(
-                f"no closed edge loops round {skeleton.some(names)}: a triangulated mesh or a "
-                f"scan. Its faces are large for these bends: rows of vertices across the "
-                f"thinnest {least:g}, where three are the least"
-            )
+            self.notes.append(self.coarse(names, min(rows for _, rows in bare)))
         return found
+
+    def coarse(self, names: list[str], least: float) -> str:
+        """What is said of bends with few vertices where no edge loop could be added."""
+        quads = sum(len(face) == 4 for face in self.faces) >= MOSTLY * len(self.faces)
+        why = "the quads run in none there" if quads else "a scan or a triangulated mesh has none"
+        return (
+            f"few vertices to bend at {skeleton.some(names)}: as little as {least:g} "
+            f"row{'' if least == 1 else 's'} across the bend, where {LOOPS_NEEDED} make it round. "
+            f"Weights do not mend such a corner, and there is no edge loop to add: {why}"
+        )
 
     def edges_along(self, stand: Stand) -> np.ndarray:
         """The cut edges that run along the limb; when a loop lies in the plane, not its own."""

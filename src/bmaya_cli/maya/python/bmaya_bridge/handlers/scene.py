@@ -542,6 +542,10 @@ def scene_file(params: dict[str, Any]) -> dict[str, Any]:
         result["imported"] = listing(added, 50)
         if namespace:
             result["namespace"] = namespace
+        result["note"] = (
+            "Maya cannot undo an import, and it forgets the steps before it. To go back, delete "
+            "what is in `imported`, or open the scene again"
+        )
         return result
 
     raise BridgeError(

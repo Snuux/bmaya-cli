@@ -53,6 +53,8 @@ SPINES = {
     "spine_twist": ("turn", 35.0),
 }
 ROLLS = frozenset({*ARM_ROLLS, *FOREARM_ROLLS, "head_turn", "spine_twist"})
+DEEPEST = ("arm_up", "elbow_140", "squat", "knee_140", "fist", "head_back", "spine_front")
+"""The poses that ask most of a skin, for those who look at one that holds."""
 CLEARLY_BENT = math.radians(8.0)
 
 

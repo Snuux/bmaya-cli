@@ -281,7 +281,8 @@ def dense_weights(cluster: str, shape: str, rig: Rig, count: int) -> np.ndarray:
 
 class Measured(NamedTuple):
     """`posed` has the vertices in every pose and `moves` what it did to the space round each
-    joint, in cm of the world the skin was bound in. `advice` is by place and issue."""
+    joint, in cm of the world the skin was bound in. `weights` has a row per vertex and a column
+    per joint; `advice` is by place and issue."""
 
     report: Report
     body: bodyroles.Body
@@ -289,6 +290,7 @@ class Measured(NamedTuple):
     cells: list[bendcheck.Cell]
     posed: dict[str, np.ndarray]
     moves: dict[str, np.ndarray]
+    weights: np.ndarray
     riding: list[str]
     stuck: list[str]
     advice: dict[tuple[str, str], bendadvice.Advice]
@@ -335,7 +337,7 @@ def measure(cluster: str, shape: str, given: str) -> Measured:
     riding = sorted(names[rig.paths.index(path)] for path in rig.riders)
     stuck = sorted(names[index] for index in stage.stuck)
     report = report_of(cluster, shape, body, skin, poses, cells, problems)
-    return Measured(report, body, skin, cells, posed_in, moves_in, riding, stuck, advice)
+    return Measured(report, body, skin, cells, posed_in, moves_in, weights, riding, stuck, advice)
 
 
 def problems_of(
@@ -357,38 +359,90 @@ def problems_of(
             if at >= SLIGHT and (key not in worst or at > worst[key][0]):
                 worst[key] = (at, measure, cell)
 
-    names = [joint.name for joint in skin.body.joints]
-    missing = {helper.place for helper in helperjoints.plan(skin.body, helperjoints.KINDS).helpers}
+    missing = no_helper_at(skin)
     problems = []
     advice = {}
-    for (place_name, kind), (at, measure, cell) in worst.items():
-        verts = cell.worst[measure]
-        found = bendcheck.pulls(skin, verts, weights, moves_in[cell.pose])
-        bones = {
-            names[index]: round(share, 2)
-            for index, share in found[:BONES_SHOWN]
-            if share >= SHARE_SHOWN
-        }
-        side = bendcheck.spot(skin, place_name, verts)
-        value = float(getattr(cell, measure))
-        rolled = cell.pose in bodyposes.ROLLS
-        advice[place_name, kind] = bendadvice.advise(
-            skin, weights, place_name, side, measure, at, rolled, verts, found, missing
+    for key, (_, measure, cell) in worst.items():
+        problem, advice[key] = problem_at(
+            skin, cell, measure, weights, moves_in[cell.pose], missing
         )
-        problems.append(
-            bendreport.Problem(
-                place_name,
-                side,
-                kind,
-                measure,
-                cell.pose,
-                round(value, 3),
-                round(at, 3),
-                verts[:VERTS_SHOWN],
-                bones,
+        problems.append(problem)
+    return sorted(problems, key=lambda problem: (-problem.score, problem.place)), advice
+
+
+def no_helper_at(skin: bendcheck.Skin) -> set[str]:
+    """The places where `--helpers` could still put a joint."""
+    return {helper.place for helper in helperjoints.plan(skin.body, helperjoints.KINDS).helpers}
+
+
+def problem_at(
+    skin: bendcheck.Skin,
+    cell: bendcheck.Cell,
+    measure: str,
+    weights: np.ndarray,
+    moves: np.ndarray,
+    missing: set[str],
+) -> tuple[bendreport.Problem, bendadvice.Advice]:
+    """`missing` are the places `no_helper_at` gives."""
+    names = [joint.name for joint in skin.body.joints]
+    verts = cell.worst[measure]
+    found = bendcheck.pulls(skin, verts, weights, moves)
+    bones = {
+        names[index]: round(share, 2)
+        for index, share in found[:BONES_SHOWN]
+        if share >= SHARE_SHOWN
+    }
+    side = bendcheck.spot(skin, cell.place, verts)
+    value = float(getattr(cell, measure))
+    rolled = cell.pose in bodyposes.ROLLS
+    at = bendreport.score(measure, value, cell.place, cell.pose)
+    advice = bendadvice.advise(
+        skin, weights, cell.place, side, measure, at, rolled, verts, found, missing
+    )
+    problem = bendreport.Problem(
+        cell.place,
+        side,
+        bendreport.issue_of(measure, cell.place, rolled),
+        measure,
+        cell.pose,
+        round(value, 3),
+        round(at, 3),
+        verts[:VERTS_SHOWN],
+        bones,
+    )
+    return problem, advice
+
+
+def in_pose(measured: Measured, pose: str) -> list[tuple[bendreport.Problem, bendadvice.Advice]]:
+    """How each place bears one pose, by its worst measure there, the worst place first. The other
+    side goes with its twin when it is about as bad."""
+    worst = []
+    for cell in measured.cells:
+        if cell.pose != pose:
+            continue
+        scores = {
+            measure: bendreport.score(measure, value, cell.place, pose)
+            for measure in bendreport.MEASURES
+            if (value := getattr(cell, measure)) is not None and len(cell.worst[measure])
+        }
+        if scores:
+            measure = max(scores, key=lambda name: scores[name])
+            worst.append((scores[measure], measure, cell))
+    worst.sort(key=lambda each: (-each[0], each[2].place))
+
+    missing = no_helper_at(measured.skin)
+    kept: dict[str, float] = {}
+    found = []
+    for score, measure, cell in worst:
+        if score >= bendreport.ALIKE * kept.get(bendreport.twin_of(cell.place), float("inf")):
+            continue
+        kept[cell.place] = score
+        found.append(
+            problem_at(
+                measured.skin, cell, measure, measured.weights, measured.moves[pose], missing
             )
         )
-    return sorted(problems, key=lambda problem: (-problem.score, problem.place)), advice
+    return found
 
 
 def report_of(

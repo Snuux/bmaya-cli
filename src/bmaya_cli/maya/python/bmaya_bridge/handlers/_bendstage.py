@@ -13,7 +13,7 @@ from bmaya_bridge import bendlayout, bendreport, bendview
 from bmaya_bridge.bendadvice import Advice
 from bmaya_bridge.bendlayout import Card, Places
 from bmaya_bridge.bendview import Bone, Close, Figure, Shot, Stage
-from bmaya_bridge.handlers._bend import Measured
+from bmaya_bridge.handlers._bend import Measured, in_pose
 from bmaya_bridge.handlers._bendpicture import clay_picture, heat_color
 from bmaya_bridge.handlers._board import ISSUE, MUTED, NORMAL, SMALL, Board, Color, Point
 from bmaya_bridge.handlers._common import unit_per_cm
@@ -50,8 +50,10 @@ OnSheet = Callable[[np.ndarray], Point]
 
 class Drawn(NamedTuple):
     """The pictures of a sheet, ready to be drawn: the close-ups in the order of the shots, the
-    bodies in the order of their poses, and what to do about each shot."""
+    bodies in the order of their poses, and what to do about each shot. `rows` are the troubles of
+    the list, then what else has a close-up: that has no number."""
 
+    rows: list[Row]
     shots: list[Shot]
     stages: dict[str, Stage]
     closes: list[Close]
@@ -59,10 +61,26 @@ class Drawn(NamedTuple):
     advice: list[Advice]
 
 
-def looked_at(measured: Measured, rows: list[Row]) -> Drawn:
-    """Which troubles get a picture, and the sides they are seen from."""
+def looked_at(
+    measured: Measured, rows: list[Row], poses: list[str], old: bendreport.Report | None
+) -> Drawn:
+    """Which troubles get a picture, and the sides they are seen from. With `poses` these and no
+    other are drawn, each with the places it is hardest on, however well they bear it."""
     skin = measured.skin
+    advised = {(row["place"], row["issue"], row["pose"]): None for row in rows}
+    advised = {key: measured.advice[key[:2]] for key in advised}
     shots = bendview.pick_shots(rows, bendlayout.MAX_SHOTS)
+    if poses:
+        before = bendreport.scores(old.cells) if old else {}
+        by_pose = {}
+        for pose in poses:
+            by_pose[pose] = []
+            for problem, advice in in_pose(measured, pose):
+                was = before.get((problem.place, problem.measure, pose))
+                row = bendreport.problem_row(problem, was=was[0] if was else None)
+                by_pose[pose].append(row)
+                advised.setdefault((problem.place, problem.issue, pose), advice)
+        rows, shots = bendview.shots_of(rows, by_pose, bendlayout.MAX_SHOTS)
     stages = {}
     figures = []
     closes = {}
@@ -78,11 +96,11 @@ def looked_at(measured: Measured, rows: list[Row]) -> Drawn:
         for shot, trouble in zip(own, troubles, strict=True):
             closes[shots.index(shot)] = bendview.close_up(stages[pose], rows[shot.rows[0]], trouble)
     first = [rows[shot.rows[0]] for shot in shots]
-    advice = [measured.advice[row["place"], row["issue"]] for row in first]
-    return Drawn(shots, stages, [closes[i] for i in range(len(shots))], figures, advice)
+    advice = [advised[row["place"], row["issue"], row["pose"]] for row in first]
+    return Drawn(rows, shots, stages, [closes[i] for i in range(len(shots))], figures, advice)
 
 
-def draw_stage(board: Board, places: Places, drawn: Drawn, rows: list[Row], scale: float) -> None:
+def draw_stage(board: Board, places: Places, drawn: Drawn, scale: float) -> None:
     """`scale` is how many pixels of the picture make one of the layout."""
     spots = draw_figures(board, places.figures, drawn, scale)
     lines = []
@@ -97,8 +115,8 @@ def draw_stage(board: Board, places: Places, drawn: Drawn, rows: list[Row], scal
     for card, shot, close, advice in zip(
         places.cards, drawn.shots, drawn.closes, drawn.advice, strict=True
     ):
-        own = [rows[index] for index in shot.rows]
-        advised = set(advice.bones.values())
+        own = [drawn.rows[index] for index in shot.rows]
+        advised = set(advice.bones.values()) if own[0]["score"] > 1.0 else set()
         draw_close(board, card.picture, drawn.stages[shot.pose], close, own[0], advised, scale)
         draw_words(board, card, own, advice)
 
@@ -314,18 +332,27 @@ def goal(close: Close, joint: int, stage: Stage, on_sheet: OnSheet, picture: Rec
 def draw_words(board: Board, card: Card, own: list[Row], advice: Advice) -> None:
     """Over a close-up what is wrong there, under it by how much and what to do."""
     row, head = own[0], card.head
-    numbers = [each["n"] for each in own]
-    pill = board.pill_width(numbers)
+    numbers = [each["n"] for each in own if "n" in each]
     middle = head.top + 17.0
-    board.pill(head.left + pill / 2.0, middle, numbers)
-    right = head.right - draw_score(board, head.right, middle + 5.0, row["score"]) - 10.0
+    # The line from the body comes down here, with or without a number.
+    pill = board.pill_width(numbers) if numbers else bendlayout.PLATE
+    if numbers:
+        board.pill(head.left + pill / 2.0, middle, numbers)
+    else:
+        board.dot((head.left + pill / 2.0, middle), 4.5, INK)
     x = head.left + pill + 8.0
-    titles = list(dict.fromkeys(TITLES[each["issue"]] for each in own))
+    right = head.right - draw_score(board, head.right, middle + 5.0, row["score"]) - 10.0
+    past = row["score"] > 1.0
+    titles = (
+        list(dict.fromkeys(TITLES[each["issue"]] for each in own)) if past else ["Within usual"]
+    )
     x += board.text(x, middle + 5.0, ", ".join(titles[:2]), TITLE_SIZE, INK, bold=True) + 9.0
     board.text(x, middle + 5.0, where(row), NORMAL, INK, room=right - x)
 
     text = card.text
-    lines = (words(row), advice.text(board.short), command(board, advice, text.width))
+    lines = [words(row)]
+    if past:
+        lines += [advice.text(board.short), command(board, advice, text.width)]
     for index, line in enumerate(lines):
         color = INK if index == 1 else MUTED
         baseline = text.top + 17.0 + bendlayout.CARD_LINE * index

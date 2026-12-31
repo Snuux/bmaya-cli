@@ -16,7 +16,7 @@ from bmaya_bridge import bendreport
 from bmaya_bridge.handlers import _bendstage, _board
 from bmaya_bridge.motionlayout import HEIGHT, WIDTH, fixed
 from checks_bend import bend, build, set_weights
-from harness import WORK_DIR, pixels_of
+from harness import WORK_DIR, expect_error, pixels_of
 from maya import cmds
 
 LONG = "Hero:Character_Deformation_{}_with_a_long_name_BIND"
@@ -89,6 +89,7 @@ def check_the_sheet_says_the_same() -> str:
     pixels = pixels_of(told.pop("path"))
     assert size == (1920, 1080) and pixels.shape == (1080, 1920, 3)
     pictured = told.pop("pictured")
+    drawn = told.pop("drawn")
     told.pop("saved")
     assert {**told, "next": ""} == {**plain, "next": ""}, "-o changed the numbers of the reply"
 
@@ -96,8 +97,12 @@ def check_the_sheet_says_the_same() -> str:
     rows = told["worst"]["items"]
     assert [row["n"] for row in rows] == list(range(1, len(rows) + 1)), rows
     assert pictured[0] == 1 and set(pictured) <= {row["n"] for row in rows}, pictured
-    bad = sum(row["score"] > 1.0 for row in rows)
+    assert {row["pose"] for row in drawn} <= {row["pose"] for row in rows}, drawn
+    bad = sum(row["score"] > bendreport.HOLDS for row in rows)
     assert any(text.startswith(f"{bad} trouble") for text in texts), (bad, texts[:6])
+    for row in rows:
+        assert ("advice" in row) == (row["score"] > 1.0), row
+        assert "advice" in row or "fix" not in row, row
     for row in rows[:4]:
         assert str(row["n"]) in texts and _bendstage.words(row) in texts, row
         measure = bendreport.measure_of(row)
@@ -170,12 +175,37 @@ def check_long_names_stay_apart() -> str:
 
 
 def check_a_good_skin_gets_a_sheet() -> str:
+    """Nothing to mend, so it stands in its deepest poses, and the sheet and the reply say so by
+    one rule."""
     build(body_sample.fingerless(body_sample.body()))
-    with words_written() as words:
-        found = bend(image=True)
+    with words_written() as words, mock.patch.object(bendreport, "HOLDS", 9.0):
+        found = bend(image=True, limit=100)
+    assert max(row["score"] for row in found["worst"]["items"]) < 9.0
     assert_apart(words)
     assert np.ptp(pixels_of(found["path"])) > 100
-    return f"{found['worst']['total']} troubles, {len(found['pictured'])} numbers drawn"
+    poses = [row["pose"] for row in found["drawn"]]
+    assert poses == ["arm_up", "elbow_140", "squat", "knee_140"], poses
+    texts = [word.text for word in words]
+    assert "holds: nothing over 9× usual" in texts, texts[:4]
+    assert "Nothing bends more than 9 times" in found["next"], found["next"]
+    return f"{found['worst']['total']} troubles, {poses}"
+
+
+def check_the_poses_asked_for() -> str:
+    build(body_sample.body())
+    with words_written() as words:
+        found = bend(image=True, poses="leg_side, fist", limit=100)
+    assert_apart(words)
+    shown = found["drawn"]
+    assert list(dict.fromkeys(row["pose"] for row in shown)) == ["leg_side", "fist"], shown
+    texts = [word.text for word in words]
+    assert texts.count("Within usual") == sum(row["score"] <= 1.0 for row in shown), shown
+    by_number = {row["n"]: row for row in found["worst"]["items"]}
+    for number in found["pictured"]:
+        assert by_number[number]["score"] > 1.0, by_number[number]
+        assert by_number[number]["pose"] in ("leg_side", "fist"), by_number[number]
+    expect_error("get_skin_bend", "arm_up, arm_side", name="body", poses="squad", image=True)
+    return ", ".join(f"{row['place']} in {row['pose']} {row['score']}" for row in shown)
 
 
 CHECKS: list[tuple[str, Callable[[], str]]] = [
@@ -183,4 +213,5 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("bend sheet compares", check_the_sheet_compares),
     ("bend sheet long names", check_long_names_stay_apart),
     ("bend sheet of a good skin", check_a_good_skin_gets_a_sheet),
+    ("bend sheet poses", check_the_poses_asked_for),
 ]

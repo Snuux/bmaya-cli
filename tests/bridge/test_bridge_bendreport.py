@@ -190,3 +190,8 @@ def test_places_have_their_worst_roll_and_what_they_were() -> None:
     assert "twist" not in spine
     assert wrist["was"]["volume"] == 70 and "was" not in spine
     assert "was" not in bendreport.place_rows(now)[0]
+
+
+def test_what_is_to_be_mended_starts_at_half_past_usual() -> None:
+    rows = [{"score": score} for score in (2.4, 1.6, 1.5, 1.3, 0.9)]
+    assert bendreport.to_mend(rows) == 2

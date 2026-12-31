@@ -4,13 +4,14 @@ from typing import Any
 
 from bmaya_bridge import bendreport, bodyroles, helperjoints, motionlayout
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bend, _bendsheet
+from bmaya_bridge.handlers import _bend, _bendsheet, _keep
 from bmaya_bridge.handlers._common import (
     bool_param,
     display_name,
     few,
     int_param,
     listing,
+    split_names,
     text_param,
     unit_per_cm,
 )
@@ -19,9 +20,6 @@ from bmaya_bridge.handlers.mesh import transform_of
 from bmaya_bridge.handlers.skin import report_meshes, skinned_mesh
 
 WORST_SHOWN = 5
-HOLDS = 1.5
-"""A place no more than this many times worse than usual is good enough to leave: the finished skins
-of three characters have places of 1.6 to 2.8."""
 NAMES_SHOWN = 10
 
 
@@ -48,6 +46,7 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
 
     measured = _bend.measure(cluster, shape, text_param(params, "role"))
     report = measured.report
+    poses = named_poses(measured, split_names(text_param(params, "poses")))
     worst = advised(measured, bendreport.problem_rows(report, old))
     result = {
         "name": report.mesh,
@@ -66,8 +65,8 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
         result["against"] = {"path": against, **_bend.changes_told(changes, limit)}
     if bool_param(params, "image"):
         told = (worst, result["places"], changes, old, against)
-        image, pictured = _bendsheet.draw(measured, *told, width)
-        result = {**write(image, "skin"), "pictured": pictured, **result}
+        image, pictured, drawn = _bendsheet.draw(measured, *told, poses, width)
+        result = {**write(image, "skin"), "pictured": pictured, "drawn": drawn, **result}
     if save:
         result["saved"] = _bend.save(report, save)
     kinds = kinds_that_help(measured)
@@ -76,14 +75,31 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
             f"weights alone do not keep the shape there: `bmaya skin {report.mesh} --helpers "
             f"{','.join(kinds)}` adds joints that do"
         )
-    result["next"] = next_step(measured, worst, bool(save), old, worse)
+    result["next"] = next_step(
+        measured, worst, bool(save), old, worse, _keep.report(cluster, shape)
+    )
     return result
 
 
+def named_poses(measured: _bend.Measured, names: list[str]) -> list[str]:
+    known = list(dict.fromkeys(cell.pose for cell in measured.cells))
+    strange = [name for name in names if name not in known]
+    if strange:
+        raise BridgeError(
+            f"No pose is called {few(strange, NAMES_SHOWN)}.",
+            hint=f"This body takes: {', '.join(known)}.",
+        )
+    return list(dict.fromkeys(names))
+
+
 def advised(measured: _bend.Measured, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The rows with what to do about each trouble in words, and the command where one helps."""
+    """The rows with what to do about each trouble in words, and the command where one helps.
+    What is no worse than usual gets none: an edit there spoils a good skin."""
     out = []
     for row in rows:
+        if row["score"] <= 1.0:
+            out.append(row)
+            continue
         advice = measured.advice[row["place"], row["issue"]]
         row = {**row, "advice": advice.text()}
         flags = advice.flags(unit_per_cm())
@@ -115,23 +131,37 @@ def may_be_a_limb(body: bodyroles.Body) -> bool:
     return any(joint not in over for joint in body.unknown)
 
 
+def what_a_bind_changes(by_hand: dict[str, Any] | None) -> str:
+    if by_hand is None:
+        return (
+            "every vertex new weights, one painted by hand too, for bmaya cannot tell which "
+            "those are here: ask the user first"
+        )
+    if by_hand["verts"]:
+        return f"the mesh new weights but for the {by_hand['verts']} vertices painted by hand"
+    return "the whole mesh new weights"
+
+
 def next_step(
     measured: _bend.Measured,
     worst: list[dict[str, Any]],
     saved: bool,
     old: bendreport.Report | None,
     worse: list[dict[str, Any]],
+    keeping: dict[str, Any],
 ) -> str:
+    """`keeping` is what `_keep.report` tells of the hand work in the skin."""
     name, body = measured.report.mesh, measured.body
     bend = f"bmaya skin {name} --bend"
     if body.missing and may_be_a_limb(body):
         return f"`{bend} --role {body.missing[0]}=JOINT` names a joint that was not recognised."
     if not worst or (old and not worse and not saved):
         return f"`{bend} --save FILE` keeps these numbers for the next comparison."
-    if worst[0]["score"] <= HOLDS and not worse:
+    if not bendreport.to_mend(worst) and not worse:
         return (
-            f"Nothing bends more than {HOLDS:g} times worse than usual, so the weights hold. Look "
-            f"at the poses, `{bend} -o bends.png`, and save the scene."
+            f"Nothing bends more than {bendreport.HOLDS:g} times worse than usual, so the weights "
+            f"hold. Look at the deepest poses, `{bend} -o bends.png`, others with `--poses "
+            "fist,leg_front`, and save the scene."
         )
     # When no command helps the worst place, one may still help another.
     known = [row["fix"] for row in worst if "fix" in row]
@@ -150,7 +180,7 @@ def next_step(
         return f"`{bend} --save FILE` before you edit the weights, then `{bend} --against FILE`."
     if mend:
         return (
-            f"`{mend}` gives the whole mesh new weights, those painted by hand too; then "
+            f"`{mend}` gives {what_a_bind_changes(keeping['by_hand'])}; then "
             f"`{bend} --against FILE`. `bmaya undo` takes it back."
         )
     verts = ",".join(map(str, worst[0]["verts"]))
