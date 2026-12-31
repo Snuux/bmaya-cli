@@ -206,8 +206,9 @@ def test_an_unfit_target_passes_only_when_the_reply_says_so() -> None:
     assert unsaid(fits, answer(fits)) == ["the reply does not say coarse"]
 
     case = built("crinkled")
-    near = Surface(case.target).closest(case.points)
-    assert unsaid(case, near.points) == []
+    laid = Surface(case.target).closest(stand_shapes.loose_cloth(56, 36, folds=0.0)[0]).points
+    assert unsaid(case, laid) == []
+    assert unsaid(case, laid * [1.0, 0.5, 1.0]) == ["the reply does not say coarse"]
 
 
 def test_the_bag_of_a_mouth_may_not_come_out_through_the_lips() -> None:
