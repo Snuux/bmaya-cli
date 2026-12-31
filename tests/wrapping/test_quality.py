@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
-from bmaya_bridge.wrapping.mesh import Mesh, adjacency, face_normals
+from bmaya_bridge.wrapping.mesh import Mesh, adjacency, face_normals, vertex_normals
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.quality import measure
 from bmaya_bridge.wrapping.surface import Surface
@@ -129,3 +129,17 @@ def test_a_hem_that_stops_short_of_the_hem_of_the_target_is_a_problem() -> None:
 
     assert [(problem["kind"], problem["vertices"]) for problem in short] == [("edge", 16)]
     assert right == []
+
+
+def test_a_lining_that_came_through_its_cloth_is_a_problem() -> None:
+    case = lining_alone()
+    base = Net.of(case.points, case.counts, case.indices)
+    target = Surface(case.target)
+    assert measure(base, case.answer, target).ok
+
+    inner = case.loose
+    out = vertex_normals(base.mesh.moved(case.answer))
+    spoiled = case.answer.copy()
+    spoiled[np.flatnonzero(inner)[300:304]] -= 0.006 * out[np.flatnonzero(inner)[300:304]]
+    found = measure(base, spoiled, target)
+    assert "lining" in {problem["kind"] for problem in found.problems}

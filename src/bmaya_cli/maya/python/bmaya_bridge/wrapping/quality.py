@@ -20,7 +20,7 @@ from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.inside import inside_out
-from bmaya_bridge.wrapping.layers import through
+from bmaya_bridge.wrapping.layers import spoiled_side, through
 from bmaya_bridge.wrapping.mesh import (
     Mesh,
     Points,
@@ -192,6 +192,7 @@ def measure(
         ("edge", short, distance),
         ("uncovered", left_out & missed, distance),
         ("flipped", flipped_vertices, distance),
+        ("lining", spoiled_side(base, result, surface), distance),
         ("skewed", skewed, shear),
         ("uneven", uneven, jump),
     ):

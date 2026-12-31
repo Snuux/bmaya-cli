@@ -11,6 +11,7 @@ import numpy as np
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.borders import NEAR, rims
 from bmaya_bridge.wrapping.evenness import spread_of
+from bmaya_bridge.wrapping.layers import thickness, through
 from bmaya_bridge.wrapping.mesh import (
     Index,
     Mesh,
@@ -146,6 +147,8 @@ COMMON = {
     "turned": 0.5,  # a right answer on a real head has 0.4; more than this is a crumpled spot
     "folds": 0.2,  # a few edges in thousands, where the mesh doubles back and the target does not
     "rest": 0.3,  # what the job leaves alone may slide by half a centimeter on a body
+    "thick": 50.0,  # percent: cloth half as thick or half as thick again still reads as that cloth
+    "through": 0.0,  # and its lining never shows through
     "held": 0.0,  # a held vertex does not move at all
     "asym": 10.0,  # in percent of the result's median edge; the target's triangles alone give 3
     "grow99": 2.0,  # at twice its length an edge shows as a facet and the texture smears
@@ -284,6 +287,9 @@ def score(case: Case, result: Points) -> dict[str, float]:
     spread = spread_of(case.points, result, case.counts, case.indices)
     out |= spread.numbers(changing)
 
+    if case.loose is not None:
+        out |= _cloth(case, result)
+
     if case.answer is not None and case.spots is not None:
         off = np.linalg.norm(result - case.answer, axis=1)[case.spots]
         out["spot"] = float(off.max() / np.median(rest))
@@ -307,6 +313,23 @@ def score(case: Case, result: Points) -> dict[str, float]:
         apart = np.linalg.norm(move[twin] * [-1.0, 1.0, 1.0] - move, axis=1)
         out["asym"] = 100.0 * float(np.quantile(apart[found & changing], 0.95) / np.median(now))
     return out
+
+
+def _cloth(case: Case, result: Points) -> dict[str, float]:
+    """What the side of thin cloth that the target has nothing for did to its thickness: by how
+    many percent it changed, and at how many percent of the vertices it came out of the other."""
+    net = Net.of(case.points, case.counts, case.indices)
+    pairs = through(net)
+    pairs = np.concatenate([pairs, pairs[:, ::-1]])
+    pairs = pairs[case.loose[pairs[:, 1]] & ~case.loose[pairs[:, 0]]]
+    if not len(pairs):
+        return {}
+    now = thickness(net, result, pairs)
+    off = np.abs(now / thickness(net, case.points, pairs) - 1.0)
+    return {
+        "thick": 100.0 * float(np.quantile(off, 0.95)),
+        "through": 100.0 * float((now <= 0).mean()),
+    }
 
 
 def _sticking_out(surface: Surface, points: Points) -> float:
