@@ -15,7 +15,7 @@ Building geometry is plain `bmaya exec`. You cannot see the model, so check it i
 The shape belongs to the user: new loops go onto it, it does not bend toward your loops, nor toward usual anatomy. `SRC` below is the very first source, kept untouched to the end.
 
 1. Write down what stays: flat facets, sharp forms, parts that cut into each other on purpose, the silhouette, the style. Do not smooth the source first: forms lost there come back only as fakes. If an `audit` issue can be mended only by cutting the shape, leave the issue and tell the user.
-2. Choose the way. Good topology of a similar model exists: `bmaya wrap BASE SRC` (`bmaya guide wrap`). Even quads will do (a prop, a statue): `bmaya remesh COPY --to quads`. An animated body or a face with neither: loops by hand, in `exec`, limb by limb.
+2. Choose the way. Good topology of a similar model exists: `bmaya wrap BASE SRC` (`bmaya guide wrap`). Even quads will do (a prop, a statue): `bmaya remesh COPY --to quads`. An animated body or a face with neither: a rough cage with your loops, built in `exec` limb by limb within a few centimetres of the surface, then `bmaya wrap CAGE SRC --in-place --on-target --symmetry --name NEW -o laid.png` lays it onto the shape and keeps your topology (leave out `--symmetry` when the two sides differ). Do not snap the points yourself.
 3. Find the places of the loops on the shape: `bmaya views SRC --style clay --fit ZONE` and `bmaya topo` show where a knee, an elbow or a knuckle is thinnest and where it folds. The joints of a rig are only a second opinion, they are often beside the form. Three loops or more where it bends, closed rings around limbs, fingers, eyes and the mouth.
 4. Show a rough draft of the whole beside the source early, before the small forms: `bmaya views NEW --compare SRC -o draft.png`.
 5. Every version, the last one too, goes through the same four checks against `SRC`, not against the version before:
@@ -23,7 +23,8 @@ The shape belongs to the user: new loops go onto it, it does not bend toward you
    - `bmaya diff NEW --against SRC -o off.png`: how far the surface is off. Go to the largest place, the mean hides a wrist 3 mm too deep.
    - `bmaya views NEW --compare SRC --style zebra -o zebra.png`: `breaks` are the places `SRC` does not have. Close up with `--fit`: fingers, armpits, groin, eyelids, ears. Loops can look even and still shade badly.
    - `bmaya audit NEW`: quads where quads were meant, no folded or inside-out faces, soft and hard edges as asked.
-6. Bad loops at the eyes, the mouth or a joint are laid again, not nudged. After the second "not that" about one place ask for a reference picture.
+6. An animated body: test the loops with a throwaway skeleton on a copy, `bmaya skin COPY --check ROOT`, then `--bind ROOT`, then `--bend`. Delete the copy and the joints, save neither.
+7. Bad loops at the eyes, the mouth or a joint are laid again, not nudged. After the second "not that" about one place ask for a reference picture.
 
 ## Reading a `views` sheet
 

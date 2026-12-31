@@ -75,6 +75,14 @@ bmaya wrap skirt sculpted_skirt --in-place -o check.png
 
 Hems go onto hems, thin cloth keeps both sides. Folds or locks finer than the polygons of BASE do not fit, `coarse` says so: subdivide BASE first. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
 
+**A rough cage onto a sculpt** (retopology: you give the loops, the wrap gives the surface)
+
+```bash
+bmaya wrap cage sculpt --in-place --on-target --symmetry --name low -o check.png
+```
+
+Build the cage in `exec` within a few centimetres of the surface, symmetric about its X axis for `--symmetry`. What the sculpt has and the cage has no polygons for does not appear: add loops there.
+
 **The result has to stand where TARGET stands** (to carry its colors or textures over): add `--on-target`.
 
 ## The loop
