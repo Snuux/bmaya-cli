@@ -41,6 +41,8 @@ CRUSHED = 0.5
 side: a neck pressed into the opening of a head cut at the jaw had 0.38 left, right pairs 0.64."""
 FAR = 1e6
 
+Mask = NDArray[np.bool_]
+
 
 def rims(surface: Surface) -> list[Index]:
     """The open borders of a mesh, each as its edges (m, 3): both ends and the corner across."""
@@ -228,6 +230,24 @@ class Borders:
             places.append(place)
             along.append(_unit(rim[edge, 1] - rim[edge, 0]))
         return Led(np.concatenate(vertices), np.concatenate(places), np.concatenate(along))
+
+
+def partly_moved(borders: list[Index], points: Points, lies: Mask, target: Surface) -> list[Index]:
+    """The borders of the base of a morph that hang on what `lies` on the target and moved with
+    the rest onto a border there: an eyelid that shut."""
+    hanging = [rim for rim in borders if lies[rim[:, :2]].any()]
+    if not hanging:
+        return []
+    theirs = [target.mesh.points[rim] for rim in rims(target)]
+    out = []
+    for a, b in pairs([points[rim] for rim in hanging], theirs):
+        rim = points[hanging[a]]
+        places, _ = _closest(rim[:, 0], theirs[b])
+        away = np.linalg.norm(places - rim[:, 0], axis=1)
+        edge = _lengths([rim])[0] / len(rim)
+        if away.max() > edge:
+            out.append(hanging[a])
+    return out
 
 
 def pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[tuple[int, int]]:

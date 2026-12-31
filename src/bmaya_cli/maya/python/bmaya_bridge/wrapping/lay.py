@@ -20,7 +20,7 @@ from scipy.spatial import cKDTree
 from bmaya_bridge.wrapping.align import Similarity, umeyama
 from bmaya_bridge.wrapping.asked import Cancelled, Marks, Masks, Progress
 from bmaya_bridge.wrapping.belongs import own_part
-from bmaya_bridge.wrapping.borders import Borders, hems, rims
+from bmaya_bridge.wrapping.borders import Borders, hems, partly_moved, rims
 from bmaya_bridge.wrapping.cells import Cells
 from bmaya_bridge.wrapping.facing import LEAST_COSINE
 from bmaya_bridge.wrapping.inside import unfold
@@ -159,6 +159,9 @@ class _Asked:
     """The target is this very part and nothing else."""
     ends: list[Index]
     """Where the surface of the base ends, as edges (m, 3)."""
+    moved: list[Index]
+    """Those of them that a morph moved in part. They go onto their borders on the target, turned
+    into a socket or not: left to the closest places a shut eye came out wide open."""
 
 
 @dataclass(frozen=True)
@@ -278,8 +281,21 @@ def lay(
     lone = np.zeros(n, dtype=bool)
     if unseen is not None:
         lone[unseen] = True
+    ends = _ends(outer)
+    moved = partly_moved(ends, rest.points, lies & ~off_it & ~rides, target) if morph else []
     asked = _Asked(
-        keep, pulled, placed, hinted, edges, lone, masks, off, lying, counterpart, _ends(outer)
+        keep,
+        pulled,
+        placed,
+        hinted,
+        edges,
+        lone,
+        masks,
+        off,
+        lying,
+        counterpart,
+        [rim for rim in ends if not any(rim is other for other in moved)],
+        moved,
     )
     out, rim = _skin(rest, asked, rides, target, tick)
     pockets |= rim
@@ -344,7 +360,10 @@ def _skin(
     returns the rims of holes that were left alone."""
     starts = np.cumsum(rest.counts) - rest.counts
     riding = rides[rest.indices[starts]]
-    live = np.logical_or.reduceat(~asked.keep[rest.indices], starts) & ~riding
+    wanted = ~asked.keep
+    for rim in asked.moved:
+        wanted[rim] = True
+    live = np.logical_or.reduceat(wanted[rest.indices], starts) & ~riding
     out, alone = rest.points.copy(), np.zeros(len(rest.points), dtype=bool)
     if not live.any():
         return out, alone
@@ -371,7 +390,7 @@ def _skin(
         None if asked.rims is None else asked.rims.within(place),
         asked.unseen[ids],
         twins,
-        [place[rim] for rim in ends if asked.pulled[rim].all()],
+        [place[rim] for rim in [*asked.moved, *(rim for rim in ends if asked.pulled[rim].all())]],
         [place[rim] for rim in ends if not asked.pulled[rim].all()],
         asked.aside[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
