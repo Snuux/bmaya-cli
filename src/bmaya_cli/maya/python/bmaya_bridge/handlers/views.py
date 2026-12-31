@@ -47,7 +47,7 @@ from bmaya_bridge.handlers._rows import (
     read_points,
     read_rows,
 )
-from bmaya_bridge.handlers.framing import aim, close_in
+from bmaya_bridge.handlers.framing import aim, close_in, zoom_in
 from bmaya_bridge.handlers.mesh import has_geometry, target_meshes
 from bmaya_bridge.projection import Vec, View, project
 
@@ -82,7 +82,11 @@ SMOOTH_TILE = 800
 SMOOTH_WORK = 600_000
 MAX_WORK = 3_000_000
 DRAW_SECONDS = 30.0
-FIT_SHARE = 0.25
+FIT_STAND = 0.25
+"""A perspective camera of a close-up stands where it would see this share of the model."""
+FIT_LEAST = 0.005
+FIT_POINT = 0.1
+"""Shares of the model that a small place and a place without a size are framed with."""
 MEASURE_GAP = 14
 ON_LIGHT = (104, 112, 126)
 ON_DARK = (235, 235, 235)
@@ -136,7 +140,8 @@ def parse_style(raw: str) -> str:
     return style
 
 
-def parse_section(raw: str, box: Box) -> Section | None:
+def parse_section(raw: str, box: Box, whole: Box) -> Section | None:
+    """The cut that `--section` names: through the middle of the box, or anywhere in the whole."""
     if not raw:
         return None
     name, _, value = raw.lower().partition("=")
@@ -148,9 +153,9 @@ def parse_section(raw: str, box: Box) -> Section | None:
             "--section x or --section y=12.5.",
         )
     axis = AXES.index(name)
-    low, high = box[0][axis], box[1][axis]
     if not value.strip():
-        return Section(axis, (low + high) / 2.0)
+        return Section(axis, (box[0][axis] + box[1][axis]) / 2.0)
+    low, high = whole[0][axis], whole[1][axis]
     try:
         position = float(value)
     except ValueError as exc:
@@ -212,15 +217,20 @@ def read_part(
     return softrender.Part(points, list(triangles), edges, softrender.part_color(index))
 
 
-def triangles_in(meshes: list[str], box: Box) -> int:
-    """How many triangles reach into the box."""
+def triangles_in(meshes: list[str], points: list[list[Vec]], box: Box) -> int:
+    """How many triangles reach into the box; the points are those of each mesh."""
     count = 0
-    for shape in meshes:
-        points = np.array(read_points(shape))
-        inside = ((points >= box[0]) & (points <= box[1])).all(axis=1)
+    for shape, own in zip(meshes, points, strict=True):
+        spots = np.array(own)
+        inside = ((spots >= box[0]) & (spots <= box[1])).all(axis=1)
         _, triangles = om.MFnMesh(_sampling.dag_path(shape)).getTriangles()
         count += int(inside[np.array(triangles).reshape(-1, 3)].any(axis=1).sum())
     return count
+
+
+def points_box(points: list[list[Vec]]) -> Box | None:
+    """The box of the points of several meshes."""
+    return softrender.bounds([softrender.Part(own, [], [], (0, 0, 0)) for own in points])
 
 
 def part_name(shape: str) -> str:
@@ -250,10 +260,14 @@ def frame_ortho(camera: str, box: Box) -> None:
 
 @contextlib.contextmanager
 def view_cameras(
-    tiles: list[Tile], box: Box, points: np.ndarray | None = None
+    tiles: list[Tile], box: Box, points: np.ndarray | None = None, whole: Box | None = None
 ) -> Iterator[dict[str, str]]:
     """A temporary camera per tile, by label, framed on the box, or a perspective one on the
-    points when they are given; deleted after."""
+    points when they are given; deleted after. When the box is a close-up of `whole`, no camera
+    stands so near that the rest of the model is cut open."""
+    size = longest_side(whole) if whole else 0.0
+    apart = padded(box, 2.0 * size)
+    near = padded(box, FIT_STAND * size)
     rig = cmds.group(empty=True, name=RIG)
     try:
         rig = cmds.ls(rig, long=True)[0]
@@ -265,11 +279,14 @@ def view_cameras(
             camera = cmds.camera(orthographic=ortho)[0]
             camera = cmds.ls(cmds.parent(camera, rig)[0], long=True)[0]
             cmds.setAttr(camera + ".rotate", *ROTATIONS[entry.view], type="double3")
-            aim(camera, ([*box[0]], [*box[1]]), (1, 1))
+            aim(camera, ([*apart[0]], [*apart[1]]), (1, 1))
             if ortho:
                 frame_ortho(camera, box)
             else:
-                close_in(camera, np.array(corners(box)) if points is None else points, ORTHO_MARGIN)
+                filled = np.array(corners(near)) if points is None else points
+                close_in(camera, filled, ORTHO_MARGIN)
+                if whole:
+                    zoom_in(camera, np.array(corners(box)), ORTHO_MARGIN)
             cameras[entry.label] = camera
         yield cameras
     finally:
@@ -439,10 +456,21 @@ def overlapping(meshes: list[str], parts: list[softrender.Part]) -> tuple[str, s
     return None
 
 
-def padded(fit: Box, whole: Box) -> Box:
-    """The fit box, at least a quarter of the whole model on each axis, so a joint shows
-    the mesh around it."""
-    least = FIT_SHARE * max(whole[1][axis] - whole[0][axis] for axis in range(3))
+def longest_side(box: Box) -> float:
+    return max(box[1][axis] - box[0][axis] for axis in range(3))
+
+
+def close_up(fit: Box, whole: Box) -> Box:
+    """What a sheet with `--fit` shows: the place itself, no side less than half of its longest
+    one, so that a flat place seen from its edge still has something around it."""
+    size = longest_side(fit)
+    model = longest_side(whole)
+    share = FIT_LEAST if size > model * 1e-4 else FIT_POINT
+    return padded(fit, max(size / 2.0, share * model))
+
+
+def padded(fit: Box, least: float) -> Box:
+    """The box, made at least that long on each axis about its middle."""
     low = []
     high = []
     for axis in range(3):
@@ -536,13 +564,6 @@ def get_model_views(
         notes.append(dense_note(triangles, drawings, bool(section_text)))
     drawn = style != "shaded"
     wire = drawn and style not in WIRELESS and not bool_param(params, "no_wire")
-    in_sight = triangles if frame is None else triangles_in(meshes, frame)
-    if wire and not softrender.wire_fits(in_sight, tile):
-        wire = False
-        notes.append(
-            f"edges left out: {in_sight} triangles are too dense for {tile} px tiles; "
-            "name fewer meshes, pass fewer --views or a bigger --size to see them"
-        )
     scale = 2 if tile <= SMOOTH_TILE and work <= SMOOTH_WORK else 1
 
     zebra = style == "zebra"
@@ -555,6 +576,25 @@ def get_model_views(
         read = read_rows(rows, meshes, fit_text, per_unit, with_normals=by_pixel)
         if zebra:
             breaks = _highlight.find_breaks(meshes, rows, read)
+
+    row_boxes = [points_box(points) for points in read.points]
+    whole: Box | None = None
+    for each in row_boxes:
+        whole = grown(whole, each)
+    if whole is None:
+        raise BridgeError("The meshes have no points to draw.", hint="`bmaya audit` shows why.")
+    box = frame or whole
+    if read.fit is not None:
+        box = close_up(read.fit, whole)
+    in_sight = triangles
+    if box is not whole:
+        in_sight = max(triangles_in(meshes, points, box) for points in read.points)
+    if wire and not softrender.wire_fits(in_sight, tile):
+        wire = False
+        notes.append(
+            f"edges left out: {in_sight} triangles are too dense for {tile} px tiles; "
+            "name fewer meshes, pass fewer --views or a bigger --size to see them"
+        )
 
     parts = [
         read_part(shape, index, wire, read.points[0][index]) for index, shape in enumerate(meshes)
@@ -576,7 +616,6 @@ def get_model_views(
         [part._replace(points=points[index]) for index, part in enumerate(parts)]
         for points in read.points
     ]
-    row_boxes = [softrender.bounds(each) for each in row_parts]
     material_total = 0
     named = [name for name in text_param(params, "names").split(",") if name.strip()]
     stacked = overlapping(meshes, row_parts[0]) if len(named) > 1 and not marks else None
@@ -592,22 +631,13 @@ def get_model_views(
                 f"{material_total} materials share {len(softrender.PALETTE)} colors; "
                 "name fewer meshes to tell them apart"
             )
-    whole: Box | None = None
-    for each in row_boxes:
-        whole = grown(whole, each)
-    if whole is None:
-        raise BridgeError("The meshes have no points to draw.", hint="`bmaya audit` shows why.")
-    box = frame or whole
-    if read.fit is not None:
-        box = padded(read.fit, whole)
     scene_box = in_unit(box, per_unit)
-    section = parse_section(section_text, scene_box)
+    section = parse_section(section_text, scene_box, in_unit(whole, per_unit))
     if style == "checker":
-        low, high = box if read.fit is not None else row_boxes[0] or box
-        longest_side = max(high[axis] - low[axis] for axis in range(3))
+        drawn_box = box if read.fit is not None else row_boxes[0] or box
         owners = [part_name(shape) for shape in meshes]
         checker = _checker.plan(
-            meshes, owners, row_parts[0], triangle_corners, longest_side, per_unit
+            meshes, owners, row_parts[0], triangle_corners, longest_side(drawn_box), per_unit
         )
         legend, painted = checker.legend, checker.report
     tiles = plan_tiles(views, section)
@@ -628,6 +658,7 @@ def get_model_views(
     if frame is None and read.fit is None:
         every_point = np.concatenate([np.array(each) for row in read.points for each in row])
         every_point = every_point * per_unit
+    around = in_unit(whole, per_unit) if read.fit is not None else None
     offscreen = bool(cmds.about(batch=True))
     hidden = others_hidden(meshes) if not drawn and source != "scene" else []
     overdrawn = [softrender.CUT, *(mark.color for mark in marks or [])]
@@ -635,7 +666,7 @@ def get_model_views(
     drawing = 0
     with (
         scene_kept(),
-        view_cameras(tiles, scene_box, every_point) as cameras,
+        view_cameras(tiles, scene_box, every_point, around) as cameras,
         _state.holding(hidden, None),
     ):
         for row_index, row in enumerate(rows):
@@ -678,6 +709,7 @@ def get_model_views(
                             scale,
                             cut.outline if entry.section and cut else None,
                             marks,
+                            longest_side(box) if around else None,
                         )
                     if style != "silhouette":
                         hollows = style in SHADED_BY_DEPTH

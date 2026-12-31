@@ -1,9 +1,14 @@
 ---
 id: TASK-85
 title: Отказы называют запись, которая сработает
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T10:23:40Z'
+updated_date: '2026-12-31T11:48:20Z'
+field_updated_at:
+  status: '2026-12-31T11:48:20.453Z'
+  assignee: '2026-12-31T11:48:20.453Z'
 labels:
   - cli
 milestone: m-8
@@ -14,6 +19,9 @@ ordinal: 82000
 workflow_history:
   - at: '2026-12-31T10:23:41Z'
     status: To Do
+  - at: '2026-12-31T11:48:20Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description

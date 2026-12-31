@@ -29,7 +29,7 @@ A zone names part of a mesh the same way everywhere: `views --fit ZONE` frames i
 - `near:knee_l:5`: within 5 scene units of the node.
 - `a+b`: both.
 
-`--fit NODE` on a node that is not a joint frames it and what is under it. After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.
+`--fit NODE` on a node that is not a joint frames it and what is under it. The place fills the tile however small it is, so look at fingers, eyelids and armpits this way instead of cropping a big picture. After an edit meant for one part, `bmaya diff body --zone breast_l+breast_r` says how many vertices moved elsewhere and how far: `outside.moved` should be 0.
 
 ## Shots
 

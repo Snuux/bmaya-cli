@@ -4,7 +4,7 @@ import time
 from collections.abc import Callable
 
 import numpy as np
-from harness import WORK_DIR, assert_read_only, call, expect_error
+from harness import WORK_DIR, assert_read_only, call, expect_error, pixels_of
 from maya import cmds
 
 QUADRANTS = ((220, 40, 40), (40, 90, 220), (240, 220, 60), (240, 240, 240))
@@ -232,6 +232,76 @@ def check_views_perspective_fills() -> str:
         cmds.delete(long_box)
 
 
+def check_fit_far_from_origin() -> str:
+    """The pivot of a mesh or a group and the shape a skin was bound in are not framed."""
+    chip = cmds.polyCube(name="fit_chip", width=4, height=4, depth=4)[0]
+    cmds.move(300, 40, 0, chip + ".vtx[*]", relative=True)
+    holder = cmds.group(chip, name="fit_holder", world=True)
+    cmds.xform(holder, worldSpace=True, pivots=(0, 0, 0))
+    skinned = cmds.polyCube(name="fit_skin", width=4, height=4, depth=4)[0]
+    joint = cmds.createNode("joint", name="fit_joint", skipSelect=True)
+    cmds.skinCluster(joint, skinned, toSelectedBones=True)
+    cmds.move(0, 0, 500, joint)
+    try:
+        for name, middle in ((chip, (300, 40, 0)), (holder, (300, 40, 0)), (skinned, (0, 0, 500))):
+            shot = assert_read_only("get_viewport_screenshot", fit=name, max_size=200)
+            off = np.abs(np.array(shot["camera"]["target"]) - middle).max()
+            assert off < 0.1, f"{name}: the shot looks at {shot['camera']['target']}, not {middle}"
+        sheet = call("get_model_views", names="fit_chip,fit_skin", fit=holder, views="front")
+        assert sheet["size"] == [4, 4, 4], sheet["size"]
+        return "a frozen mesh, its group and a skin that walked away fill the picture"
+    finally:
+        cmds.delete(holder, skinned, joint)
+
+
+def check_fit_small_place() -> str:
+    """A place of a few centimetres on a big model fills most of every tile that can see it."""
+    from bmaya_bridge import softrender
+
+    slab = cmds.polyCube(name="fit_slab", width=180, height=180, depth=20, sx=90, sy=90, sz=1)[0]
+    chip = cmds.polyCube(name="fit_chip", width=4, height=4, depth=1)[0]
+    cmds.move(70, 60, 10.5, chip)
+    try:
+        shares = {}
+        for view in ("front", "persp"):
+            sheet = assert_read_only(
+                "get_model_views", names=f"{slab},{chip}", fit=chip, views=view, max_size=400
+            )
+            assert max(sheet["size"]) == 4 and sheet["wire"] and "note" not in sheet, sheet
+            tile = pixels_of(sheet["path"])[:400]
+            # The chip is the second mesh: orange, where the slab is blue.
+            shares[view] = float((tile[:, :, 0] > tile[:, :, 2]).mean())
+        assert shares["front"] > 0.5 and shares["persp"] > 0.25, shares
+
+        zone = call("get_model_views", names=slab, fit=f"near:{chip}:3", views="front")
+        assert max(zone["size"]) <= 6, zone["size"]
+        point = call("get_model_views", names=slab, fit="vtx:100", views="front")
+        assert point["size"] == [18, 18, 18], point["size"]
+        cut = call("get_model_views", names=slab, fit=chip, views="front", section="x=0")
+        assert cut["section"] == {"axis": "x", "at": 0}, cut["section"]
+        blue = softrender.PALETTE[0]
+        assert blue[2] > blue[0], "the palette changed, count the chip another way"
+        return f"4 cm on 180 cm fill {shares['front']:.0%} of a front tile"
+    finally:
+        cmds.delete(slab, chip)
+
+
+def check_fit_cuts_nothing() -> str:
+    """The camera of a close-up stands outside the model: what is in front of the place is whole."""
+    chip = cmds.polyCube(name="fit_chip", width=4, height=4, depth=4)[0]
+    screen = cmds.polyCube(name="fit_screen", width=60, height=60, depth=4)[0]
+    cmds.move(0, 0, 90, screen)
+    try:
+        sheet = call(
+            "get_model_views", names=f"{chip},{screen}", fit=chip, views="front", max_size=400
+        )
+        tile = pixels_of(sheet["path"])[40:360, 40:360]
+        assert (tile[:, :, 0] > tile[:, :, 2]).mean() > 0.9, "the screen before the chip was cut"
+        return "a wall 90 cm before a 4 cm place hides it"
+    finally:
+        cmds.delete(chip, screen)
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("views large texture", check_new_large_texture),
     ("views dense mesh", check_views_dense),
@@ -239,4 +309,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("views finish", check_views_finish),
     ("views trimmed", check_views_trimmed),
     ("views perspective", check_views_perspective_fills),
+    ("fit far from origin", check_fit_far_from_origin),
+    ("fit small place", check_fit_small_place),
+    ("fit cuts nothing", check_fit_cuts_nothing),
 ]

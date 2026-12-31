@@ -621,9 +621,9 @@ def build_parser() -> argparse.ArgumentParser:
         'those values for one row (spaces between them; an empty --row "" is the scene as\n'
         "it is; up to 8), --frames or --clip gives a row per frame (thinned to 8). The scene\n"
         "goes back afterwards. --fit frames the views on nodes and everything under them,\n"
-        "or on a zone, with at least a quarter of the model in view: a joint frames the\n"
-        "vertices it and its children move (thigh_l=0.2 for another share), vtx:0:20,45 vertex\n"
-        "numbers, near:knee_l:5 a ball around a node; join zones with +.",
+        "or on a zone, and the place fills most of the tile however small it is: a joint\n"
+        "frames the vertices it and its children move (thigh_l=0.2 for another share),\n"
+        "vtx:0:20,45 vertex numbers, near:knee_l:5 a ball around a node; join zones with +.",
         examples(
             "bmaya views crate -o crate.png",
             "bmaya views hand --views all -o hand.png",

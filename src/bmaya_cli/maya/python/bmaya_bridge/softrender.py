@@ -378,7 +378,10 @@ def render(
     thickness: int = 1,
     outline: list[tuple[Vec, Vec]] | None = None,
     marks: list[Mark] | None = None,
+    depth: float | None = None,
 ) -> Canvas:
+    """`depth` is how deep the place in the picture is, for a close-up of a much deeper model:
+    edges a little behind a surface are drawn too, and how little goes by the depth."""
     canvas = Canvas(width, height)
     placed = []
     low = math.inf
@@ -390,7 +393,10 @@ def render(
             if spot is not None:
                 low = min(low, spot[0][2])
                 high = max(high, spot[0][2])
-    bias = (high - low) * DEPTH_BIAS if high > low else 0.0
+    span = high - low if high > low else 0.0
+    if depth is not None and span:
+        span = min(span, depth if view.ortho else depth * high * high)
+    bias = span * DEPTH_BIAS
 
     for index, part in enumerate(parts):
         spots = placed[index]

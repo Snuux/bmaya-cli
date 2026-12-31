@@ -35,8 +35,15 @@ def fit_frames(tiles: list[float], requested: list[float]) -> list[float]:
 
 
 def points_of(nodes: list[str]) -> list[str]:
-    below = cmds.listRelatives(nodes, allDescendents=True, fullPath=True, type="transform") or []
-    return (nodes + below)[:FIT_POINTS]
+    """The joints and the empty nodes: where they stand is all there is of them to see. The pivot
+    of a mesh or a group is left out, it often stays at the origin."""
+    found = cmds.ls(nodes, dag=True, long=True, type="transform") or []
+    points = [
+        node
+        for node in found
+        if cmds.nodeType(node) == "joint" or not cmds.listRelatives(node, children=True)
+    ]
+    return points[:FIT_POINTS]
 
 
 def grow(box: Box | None, low: list[float], high: list[float]) -> Box:
@@ -53,13 +60,16 @@ def bounds(nodes: list[str], frames: list[float]) -> Box:
 
     Moves the current time; the caller restores it.
     """
+    # A transform's own box takes in the undeformed shape behind a skin, where it was bound.
+    shapes = cmds.ls(nodes, dag=True, long=True, shapes=True, noIntermediate=True) or []
     points = points_of(nodes)
     box: Box | None = None
     for at in frames:
         cmds.currentTime(at, update=True)
-        found = cmds.exactWorldBoundingBox(nodes)
-        if found[3] >= found[0]:
-            box = grow(box, found[:3], found[3:])
+        if shapes:
+            found = cmds.exactWorldBoundingBox(shapes)
+            if found[3] >= found[0]:
+                box = grow(box, found[:3], found[3:])
         for point in points:
             spot = cmds.xform(point, query=True, worldSpace=True, translation=True)
             box = grow(box, spot, spot)
@@ -130,6 +140,24 @@ def close_in(camera: str, points: np.ndarray, margin: float) -> None:
     distance = away - float(back.max() + back.min()) / 2.0
     cmds.setAttr(camera_lens.fullPathName() + ".centerOfInterest", distance)
     clip_planes(camera_lens.fullPathName(), distance, max(reach, 1e-3) * math.sqrt(3.0))
+
+
+def zoom_in(camera: str, points: np.ndarray, margin: float) -> None:
+    """Moves a perspective camera sideways to the middle of the points and narrows its lens until
+    they fill a square picture less the margin; never brings it nearer or widens the lens."""
+    camera_lens = lens(camera)
+    left, right, bottom, top = camera_lens.getViewingFrustum(1.0, False, False, True)
+    slope = min(right, -left, top, -bottom) / camera_lens.nearClippingPlane
+    matrix = np.array(cmds.xform(camera, query=True, worldSpace=True, matrix=True)).reshape(4, 4)
+    turn, stand = matrix[:3, :3], matrix[3, :3]
+    seen = (points - stand) @ turn.T
+    middle = seen.mean(axis=0) * (1.0, 1.0, 0.0)
+    cmds.xform(camera, worldSpace=True, translation=(stand + middle @ turn).tolist())
+    seen -= middle
+    needed = float((np.abs(seen[:, :2]) / -seen[:, 2:3]).max()) * margin
+    if needed < slope:
+        plug = camera_lens.fullPathName() + ".focalLength"
+        cmds.setAttr(plug, cmds.getAttr(plug) * slope / needed)
 
 
 def clip_planes(camera_shape: str, distance: float, radius: float) -> None:
