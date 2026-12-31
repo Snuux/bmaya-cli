@@ -87,10 +87,10 @@ neck has 0.8, a wrist 0.5, an eye hole of a head 0.2, of a body 0.04."""
 SNUG = 0.1
 """Two things that fit this well as they stand are left so, and so are two without a cut end,
 however they fit: a body on its scan has 0.07 to 0.35."""
-POOR = 0.3
+POOR = 0.25
 """And past this they are searched as a part and its target, though no cut end is left alone: a
-hand with its wrist cut longer, sized by its height, has 0.29; clothes on other clothes 0.13 to
-0.18."""
+hand with its wrist cut longer, sized by its height, has 0.29, an ear on the piece around the ear
+of a head that lies on its back the same; clothes on other clothes 0.13 to 0.18."""
 BETTER = 0.9
 """A part's own place is taken when it fits this much better than the target as it stands,"""
 MUCH_BETTER = 0.5
