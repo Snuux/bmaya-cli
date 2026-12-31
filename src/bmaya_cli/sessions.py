@@ -17,6 +17,7 @@ from bmaya_cli.client import (
     BridgeConnectionError,
     default_client_label,
 )
+from bmaya_cli.identity import agent_session
 from bmaya_cli.journal import (
     KILLED,
     append_record,
@@ -217,7 +218,8 @@ class SessionManager:
                 "Starting Maya is not set up for this command.",
                 logged="starting Maya is not set up",
             )
-        launch = self._launch(self.launcher.start_own)
+        label = self.label or default_client_label()
+        launch = self._launch(lambda: self.launcher.start_own(label))
         session = self._await(launch, wait, START_LATER)[0]
         self.current = session.id
         self._remember()
@@ -302,8 +304,9 @@ class SessionManager:
         session = self.resolve()
         if not session.headless:
             raise SessionError(
-                f"Maya {session.describe()} has a window and belongs to the user, so it is not "
-                "ended from the command line. Ask the user to close it.",
+                f"Maya {session.describe()} has a window, so --kill does not end it: the user may "
+                "have work in it. `bmaya stop` closes one that you started with `bmaya start "
+                "--gui`; any other is the user's to close.",
                 logged="not ended: Maya has a window",
             )
         log = find_session_log(self.home / "logs", int(session.id))
@@ -359,11 +362,12 @@ class SessionManager:
                 "client works in it. Repeat with --force if nobody does.",
                 logged="not ended: no journal",
             )
+        agent = agent_session()
         running = pending_command(records)
         starts = [record for record in records if record.get("event") == "start"]
         for record in reversed(starts):
             client = str(record.get("client") or "")
-            if client in ("", label):
+            if client in ("", label) or (agent and record.get("agent") == agent):
                 continue
             age = (datetime.now() - datetime.fromisoformat(str(record["t"]))).total_seconds()
             if record is running:

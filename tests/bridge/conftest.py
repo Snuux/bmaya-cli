@@ -50,10 +50,11 @@ class UndoRecorder:
 
 
 class Client:
-    def __init__(self, port: int, token: str, name: str = "test-client") -> None:
+    def __init__(self, port: int, token: str, name: str = "test-client", agent: str = "") -> None:
         self.sock = socket.create_connection((HOST, port), timeout=10)
         self.token = token
         self.name = name
+        self.agent = agent
         self.next_id = 0
 
     def call(
@@ -72,6 +73,8 @@ class Client:
             "command": command,
             "params": params or {},
         }
+        if self.agent:
+            request["agent"] = self.agent
         if wait is not None:
             request["wait"] = wait
         if uses is not None:

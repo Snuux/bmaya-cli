@@ -2254,7 +2254,8 @@ def build_parser() -> argparse.ArgumentParser:
         "You rarely need this: with no Maya running, any command starts one by itself.\n\n"
         "Every call starts a Maya of its own, also two at the same moment. So after exit\n"
         "code 3 do not run it again: `bmaya sessions` shows that Maya once it is up, and\n"
-        "`bmaya use ID` makes it yours.",
+        "`bmaya use ID` makes it yours. `bmaya stop` also closes the one you started with\n"
+        "--gui, until the user works in it.",
         examples("bmaya start", "bmaya start --scene scenes/barrel.ma", "bmaya start --gui"),
         counted=False,
     )
@@ -2264,20 +2265,25 @@ def build_parser() -> argparse.ArgumentParser:
     stop = add(
         "stop",
         "cmd_stop",
-        "stop a Maya that runs without a window",
+        "stop a Maya without a window, or the one you started with --gui",
         "Ends a Maya that runs without a window. It is refused when the scene has unsaved\n"
-        "changes or another client used that Maya in the last 10 minutes. Save first, or pass\n"
-        "--discard to drop the changes of a scene only you worked in: no other client ran a\n"
-        "command since it was opened, made new or saved, and `discarded` in the result says\n"
-        "what went. --force overrides every refusal; use it only when the user asked for it.\n"
-        "A scene only flagged modified (nothing `bmaya file status` compares changed) is not\n"
-        "refused, and `note` in the result says so. A Maya with a window is the user's and\n"
-        "is never stopped from here.\n\n"
+        "changes, which the refusal names, or another client used that Maya in the last 10\n"
+        "minutes. Save first, or pass --discard to drop the changes of a scene only you worked\n"
+        "in: no other client ran a command since it was opened, made new or saved, and\n"
+        "`discarded` in the result says what went. --force overrides both refusals; use it\n"
+        "only when the user asked for it. Another client name of your own agent session is\n"
+        "you. A scene only flagged modified (nothing `bmaya file status` compares changed) is\n"
+        "not refused, and `note` in the result says so.\n\n"
+        "A Maya with a window is closed only for the agent that started it with `bmaya start\n"
+        "--gui`, by the same rules, except that the modified flag alone refuses too. It is the\n"
+        "user's, and stays with every option, when they opened it or worked in it since: a\n"
+        "change, an undo, a selection or a scene opened by hand. While a dialog is open there\n"
+        "`stop` is refused and names it.\n\n"
         "`stop` waits its turn behind the command Maya is running. When that command hangs,\n"
         "--kill ends the process at once: unsaved work is lost, `interrupted` names the\n"
         "command that ran and `scene` the file that was open. It is refused when another\n"
         "client used that Maya in the last 10 minutes, or no command is running (`bmaya stop`\n"
-        "is enough then), unless --force.",
+        "is enough then), unless --force. --kill never ends a Maya with a window.",
         examples(
             "bmaya file save scenes/barrel.ma",
             "bmaya stop",
@@ -2296,7 +2302,7 @@ def build_parser() -> argparse.ArgumentParser:
     unsaved.add_argument(
         "--force",
         action="store_true",
-        help="discard unsaved changes, and stop although another client works there "
+        help="discard unsaved changes, and stop although another client worked there "
         "(ask the user first)",
     )
     stop.add_argument(

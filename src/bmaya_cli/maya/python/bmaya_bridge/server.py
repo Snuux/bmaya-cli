@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import datetime
 from typing import Any
 
-from bmaya_bridge import registry
+from bmaya_bridge import lifecycle, registry
 from bmaya_bridge.clients import ClientTable
 from bmaya_bridge.dialogs import blocking_dialog
 from bmaya_bridge.dispatch import (
@@ -34,6 +34,7 @@ from bmaya_bridge.errors import (
     UNKNOWN_COMMAND,
     WAIT_HINT,
     error_payload,
+    stop_dialog,
 )
 from bmaya_bridge.journal import Journal
 
@@ -261,6 +262,7 @@ class BridgeServer:
         request_id = request.get("id")
         command = request.get("command")
         client = str(request.get("client") or "")
+        agent = str(request.get("agent") or "")
         if command == "ping":
             return {"id": request_id, "ok": True, "result": self.ping()}
         if command == "late_result":
@@ -296,7 +298,12 @@ class BridgeServer:
                 "Send the command parameters as an object, for example {}.",
             )
         chunked = command not in unchunked
-        self.clients.touch(client)
+        self.clients.touch(client, agent)
+        if command == "stop" and lifecycle.launched_window() is not None:
+            # Queued behind a dialog it would end Maya as soon as the user answers that dialog.
+            dialog = self._find_dialog()
+            if dialog:
+                return {"id": request_id, "ok": False, "error": error_payload(stop_dialog(dialog))}
         wait = request.get("wait")
         if not isinstance(wait, (int, float)):
             wait = None
@@ -313,6 +320,7 @@ class BridgeServer:
             wait,
             self._late_hint(command),
             uses,
+            agent,
         )
         if job.error is not None:
             return {"id": request_id, "ok": False, "error": job.error}
@@ -539,6 +547,8 @@ def _add_maya_callbacks() -> None:
         _callback_ids.append(messages.addCallback(messages.kAfterOpen, _on_scene_opened))
         _callback_ids.append(messages.addCallback(messages.kAfterNew, _on_scene_new))
         _callback_ids.append(messages.addCallback(messages.kAfterSave, _on_scene_saved))
+        _callback_ids.append(messages.addCallback(messages.kAfterImport, _on_file_added))
+        _callback_ids.append(messages.addCallback(messages.kAfterCreateReference, _on_file_added))
         _callback_ids.append(messages.addCallback(messages.kMayaExiting, _on_maya_exiting))
     except Exception:
         traceback.print_exc()
@@ -568,8 +578,20 @@ def _note_scene(event: str) -> None:
         job = bridge.dispatcher.running
         if job is None:
             bridge.clients.scene_changed("", "")
+            _note_by_hand(event)
         else:
             bridge.clients.scene_changed(job.client, job.command)
+
+
+def _note_by_hand(event: str) -> None:
+    bridge = _bridge
+    window = lifecycle.launched_window()
+    if window is not None and bridge is not None and bridge.dispatcher.running is None:
+        window.scene_event(event)
+
+
+def _on_file_added(*_: object) -> None:
+    _note_by_hand("file_added")
 
 
 def _on_scene_new(*_: object) -> None:

@@ -357,6 +357,29 @@ def test_kill_is_refused_while_another_client_works_there(
     assert reply["interrupted"] == ("views" if finished else "undo")
 
 
+@pytest.mark.parametrize("same_agent", [True, False])
+def test_kill_takes_another_label_of_the_same_agent_session_for_the_caller(
+    home: Path,
+    make_bridge: BridgeFactory,
+    ended: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    same_agent: bool,
+) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "48d81738")
+    agent = sessions.agent_session() if same_agent else "0ther"
+    start = {"t": ago(1), "event": "start", "id": 1, "client": "second-name", "command": "undo"}
+    write_journal(home, 111, {**start, "agent": agent})
+    bridge = make_bridge()
+    bridge.headless = True
+    bridge.write_registry(home, 111)
+    if same_agent:
+        assert stored(home).kill(False, 1.0)["killed"] is True
+        return
+    with pytest.raises(SessionError, match="'second-name'"):
+        stored(home).kill(False, 1.0)
+    assert ended == []
+
+
 def test_kill_of_an_idle_maya_is_left_to_stop(
     home: Path, make_bridge: BridgeFactory, ended: list[int]
 ) -> None:

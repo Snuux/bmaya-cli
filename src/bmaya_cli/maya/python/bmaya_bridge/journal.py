@@ -50,6 +50,7 @@ class Journal:
         command: str,
         params: dict[str, Any],
         uses: list[str] | None = None,
+        agent: str = "",
     ) -> None:
         record = {
             "event": "start",
@@ -60,6 +61,8 @@ class Journal:
         }
         if uses:
             record["uses"] = uses
+        if agent:
+            record["agent"] = agent
         self._write(record, sync=True)
 
     def end(

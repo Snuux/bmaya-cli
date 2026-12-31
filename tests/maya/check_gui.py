@@ -1,6 +1,6 @@
 """Checks that need a Maya with a window: run with `bmaya exec -f tests/maya/check_gui.py`.
 
-Start that Maya with `bmaya start --gui` and BMAYA_HOME pointed at a scratch folder, never
+Start that Maya with `hidden_desktop.py` and BMAYA_HOME pointed at a scratch folder, never
 in the user's own Maya. `result` says per case where the marker was drawn and where the
 projection put it, with and without the camera's overscan; `shadows` gives the ground's
 value in the light and in a cast shadow per --light; `sheet` how much of the place of the

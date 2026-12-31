@@ -6,8 +6,8 @@ from typing import Any
 
 from maya import cmds, mel
 
-from bmaya_bridge import clients, colorspace, lifecycle
-from bmaya_bridge.errors import BridgeError
+from bmaya_bridge import clients, colorspace, dialogs, lifecycle
+from bmaya_bridge.errors import BridgeError, stop_dialog
 from bmaya_bridge.handlers import _drivers, _gltf, _material, _offscreen, status
 from bmaya_bridge.handlers._common import (
     anim_curves,
@@ -27,6 +27,7 @@ from bmaya_bridge.handlers._common import (
     time_info,
 )
 from bmaya_bridge.handlers._timeline import bookmark_clips
+from bmaya_bridge.ownership import LaunchedWindow
 
 SELECTION_LIMIT = 20
 CHILDREN_LIMIT = 20
@@ -36,6 +37,7 @@ MAX_UNDO_STEPS = 50
 MAX_UI_ENTRIES = 200
 HISTORY_NOISE = {"groupId", "groupParts", "tweak"}
 ASSIGNED_LIMIT = 20
+CHANGE_KINDS = ("added", "deleted", "renamed", "changed")
 
 FILE_TYPES = {
     ".ma": "mayaAscii",
@@ -325,11 +327,13 @@ def require_existing(path: str, action: str) -> str:
     return path
 
 
-def refuse_unsaved(action: str, force: bool, discard: bool) -> dict[str, Any]:
+def refuse_unsaved(
+    action: str, force: bool, discard: bool, callers_window: bool = False
+) -> dict[str, Any]:
     """Refuses to drop unsaved changes, else returns what the reply adds about them. In a
     Maya without a window, where nobody edits in the UI, a scene only flagged modified goes;
-    in the user's Maya it is refused, since `file status` does not compare every kind of
-    edit."""
+    with a window it is refused, since `file status` does not compare every kind of edit.
+    `callers_window`: the caller started this Maya with its window and nobody else used it."""
     if force or not cmds.file(query=True, modified=True):
         return {}
     batch = cmds.about(batch=True)
@@ -340,7 +344,7 @@ def refuse_unsaved(action: str, force: bool, discard: bool) -> dict[str, Any]:
         }
     others = clients.other_scene_clients()
     if discard:
-        if not batch:
+        if not batch and not callers_window:
             raise BridgeError(
                 f"This Maya has a window and its scene is the user's, so '{action}' with "
                 "--discard was refused.",
@@ -355,7 +359,7 @@ def refuse_unsaved(action: str, force: bool, discard: bool) -> dict[str, Any]:
                 "the user.",
             )
         return {"discarded": status.unsaved_summary()}
-    if batch and not others:
+    if (batch or callers_window) and not others:
         hint = "Save with `bmaya file save`, or drop them with --discard."
     else:
         hint = (
@@ -363,9 +367,22 @@ def refuse_unsaved(action: str, force: bool, discard: bool) -> dict[str, Any]:
             "needs their word."
         )
     raise BridgeError(
-        f"The current scene has unsaved changes, so '{action}' was refused.",
+        f"The current scene has unsaved changes ({unsaved_text()}), so '{action}' was refused.",
         hint="`bmaya file status` lists them. " + hint,
     )
+
+
+def unsaved_text() -> str:
+    lost = status.unsaved_summary()
+    if "compared" in lost:
+        return "there is no snapshot to tell which"
+    counts = [f"{lost[what]} {what}" for what in CHANGE_KINDS if lost[what]]
+    if "settings" in lost:
+        counts.append("scene settings")
+    if not counts:
+        return "of a kind `bmaya file status` does not compare"
+    names = ", ".join(lost["names"])
+    return f"{', '.join(counts)}: {names}" if names else counts[0]
 
 
 def file_type(path: str, allowed: tuple[str, ...]) -> str:
@@ -553,16 +570,38 @@ def import_gltf(params: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def refuse_window(window: LaunchedWindow) -> None:
+    """No option gets past these: such a Maya may be the user's by now."""
+    if not window.started_by(clients.acting_client(), clients.acting_agent()):
+        raise BridgeError(
+            f"This Maya has a window and client '{window.client}' started it, so no other "
+            "client stops it.",
+            hint="Leave it alone, or ask the user to close it.",
+        )
+    if window.by_hand:
+        raise BridgeError(
+            f"In the window of this Maya {window.by_hand} by hand, so it is the user's now and "
+            "is not stopped from the command line.",
+            hint="Leave it open and tell the user it is there; they close it.",
+        )
+    dialog = dialogs.blocking_dialog()
+    if dialog:
+        raise stop_dialog(dialog)
+
+
 def stop(params: dict[str, Any]) -> dict[str, Any]:
     force = bool_param(params, "force")
     if not lifecycle.can_exit():
         raise BridgeError(
-            "This Maya has a window and belongs to the user, so it is not stopped from the "
-            "command line.",
-            hint="Ask the user to close it. `bmaya stop` only ends a Maya without a window.",
+            "This Maya has a window and was not started by `bmaya start --gui`, so it belongs "
+            "to the user and is not stopped from the command line.",
+            hint="Ask the user to close it.",
         )
+    window = lifecycle.launched_window()
+    if window is not None:
+        refuse_window(window)
     refuse_shared("stop", force)
-    extra = refuse_unsaved("stop", force, bool_param(params, "discard"))
+    extra = refuse_unsaved("stop", force, bool_param(params, "discard"), window is not None)
     state = scene_state()
     lifecycle.request_exit()
     return {"stopped": True, **state, **extra}

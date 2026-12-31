@@ -27,6 +27,8 @@ EXIT_RETRY = 3
 
 START_WAIT = 120.0
 STOP_WAIT = 20.0
+# A Maya with a window took 4 to 15 seconds to quit.
+WINDOW_STOP_WAIT = 60.0
 STOP_POLL = 0.2
 SHOTS_DIR = "shots"
 SHOTS_KEPT = 30
@@ -1221,7 +1223,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
         emit(manager.kill(args.force, STOP_WAIT))
         return EXIT_OK
     session, reply = manager.call_session("stop", {"force": args.force, "discard": args.discard})
-    deadline = time.monotonic() + STOP_WAIT
+    deadline = time.monotonic() + (STOP_WAIT if session.headless else WINDOW_STOP_WAIT)
     pid = int(session.id)
     while pid_alive(pid) and time.monotonic() < deadline:
         time.sleep(STOP_POLL)

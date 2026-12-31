@@ -62,6 +62,17 @@ def test_agent_session_id_names_the_agent(monkeypatch: pytest.MonkeyPatch, no_hi
     assert client_label() == "claude-48d81738"
 
 
+def test_agent_session_is_a_hash_whatever_the_label(
+    monkeypatch: pytest.MonkeyPatch, no_hints: None
+) -> None:
+    assert identity.agent_session() == ""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "48d81738-df1b-4be6")
+    session = identity.agent_session()
+    assert len(session) == identity.AGENT_DIGITS and "48d81738" not in session
+    monkeypatch.setenv(identity.CLIENT_ENV, "second-name")
+    assert identity.agent_session() == session
+
+
 def test_host_process_is_the_fallback(monkeypatch: pytest.MonkeyPatch, no_hints: None) -> None:
     table = {os.getpid(): (8, "python.exe"), **BASH_CHAIN}
     monkeypatch.setattr(identity, "process_table", lambda: table)

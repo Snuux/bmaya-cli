@@ -4,7 +4,7 @@
 
 - Every command prints one line of JSON on stdout (`bmaya batch` one per line it ran). An error goes to stderr as `error: ...` and `hint: ...`: follow the hint. `issues`, `note`, `next` and the worst places stand first in the line, before the lists.
 - Exit codes: `0` done, `1` failed, `2` bad arguments, `3` not ready. Code 3 means Maya is still starting, or still runs a command you sent. Never send that command again: `bmaya wait` prints its result when it ends. A call takes at most `--wait` seconds (default 100, under a two-minute tool limit); repeat `bmaya wait` while it exits with 3, or pass `--wait 580` when your tool call may run 10 minutes.
-- With no Maya running, the first command starts one without a window and says so in a `note:` line. It has no UI and fewer plug-ins (`bmaya guide sessions`). That Maya is yours: when the work is done, `bmaya file save PATH`, then `bmaya stop`. A Maya with a window is the user's.
+- With no Maya running, the first command starts one without a window and says so in a `note:` line. It has no UI and fewer plug-ins (`bmaya guide sessions`). That Maya is yours: when the work is done, `bmaya file save PATH`, then `bmaya stop`. One you did not start is the user's.
 - `bmaya COMMAND --help` gives the flags with examples. `bmaya guide TOPIC` explains one area: read it before you work in that area.
 
 ## Which command

@@ -40,6 +40,13 @@ class BridgeError(Exception):
         self.hint = hint
 
 
+def stop_dialog(dialog: str) -> BridgeError:
+    return BridgeError(
+        f"Maya waits for an answer to the dialog '{dialog}', so 'stop' was refused.",
+        hint="Ask the user to answer or close that dialog, then run `bmaya stop` again.",
+    )
+
+
 def attach_stdout(exc: BaseException, stdout: str) -> None:
     if stdout:
         setattr(exc, _STDOUT_ATTR, stdout)

@@ -6,7 +6,7 @@ import time
 import traceback
 from datetime import datetime
 
-from bmaya_bridge import registry, server
+from bmaya_bridge import lifecycle, ownership, registry, server
 
 BOOTSTRAP_LOG = "bootstrap-error.log"
 WINDOW_WAIT_SECONDS = 120.0
@@ -53,6 +53,9 @@ def start_in_maya(deadline: float = 0.0) -> int:
         return 0
     already_running = server.is_running()
     try:
+        if not already_running:
+            window = ownership.launched_window()
+            lifecycle.set_exit(lifecycle.quit_window if window else None, window)
         port = server.start()
     except Exception:
         report_failure(traceback.format_exc())

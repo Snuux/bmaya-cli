@@ -12,7 +12,6 @@ from collections.abc import Callable
 from bmaya_bridge import lifecycle, power, server
 
 POLL_SECONDS = 1.0
-REPLY_GRACE_SECONDS = 0.5
 
 
 class MainLoop:
@@ -65,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         loop.run()
         # The stop command ends the loop from inside its own handler; let its reply leave first.
-        time.sleep(REPLY_GRACE_SECONDS)
+        time.sleep(lifecycle.REPLY_GRACE_SECONDS)
     except KeyboardInterrupt:
         pass
     server.stop()
