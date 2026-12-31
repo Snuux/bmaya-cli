@@ -51,6 +51,7 @@ OPTIONS: dict[str, tuple[tuple[str, str], ...]] = {
     "edit_skin": (
         ("load", "--load"),
         ("copy_from", "--copy-from"),
+        ("hard", "--hard"),
         ("mirror", "--mirror"),
         ("rename", "--rename"),
         ("prune", "--prune"),

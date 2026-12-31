@@ -1561,8 +1561,16 @@ def build_parser() -> argparse.ArgumentParser:
         "  --save FILE       write the mesh's weights\n"
         '  --load FILE       set them from such a list, or from a file whose "weights"\n'
         '                    holds it; {"12": {...}} sets only the vertices it names\n'
-        "  --copy-from SRC   every vertex takes the weights of the closest point on SRC's\n"
-        "                    surface at its bind pose: for a remeshed or edited copy\n"
+        "  --copy-from SRC   the weights of the skin under the mesh, at SRC's bind pose: for\n"
+        "                    clothes on a body and for a remeshed or edited copy. A vertex\n"
+        "                    takes them where the skin is near and looks the same way, so a\n"
+        "                    trouser leg takes none of the other leg and a sleeve none of\n"
+        "                    the ribs; from there they go on along the cloth. The lining of\n"
+        "                    thick cloth goes with its outer side\n"
+        "  --hard WHICH      with --copy-from: pieces that move as one, buttons and buckles.\n"
+        "                    auto (default) takes the small closed ones and lists them in\n"
+        "                    `hard`; none, all, or vtx:12,300 for the pieces that hold these\n"
+        "                    vertices and no others\n"
         "  --mirror AXIS     with --copy-from: take them from the mirror image of SRC (the\n"
         "                    left arm from the right one). Alone: copy one half of the mesh\n"
         "                    onto the other, +x onto -x with --mirror +x. Joints swap sides\n"
@@ -1596,7 +1604,10 @@ def build_parser() -> argparse.ArgumentParser:
         "  -o sheet.png       draws it: the body in the poses that hurt most, bad skin in\n"
         "                     color, a close-up of each of the worst troubles with the bones\n"
         "                     that pull it, their shares and the advice, the list with the\n"
-        "                     numbers `n` of `worst`, the table; with --against what it was\n\n"
+        "                     numbers `n` of `worst`, the table; with --against what it was\n"
+        "  --over BODY        the mesh is clothes: where BODY comes through them in these\n"
+        "                     poses. `worst` has the place, pose, depth and the vertices of\n"
+        "                     both; what is through at rest is counted apart (`at_rest`)\n\n"
         "--fix ZONE gives a bad place new weights, which go on smoothly from the skin round\n"
         "it. You say which joints may pull it; no other gets weight there, and nothing\n"
         "outside the zone changes. The reply compares the extreme poses before and after\n"
@@ -1648,6 +1659,8 @@ def build_parser() -> argparse.ArgumentParser:
             'bmaya skin hand_r --load fit.json --rename "{}_r"',
             "bmaya skin hand_l --copy-from hand_r --mirror x",
             "bmaya skin body_new --copy-from body --prune --max 4",
+            "bmaya skin jacket --copy-from body --hard vtx:812,1040",
+            "bmaya skin jacket --bend --over body",
             "bmaya skin body --mirror +x",
             "bmaya skin hand_r --rebind               # this pose is the bind pose now",
             "bmaya skin body shirt --rebind --keep-shape",
@@ -1678,7 +1691,16 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--save", default="", metavar="FILE", help="write the weights to a file")
     source.add_argument("--load", default="", metavar="FILE", help="set the weights from a file")
     source.add_argument(
-        "--copy-from", default="", metavar="SRC", help="take the weights from a skinned mesh"
+        "--copy-from",
+        default="",
+        metavar="SRC",
+        help="take the weights from the skin under the mesh: clothes, a remeshed copy",
+    )
+    skin.add_argument(
+        "--hard",
+        default="",
+        metavar="WHICH",
+        help="with --copy-from: pieces that move as one: auto, none, all, vtx:12,300",
     )
     skin.add_argument(
         "--mirror", default="", metavar="AXIS", help="mirror across x, y or z (+x, -x=2.5)"
@@ -1746,6 +1768,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
+    )
+    skin.add_argument(
+        "--over", default="", metavar="BODY", help="with --bend: where BODY comes through"
     )
     skin.add_argument(
         "-o",

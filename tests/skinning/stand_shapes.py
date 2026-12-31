@@ -13,6 +13,7 @@ from itertools import pairwise
 import numpy as np
 from bmaya_bridge import bodyposes
 from bmaya_bridge.bodyroles import unit
+from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons, vertex_normals
 from body_sample import DIGITS, skeleton
 from wrapping.body import Points, Sdf, smin, surface_nets
 from wrapping.heads_and_hands import FINGERS as HAND_CAPSULES
@@ -373,6 +374,69 @@ def clothes(cell: float = 1.1) -> Case:
     return replace(case, cloth=cloth)
 
 
+TROUSER_LEGS = {"shin": 1.4, "foot": 3.2, "toe": 3.2}
+"""How far each joint of a leg goes to the middle for the thighs and knees to touch."""
+STUDS = (112.0, 120.0, 128.0, 136.0)
+"""How high the buttons are; the buckle is under them."""
+BUCKLE = 104.0
+
+
+def dressed(cell: float = 1.2) -> Case:
+    """Legs together and arms near the ribs, in baggy clothes that are a mesh of their own: the
+    trouser legs reach into each other and the sleeves into the shirt. Four buttons and a buckle
+    lie on it."""
+    joints = with_arms_down(standing(), 18.0)
+    for side, sign in SIDES.items():
+        for name, back in TROUSER_LEGS.items():
+            over, at = joints[f"{name}_{side}"]
+            joints[f"{name}_{side}"] = (over, at - [sign * back, 0.0, 0.0])
+    build = replace(USUAL, thigh=9.6, knee=6.6, ankle=4.6)
+    flesh = Flesh(joints, build)
+    made = Pieces()
+    points, quads = meshed(flesh, cell, box_of(joints, build, cell))
+    skin = made.add(points, quads, everywhere(points))
+
+    cell *= 1.3
+    points, quads = meshed(flesh, cell, box_of(joints, build, cell))
+    corners = triangulate_polygons(np.full(len(quads), 4), quads.ravel())
+    out = vertex_normals(Mesh.of(points, corners))
+    legs = np.minimum(flesh.leg(points, "l"), flesh.leg(points, "r"))
+    arms = {
+        side: on & (flesh.arm(points, side) < legs) for side, on in on_arm(points, flesh).items()
+    }
+    arm = arms["l"] | arms["r"]
+    high = points[:, 1]
+    made.add(points + CLOTH * out, quads, (high > 14.0) & (high < 101.0) & ~arm)
+
+    kept = (high > 88.0) & (high < 153.0)
+    kept &= np.linalg.norm(points - joints["neck"][1] - 4.0 * UP, axis=1) > 13.0
+    for side in SIDES:
+        kept &= ~arms[side] | (past(points, joints, f"lowerarm_{side}", f"hand_{side}") < 0.8)
+    shirt = points + 1.6 * CLOTH * out
+    made.add(shirt, quads, kept)
+    front = shirt[kept & ~arm & (np.abs(points[:, 0]) < cell) & (points[:, 2] > 0.0)]
+    for height in STUDS:
+        fastened(made, front, height, np.array([0.7, 0.7, 0.35]))
+    fastened(made, front, BUCKLE, np.array([3.2, 2.2, 0.6]))
+
+    case = made.case("dressed", joints)
+    cloth = np.ones(len(case.points), dtype=bool)
+    cloth[skin] = False
+    return replace(case, cloth=cloth, apart=True)
+
+
+def fastened(made: Pieces, front: Points, height: float, half: Points) -> None:
+    """A closed box with round edges on the front of a shirt."""
+    middle = front[np.abs(front[:, 1] - height).argmin()] + half[2] * AHEAD
+    edge = 0.5 * half[2]
+
+    def box(p: Points) -> Points:
+        return np.linalg.norm((np.abs(p - middle) - half + edge).clip(0.0), axis=1) - edge
+
+    points, quads = meshed(box, 0.8 * half[2], (middle - half - 1.0, middle + half + 1.0))
+    made.add(points, quads, everywhere(points))
+
+
 PHALANGES = (0.0, 0.42, 0.72)
 APART = np.array([20.0, 0.0, 0.0])
 
@@ -424,5 +488,5 @@ def hands(cell: float = 0.4) -> Case:
 
 
 CASES: dict[str, Callable[..., Case]] = {
-    build.__name__: build for build in (thin, heavy, dense, pieces, hands, clothes)
+    build.__name__: build for build in (thin, heavy, dense, pieces, hands, clothes, dressed)
 }

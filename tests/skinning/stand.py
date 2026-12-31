@@ -34,7 +34,7 @@ sys.path[:0] = [
 
 import numpy as np  # noqa: E402
 from bmaya_bridge import power  # noqa: E402
-from bmaya_bridge.skinning import binding, volume  # noqa: E402
+from bmaya_bridge.skinning import binding, clothed, volume, worn  # noqa: E402
 from bmaya_bridge.skinning.bones import Skeleton  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons  # noqa: E402
 
@@ -143,7 +143,7 @@ def save(case: Case, path: Path) -> None:
         "at": case.at,
     }
     if case.cloth is not None:
-        arrays["cloth"] = case.cloth
+        arrays |= {"cloth": case.cloth, "apart": np.array(case.apart)}
     np.savez_compressed(path, digest=np.array(digest_of(case)), **arrays)
 
 
@@ -179,6 +179,7 @@ def load(name: str, path: Path) -> Case:
         arrays["corners"],
         {int(rider): (int(leader), share) for rider, leader, share in arrays.get("riders", ())},
         arrays.get("cloth"),
+        bool(arrays.get("apart", False)),
         ready,
         tuple(goals),
     )
@@ -214,8 +215,8 @@ def bind_in_maya(paths: list[Path]) -> str:
 
 
 def bound(case: Case) -> Weights:
-    """What the math of `bmaya skin --bind` gives. Joints that only follow others stay out, as
-    they did for Maya's own ways."""
+    """What the math of `bmaya skin --bind` gives, and that of `--copy-from` for clothes in a mesh
+    of their own. Joints that only follow others stay out, as they did for Maya's own ways."""
     real = [joint for joint in range(len(case.names)) if joint not in case.riders]
     parents = []
     for joint in real:
@@ -225,9 +226,15 @@ def bound(case: Case) -> Weights:
         parents.append(real.index(up) if up >= 0 else -1)
 
     skeleton = Skeleton([case.names[joint] for joint in real], np.array(parents), case.at[real])
-    triangles = triangulate_polygons(case.counts, case.corners)
+    mesh = Mesh.of(case.points, triangulate_polygons(case.counts, case.corners))
     out = np.zeros((len(case.points), len(case.names)))
-    out[:, real] = binding.bind(Mesh.of(case.points, triangles), skeleton, BUDGET).weights
+    if not case.apart:
+        out[:, real] = clothed.bind(mesh, skeleton, BUDGET).bound.weights
+        return out
+    body, skin = clothed.part(mesh, ~case.cloth)
+    clothes, cloth = clothed.part(mesh, case.cloth)
+    out[np.ix_(skin, real)] = binding.bind(body, skeleton, BUDGET).weights
+    out[cloth] = worn.dress(body, out[skin], clothes, BUDGET).weights
     return out
 
 

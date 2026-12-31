@@ -710,6 +710,7 @@ def test_skin_reports_saves_and_edits(
         "name": "hand",
         "load": (Path.cwd() / "fit.json").resolve().as_posix(),
         "copy_from": "",
+        "hard": "",
         "mirror": "",
         "rename": "{}_r",
         "prune": "0.01",
@@ -718,6 +719,8 @@ def test_skin_reports_saves_and_edits(
     }
     mirrored = run(capsys, "skin", "hand_l", "--copy-from", "hand_r", "--mirror", "x")[1]["got"]
     assert (mirrored["copy_from"], mirrored["mirror"], mirrored["load"]) == ("hand_r", "x", "")
+    clothes = run(capsys, "skin", "shirt", "--copy-from", "body", "--hard", "vtx:3")[1]["got"]
+    assert (clothes["copy_from"], clothes["hard"]) == ("body", "vtx:3")
     capped = run(capsys, "skin", "body", "--normalize", "--max", "4")[1]["got"]
     assert capped["normalize"] is True and capped["max"] == 4
 
@@ -735,6 +738,12 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--load", "w.json", "--copy-from", "b"],
         ["skin", "a", "--against", "before.json"],
         ["skin", "a", "--role", "hand_l=bone"],
+        ["skin", "a", "--over", "body"],
+        ["skin", "a", "--fix", "elbow_l", "--over", "body"],
+        ["skin", "--bend", "--over", "body"],
+        ["skin", "a", "--bend", "--over", "body", "--save", "f.json"],
+        ["skin", "a", "--hard", "all"],
+        ["skin", "a", "--load", "w.json", "--hard", "all"],
         ["skin", "a", "b", "--bend"],
         ["skin", "a", "--bend", "--prune"],
         ["skin", "a", "--bend", "--verts", "0"],
@@ -856,6 +865,19 @@ def test_skin_bend_sends_its_params_and_wants_the_file_told(
     }
     assert main(["skin", "other", "--bend", *files]) != 0
     assert "--save" in capsys.readouterr().err
+
+
+def test_skin_bend_over_a_body_asks_about_the_clothes(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("check_clothes"))
+    asked = ["--bend", "--over", "body", "--role", "hand_l=bone", "--limit", "3"]
+    assert run(capsys, "skin", "shirt", *asked)[1]["got"] == {
+        "name": "shirt",
+        "over": "body",
+        "role": "hand_l=bone",
+        "limit": 3,
+    }
 
 
 def test_skin_check_sends_its_params_and_takes_no_edit(

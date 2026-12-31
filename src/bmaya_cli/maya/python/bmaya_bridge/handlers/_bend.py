@@ -294,17 +294,21 @@ class Measured(NamedTuple):
     advice: dict[tuple[str, str], bendadvice.Advice]
 
 
+def no_limbs() -> BridgeError:
+    return BridgeError(
+        "No limb, neck or spine was recognised in this skeleton, so there is nothing to bend.",
+        hint="Name the joints: --role arm_l=JOINT,forearm_l=JOINT,hand_l=JOINT. Roles: "
+        + ", ".join(bodyroles.ROLES)
+        + ".",
+    )
+
+
 def measure(cluster: str, shape: str, given: str) -> Measured:
     rig = read_rig(cluster)
     body = find_body(rig, given)
     poses = bodyposes.poses_of(body)
     if not poses:
-        raise BridgeError(
-            "No limb, neck or spine was recognised in this skeleton, so there is nothing to bend.",
-            hint="Name the joints: --role arm_l=JOINT,forearm_l=JOINT,hand_l=JOINT. Roles: "
-            + ", ".join(bodyroles.ROLES)
-            + ".",
-        )
+        raise no_limbs()
     counts, corners = om.MFnMesh(dag_path(shape)).getVertices()
 
     cells = []
