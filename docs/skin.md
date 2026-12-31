@@ -210,11 +210,12 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 |---|---|---|
 | A joint that has no business there: another limb, another finger, a neck that holds the skull | Move its weight to the joint the skin belongs to | `--fix` of the spot or of that side of the joint; `--bind` for a joint of another limb, or when the skin round it is held from afar too |
 | A tear or a crease between the two joints that meet there | Blend them wider | `--fix` of that side of the joint |
-| A crease inside a deeply bent elbow or knee | A helper joint for the deep bend | |
+| A crease inside a deeply bent elbow or knee | A shape for this pose | |
 | `bulge` with no such joint | More weight to the joint the skin belongs to | `--fix` of that side of the joint |
-| `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`; none when it is only a little thin: a shape for the pose is left |
+| `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`; none when it is only a little thin |
 | `thin` elsewhere | A shape for this pose; when it is very thin, bind anew | `--bind` when very thin |
-| `twist` that loses volume | A twist joint that takes part of the turn | |
+| `thin` elbow or knee that is only a little thin | A helper joint that takes half of the bend | `--helpers elbow` or `knee`, where it has none yet |
+| `twist` that loses volume | A twist joint that takes part of the turn | `--helpers twist`, for a wrist or shoulder that has none yet; none where much of the skin there is held from afar: it would crease |
 
 A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights: not for weights painted by hand.
 
@@ -316,7 +317,7 @@ Because the widths are radii, the same call bends a child and a giant alike. `ra
 
 ## Hand work
 
-An artist corrects a bind with a brush. The next `--bind`, `--fix` or `--fold` keeps what was painted:
+An artist corrects a bind with a brush. The next `--bind`, `--fix`, `--fold` or `--helpers` keeps what was painted:
 
 ```bash
 bmaya skin body                              # by_hand: how many vertices, and where
@@ -328,7 +329,7 @@ bmaya skin body --free all                   # nothing is held any more; no weig
 bmaya keeps with the skin the weights it gave last. A vertex whose weights differ from them now by more than 0.002 was changed by somebody else, and counts as hand work from then on: painted, smoothed, or set by a script. The skin beside such a vertex comes to it within a few edges, so no step appears. Where bmaya gives the same weights as before nothing beside it changes, and an edge the artist left sharp stays sharp.
 
 - The record is one string attribute on the skin cluster, `bmayaSkin`, about 7 bytes a vertex. It is saved with the scene, undone with the edit, needs no plug-in to open, and does not get into an FBX or glTF.
-- `--free ZONE` takes the zones of `--fix`: a place of `--bend`, a joint, `vtx:`, `near:`, `selection`, joined with `+`. With `--fix` and `--fold` it frees only what these change.
+- `--free ZONE` takes the zones of `--fix`: a place of `--bend`, a joint, `vtx:`, `near:`, `selection`, joined with `+`. With `--fix`, `--fold` and `--helpers` it frees only what these change.
 - `by_hand: null` means that nobody can tell: the skin was made in Maya or by an older bmaya, or the mesh is another one now. A `--bind` there replaces every weight, as it always did, and says so in `by_hand.notes`. A `--fix` or a `--fold` starts the record, and what is painted after it is hand work.
 - `--load`, `--copy-from` and `--mirror` bring weights that you chose, so they do replace hand work; `by_hand.replaced` counts it. What `--mirror` copies from hand work is hand work on the other half too. `--prune`, `--max` and `--normalize` trim every vertex and hold the same ones as before.
 - A joint may get another name: the record goes by its number in the skin. When a joint was deleted, `lost_joints` names it as bmaya last knew it, with the hand work it held; a bind scales up what the other joints have there. A vertex that the deleted joint held alone gets new weights.
@@ -340,7 +341,7 @@ bmaya skin body_new --replay body            # the skin of body on a mesh with o
 bmaya skin body --replay                     # the same steps again on one mesh
 ```
 
-`--replay OLD` does the steps of OLD on a mesh without a skin that stands at the same place: the bind on the same joints, then the fixes, folds and edits. The hand work of OLD goes to the same places of the surface, only where the surface faces the same way, so it does not jump from finger to finger. Vertex numbers in the steps are found by place too. The reply lists every step with the vertices it `changed` and the `verdict` on the bends.
+`--replay OLD` does the steps of OLD on a mesh without a skin that stands at the same place: the bind on the same joints, then the fixes, folds, helper joints and edits. The hand work of OLD goes to the same places of the surface, only where the surface faces the same way, so it does not jump from finger to finger. Vertex numbers in the steps are found by place too. The reply lists every step with the vertices it `changed` and the `verdict` on the bends.
 
 `issues` names what did not go over:
 - a step that could not be done, with the reason; the others are done;
@@ -350,6 +351,49 @@ bmaya skin body --replay                     # the same steps again on one mesh
 OLD has to be bound by bmaya and stand at its bind pose. For a skin that came from elsewhere there is nothing to do again: `--copy-from OLD` takes its weights as they are.
 
 Loops may also be cut into the skinned mesh itself. Bake them first (Edit > Delete by Type > Non-Deformer History, or `cmds.bakePartialHistory("body", prePostDeformers=True)`); vertices between painted ones then count as painted.
+
+## Helper joints
+
+A skin that follows two bones loses its volume where they fold or wring: an elbow bent to 140 degrees goes flat, a forearm rolled by 80 degrees narrows at the wrist. No weights mend that. `bmaya skin NAME --helpers` adds joints that do.
+
+```
+bmaya skin body --bend                       # helpers: weights alone do not keep the shape there
+bmaya skin body --helpers                    # elbow, knee, twist: both sides, one undo step
+bmaya skin body --bend
+bmaya skin body --helpers off                # takes them out again
+```
+
+| Kind | Adds |
+|---|---|
+| `elbow`, `knee` | A joint in the place of the elbow that follows half of its bend. It shares the skin on the outer side; the fold inside stays with the two bones. |
+| `hip`, `shoulder` | The same for the thigh and the upper arm: the buttock and the outer hip, the back of the shoulder. Only when you name them: they gain little, and the crease can get sharper. |
+| `twist` | Two joints along each forearm, upper arm and thigh that share out the roll. |
+
+Without a kind you get `elbow`, `knee` and `twist`. Each helper is a joint more on every character in the game, so `--bend` says which ones a body needs (`helpers` in its reply), and nothing is added until you ask.
+
+What `bmaya skin body --helpers` keeps of the volume, on a built body and on a game character, both bound with `--bind`:
+
+| Pose | Built body | Character |
+|---|---|---|
+| Elbow at 140 degrees | 83 → 91 % | 79 → 83 % |
+| Knee at 140 degrees | 85 → 94 % | 75 → 81 % |
+| Forearm rolled by 80 degrees | 81 → 100 % | 72 → 99 % |
+
+**They follow by themselves.** Core Maya nodes read where the bones are and turn the helper, so it works under controls, IK, constraints and keys, and there is nothing to key. The roll is read from a quaternion, not from an Euler angle, so it does not jump anywhere between half a turn one way and half a turn the other, however the wrist is bent. Bones that stretch carry their helpers along. No plug-in is needed.
+
+**They go into the game.** They are joints under the bones they help, named the way the skeleton names its own (`lowerarm_l` gets `lowerarm_half_l`, `LeftForeArm` gets `LeftForeArmTwist1`). `bmaya export` to FBX or GLB with `--animation` bakes their motion.
+
+**The mesh does not move** in the bind pose, and weights come only from the two bones of a helper. Where a vertex would get more than `--max` influences (default 4, or as many as the skin has), its weakest goes; a weight below 0.001 goes too, because an FBX file would drop it.
+
+**A folded limb stays round.** The half joint gives back a part of the volume, not all of it: with more, the row of vertices in the middle goes out alone, and the knee comes to a point. A bend that keeps all of its volume already gets no helper; `skipped` says so.
+
+**The reply** lists the new `helpers` with their parent, their `share` of the turn (below 0 for a joint that lags behind the bone it is on) and how many vertices they hold. `skipped` says why a place got none, for example because the rig has a helper there or the bend is full. A second mesh on the same skeleton, like a suit, takes the joints that are there: run the command for it too.
+
+**`--helpers off`** gives every vertex the weights it had before, to the last digit. What the artist painted before `--helpers` stays as it is, unless you free it (`--helpers --free ZONE`). A vertex that was painted since keeps that, and only the helper's share goes back to its two bones (`by_hand.given_back` counts those). A joint that another mesh still uses stays. Helpers that came with the rig are not touched.
+
+`bmaya skin NAME --bind` on a skeleton that has these joints gives them the same share again. Orient the joints of a skeleton (`bmaya bones --orient`) before you add helpers.
+
+They do not replace good weights: mend a torn armpit with `--fix` first. A leg lifted far to the side loses its hip to the way a skin works there, and a half joint gives back very little of it.
 
 ## The skin of two scenes
 

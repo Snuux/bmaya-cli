@@ -211,18 +211,6 @@ def _fitted(
     return out
 
 
-def limited(weights: Values, most: int) -> Values:
-    """The weights with at most so many joints a vertex. The strongest one that has to go pulls
-    the others down with it, those nearest to it to almost nothing: where two neighbours keep
-    different joints, no weight jumps, and the skin does not crumple along that line."""
-    if weights.shape[1] <= most:
-        return weights
-    first_out = np.sort(weights, axis=1)[:, -most - 1, None]
-    above = np.maximum(weights, first_out).clip(1e-12)
-    kept = weights * (1 - (first_out / above) ** 4)
-    return kept / kept.sum(1, keepdims=True)
-
-
 def _simplex_fit(square: Values, right: Values, allowed: NDArray[np.bool_]) -> Values:
     """Per row the weights, none below 0 and 1 together, that fit the square form best."""
     n, count = right.shape

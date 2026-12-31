@@ -8,9 +8,11 @@ from functools import cache
 
 import numpy as np
 import pytest
+from bmaya_bridge import helperjoints
 
 from skinning import stand_shapes
 from skinning.stand import WORSE_FLOOR, bound, worsened
+from skinning.stand_look import spoiled
 from skinning.stand_score import (
     LIMITS,
     Case,
@@ -19,6 +21,7 @@ from skinning.stand_score import (
     Weights,
     failures,
     fingers_at,
+    helped,
     moved,
     score,
 )
@@ -59,6 +62,34 @@ def test_our_skin_keeps_every_limit(name: str) -> None:
     case = built(name)
     np.testing.assert_allclose(ours(name).sum(axis=1), 1.0, atol=1e-9)
     assert broken(case, ours(name)) == set()
+
+
+@pytest.mark.parametrize("name", CELLS)
+def test_helper_joints_do_not_spoil_the_look(name: str) -> None:
+    case = built(name)
+    more = helped(case, ours(name), 4)
+    assert more is not None
+    assert spoiled(case, ours(name), *more) == []
+
+
+def test_a_pointed_elbow_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(helperjoints, "ROUND", 0.0)
+    monkeypatch.setattr(helperjoints, "WIDTH", 1.2)
+    case = built("pieces")
+    more = helped(case, ours("pieces"), 4)
+    assert more is not None
+    seen = {text.split()[0] for text in spoiled(case, ours("pieces"), *more)}
+    assert {"elbow_l", "elbow_r", "knee_l", "knee_r"} <= seen
+
+
+def test_helper_joints_keep_the_volume_and_every_limit() -> None:
+    case = built("pieces")
+    more = helped(case, ours("pieces"), 4)
+    assert more is not None
+    with_helpers = score(*more)
+    assert failures(with_helpers) == []
+    loss = score(case, ours("pieces")).numbers["loss"]
+    assert with_helpers.numbers["loss"] < 0.7 * loss
 
 
 def test_skin_under_a_shirt_is_held_by_its_own_limb() -> None:

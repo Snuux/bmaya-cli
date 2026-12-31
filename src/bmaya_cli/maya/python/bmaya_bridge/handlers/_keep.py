@@ -2,7 +2,7 @@
 
 bmaya leaves on the skin cluster, in the string attribute `bmayaSkin`, the weights it gave last
 and the steps that made them (`bmaya_bridge.skinmemory`). A vertex with other weights now was
-done by hand: `--bind`, `--fix` and `--fold` go round it until `--free` gives it back.
+done by hand: `--bind`, `--fix`, `--fold` and `--helpers` go round it until `--free` gives it back.
 """
 
 from __future__ import annotations
@@ -352,6 +352,8 @@ def told_bind(kept: Kept | None, held: np.ndarray, lost: dict[str, int]) -> dict
             f"or give it back: bmaya skin {name} --free ZONE"
         )
     more = kept.steps[1:] if kept.memory and kept.memory.whole else kept.steps
+    # The bind gives the helpers that stand in the skeleton their share itself.
+    more = [step for step in more if step.command != "helper_joints"]
     if more:
         lines = [step.line() for step in more]
         notes.append(

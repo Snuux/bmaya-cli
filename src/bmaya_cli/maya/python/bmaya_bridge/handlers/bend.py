@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from bmaya_bridge import bendreport, motionlayout
+from bmaya_bridge import bendreport, helperjoints, motionlayout
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bend, _bendsheet
 from bmaya_bridge.handlers._common import (
@@ -67,6 +67,12 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
         result = {**write(image, "skin"), "pictured": pictured, **result}
     if save:
         result["saved"] = _bend.save(report, save)
+    kinds = kinds_that_help(measured)
+    if kinds:
+        result["helpers"] = (
+            f"weights alone do not keep the shape there: `bmaya skin {report.mesh} --helpers "
+            f"{','.join(kinds)}` adds joints that do"
+        )
     result["next"] = next_step(measured, worst, bool(save), old, worse)
     return result
 
@@ -82,6 +88,17 @@ def advised(measured: _bend.Measured, rows: list[dict[str, Any]]) -> list[dict[s
             row["fix"] = f"bmaya skin {measured.report.mesh} {flags}"
         out.append(row)
     return out
+
+
+def kinds_that_help(measured: _bend.Measured) -> list[str]:
+    """What one call of --helpers can add for all the limbs whose advice asks for it."""
+    flag = "--helpers "
+    asked = {
+        advice.command.removeprefix(flag)
+        for advice in measured.advice.values()
+        if advice.command.startswith(flag)
+    }
+    return [kind for kind in helperjoints.KINDS if kind in asked]
 
 
 def next_step(
@@ -102,6 +119,11 @@ def next_step(
         return (
             f"`{mend}` gives the worst place new weights and tells how the poses "
             "changed; `bmaya undo` takes it back."
+        )
+    if "--helpers" in mend:
+        return (
+            f"`{mend}` adds joints that keep the shape there and follow by themselves; then "
+            f"`{bend}` again. `bmaya undo` takes it back."
         )
     if not saved and not old:
         return f"`{bend} --save FILE` before you edit the weights, then `{bend} --against FILE`."

@@ -10,9 +10,10 @@ from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
+from bmaya_bridge.helperjoints import limited
 from bmaya_bridge.skinning.bones import Holding, Skeleton, held_values, hold
 from bmaya_bridge.skinning.passages import widened
-from bmaya_bridge.skinning.soften import limited, net_of, soften
+from bmaya_bridge.skinning.soften import net_of, soften
 from bmaya_bridge.skinning.volume import Index, Mask, Values, Volume
 from bmaya_bridge.wrapping.mesh import Mesh, adjacency
 

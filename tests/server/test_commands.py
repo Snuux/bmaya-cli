@@ -787,8 +787,20 @@ def test_skin_reports_saves_and_edits(
         ["skin", "a", "--fold", "knee_l", "--mirror", "x"],
         ["skin", "a", "--fold", "knee_l", "--width", "1", "--prune"],
         ["skin", "a", "--fold", "knee_l", "--width", "1", "--fix", "knee_l"],
+        ["skin", "a", "--fold", "knee_l", "--helpers", "knee"],
         ["skin", "a", "--fold", "knee_l", "--save", "w.json"],
         ["skin", "a", "--fold", "knee_l", "-o", "w.png"],
+        ["skin", "--helpers", "elbow"],
+        ["skin", "a", "b", "--helpers", "elbow"],
+        ["skin", "a", "--helpers", "elbow", "--bend"],
+        ["skin", "a", "--helpers", "elbow", "--bind", "hips"],
+        ["skin", "a", "--helpers", "off", "--prune"],
+        ["skin", "a", "--helpers", "off", "--fix", "elbow_l"],
+        ["skin", "a", "--helpers", "off", "--check", "hips"],
+        ["skin", "a", "--helpers", "elbow", "-o", "a.png"],
+        ["skin", "a", "--helpers", "elbow", "--size", "900"],
+        ["skin", "a", "--helpers", "elbow", "--replay"],
+        ["skin", "a", "--helpers", "off", "--free", "all"],
     ],
 )
 def test_skin_refuses_flags_that_do_not_go_together(
@@ -919,6 +931,18 @@ def test_skin_bend_moves_the_sheet_where_it_is_wanted(
     assert code == 0 and out["path"] == target.as_posix() and out["pictured"] == [1]
     assert asked[0]["image"] is True and asked[0]["max_size"] == 2880
     assert target.is_file() and not drawn.exists()
+
+
+def test_skin_helpers_sends_the_kinds(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("helper_joints"))
+    asked = run(capsys, "skin", "body", "--helpers", "elbow,twist", "--max", "5")[1]["got"]
+    assert asked == {"name": "body", "kinds": "elbow,twist", "role": "", "max": 5, "free": ""}
+    freed = run(capsys, "skin", "body", "--helpers", "twist", "--free", "wrist_l")[1]["got"]
+    assert freed["free"] == "wrist_l"
+    assert run(capsys, "skin", "body", "--helpers")[1]["got"]["kinds"] == "elbow,knee,twist"
+    assert run(capsys, "skin", "body", "--helpers", "off")[1]["got"]["kinds"] == "off"
 
 
 def test_skin_fix_sends_the_zone_and_what_may_pull_it(

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from bmaya_bridge.helperjoints import limited
 from bmaya_bridge.skinning.binding import bind
 from bmaya_bridge.skinning.bones import Skeleton
-from bmaya_bridge.skinning.soften import limited
 from bmaya_bridge.wrapping.mesh import Mesh
 from scipy.spatial.transform import Rotation
 
