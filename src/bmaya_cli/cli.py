@@ -1543,9 +1543,12 @@ def build_parser() -> argparse.ArgumentParser:
         "with the `edges` to cut for one more; two joints in `one place`; reversed `normals`;\n"
         "`sides` that differ. `worst` lists them, the worst first (--limit, default 10).\n"
         "Knees and elbows may stand toward the front or back, tips outside. It changes\n"
-        "nothing. -o FILE draws the worst place through the skin: a red dot where a joint\n"
+        "nothing. -o FILE draws the worst places through the skin: a red dot where a joint\n"
         "stands, a green one where it goes. --skip and --role as below. --bind prints the\n"
-        "worst of it in `issues` by itself.\n\n"
+        "worst of it in `issues` by itself.\n"
+        "  --mend            moves every joint of `worst` that has a `to` there, in one undo\n"
+        "                    step. What hangs below stays, and so do the joints' axes. A\n"
+        "                    skeleton that moves a mesh already or has keys is refused\n\n"
         "--bind ROOT binds the mesh to the joints under ROOT as they stand now, with weights\n"
         "that follow the inside of the body: an arm against the ribs does not pull them. It\n"
         "works without a window, where Maya's heat map and geodesic voxel binds do not. ROOT\n"
@@ -1595,8 +1598,8 @@ def build_parser() -> argparse.ArgumentParser:
         "limb's radius), crease (degrees) and stretch (times) of each part of the body, the\n"
         "worst first; score 1 is usual for hand-made skins, 2 twice as bad. `worst` names each\n"
         "trouble: thin, bulge, crease, tear, twist, its pose, vertices and the joints that\n"
-        "pull them with their share of the weight, `advice` on what to do about it and\n"
-        "`fix`, the command that does it, where one helps.\n"
+        "pull them with their share of the weight. What is worse than usual has `advice` on\n"
+        "what to do about it and `fix`, the command that does it, where one helps.\n"
         "  --role ROLE=JOINT  names a joint that was not recognised (`joints.missing`)\n"
         "  --save FILE        writes all of it: poses, vertices, every number\n"
         "  --against FILE     compares with such a file: what is worse than usual now, which\n"
@@ -1604,7 +1607,12 @@ def build_parser() -> argparse.ArgumentParser:
         "  -o sheet.png       draws it: the body in the poses that hurt most, bad skin in\n"
         "                     color, a close-up of each of the worst troubles with the bones\n"
         "                     that pull it, their shares and the advice, the list with the\n"
-        "                     numbers `n` of `worst`, the table; with --against what it was\n"
+        "                     numbers `n` of `worst`, the table; with --against what it was.\n"
+        "                     Of a skin with nothing over 1.5 it draws the deepest poses\n"
+        "  --poses A,B,C,D    with -o: draws these poses (up to 4) and what each is hardest\n"
+        "                     on, good or bad: arm_up, arm_front, elbow_140, fist, squat,\n"
+        "                     knee_140, leg_side, head_turn, spine_front...; a wrong name\n"
+        "                     lists them all\n"
         "  --over BODY        the mesh is clothes: where BODY comes through them in these\n"
         "                     poses. `worst` has the place, pose, depth and the vertices of\n"
         "                     both; what is through at rest is counted apart (`at_rest`)\n\n"
@@ -1664,6 +1672,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin",
             "bmaya skin body --check hips",
             "bmaya skin body --check hips -o joints.png",
+            "bmaya skin body --check hips --mend      # the joints go to their places",
             "bmaya skin body --bind hips",
             "bmaya skin body --bind hips --skip weapon_r,eye_l,eye_r",
             "bmaya skin hand_r --verts 0:10",
@@ -1678,6 +1687,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body shirt --rebind --keep-shape",
             "bmaya skin body --bend --save before.json",
             "bmaya skin body --bend -o bends.png",
+            "bmaya skin body --bend --poses squat,elbow_140,arm_up -o poses.png",
             "bmaya skin body --bend --against before.json -o bends.png",
             "bmaya skin body --bend --role forearm_l=joint12,hand_l=joint15",
             "bmaya skin body --fix shoulder_l:under --grow 6 --bones upperarm_l,spine_03",
@@ -1736,6 +1746,9 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ROOT",
         help="say what would spoil the skin before the bind: joints, loops, normals, sides",
     )
+    skin.add_argument(
+        "--mend", action="store_true", help="with --check: move the joints to their places"
+    )
     source.add_argument(
         "--replay",
         nargs="?",
@@ -1780,6 +1793,9 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         metavar="ROLE=JOINT",
         help="with --bend, --fix, --fold, --helpers and --check",
+    )
+    skin.add_argument(
+        "--poses", default="", metavar="A,B", help="with --bend -o: draw these poses, up to 4"
     )
     skin.add_argument(
         "--against", default="", metavar="FILE", help="with --bend: compare with a saved result"
@@ -2220,6 +2236,7 @@ def build_parser() -> argparse.ArgumentParser:
         "`imported`. --namespace NS puts every node it brings under NS: (NS1 when the scene\n"
         "has NS already; `namespace` in the result is the one used), so names cannot clash\n"
         "and an FBX is added beside nodes of the same name instead of merged into them.\n"
+        "Maya cannot undo such an import and forgets the steps before it.\n"
         ".glb and .gltf go through maya-glb-io (`bmaya install --gltf`), with the file's\n"
         "transforms kept as they are and each animation as a clip (a bookmark), laid out one\n"
         "after another when they overlap; `bmaya undo` takes a glTF import back.\n"
@@ -2281,7 +2298,9 @@ def build_parser() -> argparse.ArgumentParser:
         "another client or by the user in the Maya window: the result then carries\n"
         "`blocked_by`, and with nothing undone it is an error. `top` names the step now on top\n"
         "of the queue. Ask the user before going on. --force also undoes changes the user made\n"
-        "in the Maya window on top of your step; it never touches another client's steps.",
+        "in the Maya window on top of your step; it never touches another client's steps.\n"
+        "Maya cannot undo `bmaya file import` of a .ma, .mb, .fbx or .obj, and forgets the\n"
+        "steps before it.",
         examples("bmaya undo", "bmaya undo 3"),
     )
     undo.add_argument("steps", nargs="?", type=int, default=1, help="how many steps (default 1)")

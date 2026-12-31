@@ -11,7 +11,7 @@
 | Key | Means |
 |---|---|
 | `skin` | The skin cluster; `null` for a named mesh that has none. |
-| `influences` | Each influence with `verts` (how many vertices it moves) and `max` (its biggest weight), most vertices first. `--limit` sets how many are listed (default 30). |
+| `influences` | Each influence with `verts` (how many vertices it moves) and `max` (its biggest weight), most vertices first. `--limit` sets how many are listed (default 30); `with_weight` counts those that hold any, listed or not. |
 | `most_per_vertex` | The most influences any one vertex has. |
 | `max_influences`, `method`, `normalize` | The cluster's own settings. |
 | `bind_pose` | `at: true` when every influence stands where it stood at bind time, else the joints that `moved`. |
@@ -62,6 +62,7 @@ Some trouble no weights mend: finger joints that stand beside the fingers, an el
 ```bash
 bmaya skin body --check hips
 bmaya skin body --check hips -o joints.png
+bmaya skin body --check hips --mend          # the joints go to their places
 ```
 
 `issues` has one sentence for each kind of trouble, `worst` lists the places, the worst first (`--limit N`, 10 by default):
@@ -78,10 +79,12 @@ bmaya skin body --check hips -o joints.png
 
 - What good skeletons do is no trouble: a knee or an elbow may stand toward the front or the back, a clavicle and a hip need no middle, tips may stand outside, a knuckle may stand toward the back of the hand. The limits were measured on finished bodies.
 - A place is the middle of the limb by its cross-sections. When the other side stands well, it is the mirror image of its joint.
-- A triangulated mesh or a scan has no edge loops. `notes` says when its faces are large for the bends, and it is no issue.
+- Where the edges run in no loops (a scan, a triangulated mesh, quads laid without regard to the limb), no loop can be added. When too few rows of vertices cross such a bend, `notes` says so with the lowest number of rows, and it is no issue.
 - Where a mesh ends, at a sleeve or a wrist without a hand, the joint is not judged. Bodies that are not recognised get their normals and sides checked; `--role arm_l=joint12` names a joint, `--skip weapon_r` leaves one out.
-- `next` holds the command for the worst one. Moving a joint this way leaves its children where they are. On a mesh that already has a skin the check looks at the bind pose; after the moves come `--rebind --keep-shape` and a new `--bind`.
-- `-o FILE` draws the worst place through the skin: a red dot where a joint stands, a green one where it goes.
+- `next` holds the command to go on with. On a mesh that already has a skin the check looks at the bind pose.
+- `-o FILE` draws the worst places through the skin, up to three, a line of views for each from the sides that show the offset: a red dot where a joint stands, a green one where it goes. `pictured` names the joints.
+
+`--mend` moves every joint that has a `to` there, in one undo step. What hangs below a joint stays where it is, and the joints keep their axes. The reply lists `moved` and says what the check finds afterwards. A joint that an IK handle, a constraint or a lock holds is left alone and listed in `skipped` with the reason. The command refuses, and says how to go on, when the joints already move a mesh or have keys.
 
 `--bind` runs the same check and puts the worst of it into its `issues`.
 
@@ -182,9 +185,9 @@ bmaya skin body --bend -o bends.png
 bmaya skin body --bend --against before.json -o bends.png --size 2880
 ```
 
-- The body stands in the poses that hurt its skin most, up to four. Skin that is worse than usual has a color, from pale orange at 1× to dark red at 4× and more.
-- Under them is a close-up of each of the worst troubles, at different places first. The camera takes the side the bad skin is seen from; when another limb is in the way from every side (a hand stuck in a thigh, a waist behind a hanging arm), that limb is cut away and the last line of the sheet says so. Lines lead to the spot on the body and from the names of the bones to the bones, each with its share of the weight. Under a close-up are the numbers, the `advice` and the `fix` of that trouble; the bones the advice names have dark names.
-- The list on the right has the troubles that are worse than usual, numbered as `n` in the reply; those with an orange number have a close-up, and the reply names them in `pictured`. Under it is the table by place. A number worse than usual stands on its color.
+- The body stands in the poses that hurt its skin most, up to four. When nothing is over 1.5 these would be poses near rest, so the sheet shows the deepest ones instead: arms up, elbows and knees at 140 degrees, a squat. `--poses fist,leg_front` names the poses, up to four, whatever the skin does there; a wrong name lists them all. Skin that is worse than usual has a color, from pale orange at 1× to dark red at 4× and more.
+- Under them is a close-up of each of the worst troubles, at different places first. The camera takes the side the bad skin is seen from; when another limb is in the way from every side (a hand stuck in a thigh, a waist behind a hanging arm), that limb is cut away and the last line of the sheet says so. Lines lead to the spot on the body and from the names of the bones to the bones, each with its share of the weight. Under a close-up are the numbers, the `advice` and the `fix` of that trouble; the bones the advice names have dark names. A place no worse than usual says so and has no advice.
+- The list on the right has the troubles that are worse than usual, numbered as `n` in the reply; those with an orange number have a close-up, and the reply names them in `pictured`; `drawn` has the pose, the place and the score of every close-up. The verdict beside the name goes by the same limit as `next`: 1.5 times usual. Under it is the table by place. A number worse than usual stands on its color.
 - With `--against` the old numbers are in blue, and the lists under the table say what got worse than usual and which troubles got better, with the number of changes that stay within usual beside them.
 
 Every number on the sheet is the rounded one from the reply. `--size` is the width of the sheet, 1920 when left out, from 1280 to 3840.
@@ -195,7 +198,7 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 |---|---|
 | `joints` | `roles`: how many joints were recognised. `by_shape`: those found by the build of the limb, not by name. `missing`: roles nobody fills. `no_role`: joints that move skin and were left alone. `follow_others`: helpers the scene moves by itself. `stuck`: joints that did not reach their pose. |
 | `places` | A row per part of the body, the worst first, with the worst value of each measure over all poses (for `volume`, the worst against what is usual in that pose). `twist` is the score of the worst roll. With `--against`, `was` has the old numbers. `also` is the other side when it is about as bad. |
-| `worst` | Each trouble at its worst pose: `n` (its number, also on the sheet), `spot` (the side of the joint), `usual`, `score`, `verts`, `bones`, `advice` (what to do, in words) and `fix` (the command, where one helps); with `--against` also `was`, the old value in the same pose. `--limit` sets how many (default 5). |
+| `worst` | Each trouble at its worst pose: `n` (its number, also on the sheet), `spot` (the side of the joint), `usual`, `score`, `verts`, `bones`, `advice` (what to do, in words) and `fix` (the command, where one helps), both only for what is worse than usual; with `--against` also `was`, the old value in the same pose. `--limit` sets how many (default 5). |
 | `next` | The command to run now. |
 
 | Measure | Trouble | What it is |
@@ -219,7 +222,7 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 | `thin` elbow or knee that is only a little thin | A helper joint that takes half of the bend | `--helpers elbow` or `knee`, where it has none yet |
 | `twist` that loses volume | A twist joint that takes part of the turn | `--helpers twist`, for a wrist or shoulder that has none yet; none where much of the skin there is held from afar: it would crease |
 
-A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights: not for weights painted by hand.
+A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights but for [hand work](#hand-work). In a skin bmaya did not make (`by_hand: null`) it cannot tell hand work, and those weights go too: ask first. `next` says which of the two it is.
 
 `score` puts the measures on one scale: 1 is what the hand-made skins of three bodies come to in that place on average (`usual`), 2 is twice as bad. Single places of those three score up to 3, so a high score says where to look first and is no verdict. For a verdict compare with your own `before.json`.
 

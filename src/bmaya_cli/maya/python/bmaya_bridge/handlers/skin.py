@@ -72,7 +72,10 @@ def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[st
         {
             "skin": skin.cluster,
             "verts": len(skin.rows),
-            "influences": listing(found.influences, limit),
+            "influences": {
+                **listing(found.influences, limit),
+                "with_weight": len(found.influences) - len(found.unused),
+            },
             "most_per_vertex": found.most,
             "max_influences": cmds.getAttr(skin.cluster + ".maxInfluences"),
             "method": METHODS.get(cmds.getAttr(skin.cluster + ".skinningMethod"), "other"),

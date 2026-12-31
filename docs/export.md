@@ -62,7 +62,7 @@ Maya's FBX plugin keeps baking at the frame rate of an earlier export in the sam
 
 ## Importing a file
 
-`bmaya file import FILE` adds a `.ma`, `.mb`, `.fbx` or `.obj` file to the scene (glTF: see below) and lists its new top nodes in `imported`. It loads the FBX plug-in when needed. `--namespace NS` puts every node it brings under `NS:`; when the scene has `NS` already, also as a namespace left behind by locked nodes after `file new`, it takes `NS1`, `NS2`, as Maya does, and `namespace` in the result is the one used. For FBX this matters twice: Maya's FBX importer ignores the `-namespace` flag, and its default merge mode takes over nodes with the same names instead of adding new ones. With `--namespace`, bmaya imports the FBX into that namespace in add mode, then puts the current namespace and the import mode back. Without it, an FBX import behaves as Maya's own.
+`bmaya file import FILE` adds a `.ma`, `.mb`, `.fbx` or `.obj` file to the scene (glTF: see below) and lists its new top nodes in `imported`. Maya cannot undo it and forgets the steps before it; to go back, delete those nodes. It loads the FBX plug-in when needed. `--namespace NS` puts every node it brings under `NS:`; when the scene has `NS` already, also as a namespace left behind by locked nodes after `file new`, it takes `NS1`, `NS2`, as Maya does, and `namespace` in the result is the one used. For FBX this matters twice: Maya's FBX importer ignores the `-namespace` flag, and its default merge mode takes over nodes with the same names instead of adding new ones. With `--namespace`, bmaya imports the FBX into that namespace in add mode, then puts the current namespace and the import mode back. Without it, an FBX import behaves as Maya's own.
 
 ## Mesh data file
 

@@ -96,24 +96,77 @@ def check_joints_aside() -> str:
         told = [line for line in bound["issues"] if "--check pelvis" in line]
         assert len(told) == 1 and "outside the body" in told[0], bound["issues"]
         cmds.undo()
-        do_what_it_says(whole)
+        assert "--mend" in whole["next"] and "9 joints" in whole["next"], whole["next"]
     return f"{len(FINGERS)} finger joints 2 cm aside, each with its place"
 
 
-def do_what_it_says(reply: dict[str, Any]) -> None:
-    """The command of `next` moves the worst joint, and it alone, to its place."""
-    script = reply["next"].partition('bmaya exec "')[2].partition('"`')[0]
-    row = reply["worst"]["items"][0]
-    kids = cmds.listRelatives(row["joint"], children=True, type="joint") or []
-    before = [cmds.xform(kid, query=True, worldSpace=True, translation=True) for kid in kids]
-    cmds.undoInfo(openChunk=True)
-    exec(script, {"cmds": cmds})
-    cmds.undoInfo(closeChunk=True)
-    stands = cmds.xform(row["joint"], query=True, worldSpace=True, translation=True)
-    after = [cmds.xform(kid, query=True, worldSpace=True, translation=True) for kid in kids]
-    assert np.allclose(stands, row["to"], atol=0.001), (stands, row)
-    assert np.allclose(before, after, atol=1e-6), "the children went along"
-    cmds.undo()
+def matrices(joints: list[str]) -> np.ndarray:
+    return np.array([cmds.getAttr(joint + ".worldMatrix[0]") for joint in joints])
+
+
+def check_mend() -> str:
+    """All joints go back at once, whoever hangs below whom, and nothing else moves or turns."""
+    build(dense())
+    joints = cmds.ls(type="joint")
+    good = matrices(joints)
+    picked = ["index_01_l", "index_02_l", "shin_l", "lowerarm_r"]
+    for unit, scale in (("cm", 1.0), ("m", 0.01)):
+        cmds.currentUnit(linear=unit)
+        try:
+            with aside(picked, [0.0, 0.0, 2.0 * scale]):
+                wrong = matrices(joints)
+                reply = call("mend_joints", name="body", root="pelvis")
+                moved = [row["joint"] for row in reply["moved"]["items"]]
+                assert sorted(moved) == sorted(picked), reply
+                assert reply["issues"] == [] and "--bind pelvis" in reply["next"], reply
+                gap = np.abs(matrices(joints) - good).max()
+                assert gap < 0.02, f"off by {gap}"
+                cmds.undo()
+                assert np.allclose(matrices(joints), wrong, atol=1e-9), "undo left something"
+        finally:
+            cmds.currentUnit(linear="cm")
+    assert call("mend_joints", name="body")["moved"]["total"] == 0
+    return f"{len(picked)} joints back within {gap:.3f} cm"
+
+
+def check_mend_refuses() -> str:
+    build(dense())
+    cmds.polyCube(name="glove")
+    with aside(["index_02_l"], [0.0, 0.0, 2.0]):
+        stood = matrices(cmds.ls(type="joint"))
+        cmds.setKeyframe("index_03_l", attribute="translateX")
+        expect_error("mend_joints", "without the animation", name="body")
+        cmds.delete(cmds.listConnections("index_03_l.translateX", type="animCurve"))
+
+        cmds.setAttr("index_02_l.translateX", lock=True)
+        reply = call("mend_joints", name="body")
+        assert reply["moved"]["total"] == 0, reply
+        assert "locked" in reply["skipped"]["items"][0]["why"] and "skipped" in reply["next"]
+        cmds.setAttr("index_02_l.translateX", lock=False)
+
+        cmds.skinCluster("index_02_l", "glove", toSelectedBones=True, name="glove_skin")
+        expect_error("mend_joints", "'glove', edit=True, unbind=True", name="body")
+        cmds.skinCluster("glove", edit=True, unbind=True)
+        assert np.allclose(matrices(cmds.ls(type="joint")), stood), "a refusal moved something"
+
+        call("bind_skin", name="body", root="pelvis")
+        expect_error("mend_joints", "'body', edit=True, unbind=True", name="body")
+        assert "--rebind --keep-shape" in call("check_skin", name="body")["next"]
+    return "keys, a lock and a skin"
+
+
+def check_picture_shows_every_place() -> str:
+    build(dense())
+    with aside(["index_02_l", "lowerarm_r"], [0.0, 0.0, 3.0]):
+        one = check(image=True, max_size=900)
+    assert sorted(one["pictured"]) == ["index_02_l", "lowerarm_r"], one["pictured"]
+    assert len(one["views"]) == 2, one["views"]
+    # The step goes along z, which the front view does not see.
+    assert all("front" not in views and "persp" in views for views in one["views"]), one["views"]
+    tile = one["width"] // 3
+    assert 2 * tile < one["height"] < 3 * tile, (one["width"], one["height"])
+    os.remove(one["path"])
+    return f"{one['width']}x{one['height']} for two places"
 
 
 def check_few_loops() -> str:
@@ -182,6 +235,9 @@ def check_what_is_no_body() -> str:
 CHECKS = [
     ("check_skin", check_good_body),
     ("check_skin joints", check_joints_aside),
+    ("mend_joints", check_mend),
+    ("mend_joints refuses", check_mend_refuses),
+    ("check_skin picture", check_picture_shows_every_place),
     ("check_skin loops", check_few_loops),
     ("check_skin faults", check_other_faults),
     ("check_skin skinned", check_skinned_body),

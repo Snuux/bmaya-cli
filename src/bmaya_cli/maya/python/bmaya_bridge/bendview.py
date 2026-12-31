@@ -43,6 +43,8 @@ AROUND_HOT = 1.25
 APART = 0.4
 """Bones this share of a close-up away from each other are told apart easily."""
 BENT = 0.2
+WORTH_A_LOOK = 0.5
+"""A second place of a pose is shown when it comes this near to what is usual."""
 NEARBY = 1.3
 
 
@@ -150,6 +152,30 @@ def pick_shots(rows: list[dict[str, Any]], limit: int) -> list[Shot]:
 
     poses = list(dict.fromkeys(shot.pose for shot in shots))
     return sorted(shots, key=lambda shot: (poses.index(shot.pose), shot.rows[0]))
+
+
+def shots_of(
+    rows: list[dict[str, Any]], by_pose: dict[str, list[dict[str, Any]]], limit: int
+) -> tuple[list[dict[str, Any]], list[Shot]]:
+    """Close-ups for poses that are given: the places each is hardest on, in `by_pose` the worst
+    first. Returns the rows with those added that are no trouble of the list: worse than usual in
+    another pose, or in none."""
+    rows = list(rows)
+    index_of = {
+        (row["place"], row["issue"], row["pose"]): at
+        for at, row in enumerate(rows)
+        if row["score"] > 1.0
+    }
+    shots = []
+    for pose, hardest in by_pose.items():
+        more = hardest[1 : max(limit // len(by_pose), 1)]
+        for row in [*hardest[:1], *(row for row in more if row["score"] >= WORTH_A_LOOK)]:
+            key = (row["place"], row["issue"], pose)
+            if key not in index_of:
+                index_of[key] = len(rows)
+                rows.append(row)
+            shots.append(Shot(row["place"], pose, [index_of[key]]))
+    return rows, shots
 
 
 def eye_from(toward: np.ndarray, up: np.ndarray, front: np.ndarray) -> Eye:

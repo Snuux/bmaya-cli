@@ -193,3 +193,22 @@ def test_close_ups_go_to_different_places_first() -> None:
 def test_a_good_skin_has_no_needless_close_ups() -> None:
     rows = [trouble_row("hip_r", "squat", 0.9), trouble_row("hip_r", "arm_up", 0.7)]
     assert [shot.rows for shot in bendview.pick_shots(rows, 4)] == [[0]]
+
+
+def test_named_poses_each_get_their_hardest_places() -> None:
+    def row(place: str, pose: str, score: float) -> dict[str, Any]:
+        return {**trouble_row(place, pose, score), "issue": "thin"}
+
+    listed = [row("knee_l", "squat", 2.0), row("hip_l", "arm_up", 0.9)]
+    squat = [row("knee_l", "squat", 2.0), row("hip_l", "squat", 0.6), row("spine", "squat", 0.1)]
+    up = [row("hip_l", "arm_up", 0.9), row("spine", "arm_up", 0.2)]
+    rows, shots = bendview.shots_of(listed, {"arm_up": up, "squat": squat}, 4)
+    assert [(shot.pose, shot.place) for shot in shots] == [
+        ("arm_up", "hip_l"),
+        ("squat", "knee_l"),
+        ("squat", "hip_l"),
+    ]
+    # Only what is worse than usual goes by its number in the list.
+    assert [shot.rows for shot in shots] == [[2], [0], [3]]
+    assert rows[:2] == listed
+    assert len(bendview.shots_of(listed, {"squat": squat}, 4)[1]) == 2

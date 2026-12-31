@@ -32,6 +32,7 @@ WINDOW_STOP_WAIT = 60.0
 STOP_POLL = 0.2
 SHOTS_DIR = "shots"
 SHOTS_KEPT = 30
+SHEET_POSES = 4
 
 OLD_MODULE_HINT = (
     "The Maya module is older than this bmaya: run `bmaya install` and restart that Maya."
@@ -990,7 +991,7 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     others = (args.bind, args.skip, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
     if editing or any(others):
         raise usage(
-            "--bend takes only --role, --save, --against, --over, --limit, -o and --size.",
+            "--bend takes only --role, --save, --against, --over, --limit, -o, --poses, --size.",
             f"Edit the weights in a call of their own, then: bmaya skin {name} --bend",
         )
     if len(args.names) > 1:
@@ -998,20 +999,28 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     if args.size and not args.output:
         raise usage("--size goes with -o.", f"bmaya skin {name} --bend -o bends.png --size 2880")
     if args.over:
-        if args.save or args.against or args.output:
+        if args.save or args.against or args.output or args.poses:
             raise usage(
-                "--over does not go with --save, --against and -o.",
+                "--over does not go with --save, --against, --poses and -o.",
                 f"bmaya skin {name} --bend --over {args.over}",
             )
         if not args.names:
             raise usage("--over needs the clothes named.", "bmaya skin shirt --bend --over body")
         params = {"name": name, "over": args.over, "role": args.role, "limit": args.limit}
         return forward(args, "check_clothes", params)
+    if args.poses and not args.output:
+        raise usage(
+            "--poses says what the sheet shows and goes with -o; all poses are measured anyway.",
+            f"bmaya skin {name} --bend --poses {args.poses} -o poses.png",
+        )
+    if len(args.poses.split(",")) > SHEET_POSES:
+        raise usage("One sheet has room for four poses.", "Make a second sheet for the rest.")
     params = {
         "name": "".join(args.names),
         "role": args.role,
         "save": absolute(args.save) if args.save else "",
         "against": absolute(args.against) if args.against else "",
+        "poses": args.poses,
         "limit": args.limit,
         "image": bool(args.output),
         "max_size": args.size,
@@ -1025,19 +1034,21 @@ def skin_check(args: argparse.Namespace, name: str, editing: bool) -> int:
     others += (args.fold, args.width, args.inside, args.shift)
     if editing or any(others):
         raise usage(
-            "--check takes only --skip, --role, --limit and -o.",
+            "--check takes only --mend, --skip, --role, --limit and -o.",
             f"Check first, then bind in a call of its own: bmaya skin {name} --bind ROOT",
         )
     if len(args.names) != 1:
         raise usage("--check looks at one mesh.", "Name it: bmaya skin body --check hips")
-    params = {
-        "name": name,
-        "root": args.check,
-        "skip": args.skip,
-        "role": args.role,
-        "limit": args.limit,
-        "image": bool(args.output),
-    }
+    params = {"name": name, "root": args.check, "skip": args.skip, "role": args.role}
+    if args.mend:
+        if args.output or args.limit:
+            raise usage(
+                "--mend takes only --skip and --role.",
+                f"See the joints before or after it: bmaya skin {name} --check {args.check} "
+                "-o joints.png",
+            )
+        return forward(args, "mend_joints", params)
+    params = {**params, "limit": args.limit, "image": bool(args.output)}
     return forward_image(args, "check_skin", params)
 
 
@@ -1072,6 +1083,13 @@ def cmd_skin(args: argparse.Namespace) -> int:
     others += [args.rename, args.max, args.role, args.against, args.output, args.bones, args.grow]
     others += [args.pin, args.width, args.inside, args.shift, args.check, args.hard, args.over]
     others.append(editing)
+    if args.poses and not args.bend:
+        raise usage(
+            "--poses goes with --bend -o.",
+            f"bmaya skin {name} --bend --poses squat,elbow_140 -o poses.png",
+        )
+    if args.mend and not args.check:
+        raise usage("--mend goes with --check.", f"bmaya skin {name} --check ROOT --mend")
     if args.replay:
         return skin_replay(
             args, name, [*others, args.free, args.bind, args.fix, args.fold, args.helpers]

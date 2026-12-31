@@ -107,7 +107,17 @@ def test_triangles_without_loops_are_a_note_and_no_trouble() -> None:
     ]
     found, notes = check(sample, faces)
     assert found == []
-    assert len(notes) == 1 and "no closed edge loops" in notes[0]
+    assert len(notes) == 1 and notes[0].startswith("few vertices to bend at index_0"), notes
+    assert "a triangulated mesh has none" in notes[0]
+
+
+def test_quads_without_loops_are_not_called_a_scan() -> None:
+    """Every other quad across a finger is cut aslant: four edges on every face, and no loop."""
+    sample = body_sample.body()
+    bench = Bench(body_sample.roles(sample), sample.points, faces_of(sample))
+    said = bench.coarse(["index_02_l"], 1.0)
+    assert "as little as 1 row across" in said and "the quads run in none there" in said
+    assert "scan" not in said and "triang" not in said
 
 
 def test_two_joints_in_one_place(dense: Sample) -> None:
