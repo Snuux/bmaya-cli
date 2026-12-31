@@ -46,6 +46,30 @@ def test_a_target_without_changes_gives_the_base_back() -> None:
     assert np.array_equal(lay(net, Surface(net.mesh), morph=True).points, net.points)
 
 
+def test_an_open_eye_shuts_onto_the_shut_eye_of_a_morph() -> None:
+    """The skin nearest to an open upper lid is the lid above it: left to that the eye stays open,
+    and the rest of its rim lies on the target already."""
+
+    def eye(count: int) -> Net:
+        net = sheet(count)
+        middles = net.points[net.indices.reshape(-1, 4)].mean(axis=1)
+        hole = (np.abs(middles[:, 0]) < 0.25) & (np.abs(middles[:, 1]) < 0.125)
+        quads = net.indices.reshape(-1, 4)[~hole]
+        used, corners = np.unique(quads, return_inverse=True)
+        return Net.of(net.points[used], np.full(len(quads), 4), corners.ravel())
+
+    def shut(p: Points) -> Points:
+        down = 0.24 * np.clip((0.5 - p[:, 1]) / 0.375, 0, 1) * (p[:, 1] > 0.12)
+        down *= np.clip((0.25 - np.abs(p[:, 0])) / 0.0625, 0, 1)
+        return p + down[:, None] * [0, -1, 0.4]
+
+    net, fine = eye(16), eye(48)
+    target = Surface(Mesh(shut(fine.points), fine.mesh.triangles))
+    lid = np.isclose(net.points[:, 1], 0.125) & (np.abs(net.points[:, 0]) < 0.1)
+    laid = lay(net, target, morph=True).points
+    assert np.abs(laid - shut(net.points))[lid, 1:].max() < 0.02
+
+
 def turned(points: Points, degrees: float) -> Points:
     c, s = np.cos(np.radians(degrees)), np.sin(np.radians(degrees))
     return points @ np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
