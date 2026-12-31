@@ -49,6 +49,10 @@ NEAREST = 12
 WORST_SKIN = 0.03
 WORST_EDGES = 0.02
 SHORT_EDGE = 0.25
+# Shares of the size of the mesh: joints this near stand in one place, and the skull is at least
+# this high over its joint.
+SAME_PLACE = 1e-5
+LEAST_SKULL = 0.005
 SHOWN = 8
 
 
@@ -77,13 +81,19 @@ class Cell(NamedTuple):
     worst: dict[str, list[int]]
 
 
+def size_of(points: np.ndarray) -> float:
+    """The diagonal of the box round the points."""
+    return float(np.linalg.norm(np.ptp(points, axis=0)))
+
+
 def segments_of(body: Body, points: np.ndarray) -> list[Segment]:
     at = np.array([joint.at for joint in body.joints])
     roles = body.roles
+    size = size_of(points)
     found: list[Segment] = []
 
     def link(start: int, end: int, near: str, far: str) -> None:
-        if np.linalg.norm(at[end] - at[start]) > 1e-3:
+        if np.linalg.norm(at[end] - at[start]) > SAME_PLACE * size:
             found.append(Segment(start, end, at[end], (near, far)))
 
     def tip(start: int, before: int, place: str) -> None:
@@ -130,7 +140,8 @@ def segments_of(body: Body, points: np.ndarray) -> list[Segment]:
         link(start, end, "neck", "neck")
     if body.neck:
         head = body.neck[-1]
-        top = max(float((points @ body.up).max() - at[head] @ body.up), 1.0)
+        over = float((points @ body.up).max() - at[head] @ body.up)
+        top = max(over, LEAST_SKULL * size)
         found.append(Segment(head, -1, at[head] + 0.8 * top * body.up, ("neck", "neck")))
     return found
 
@@ -214,6 +225,7 @@ class Skin:
     ) -> None:
         self.body = body
         self.points = points
+        self.same = SAME_PLACE * size_of(points)
         self.triangles = triangles_of(counts, corners)
         self.normals, self.areas = normals_of(points, self.triangles)
         whole = Rims(self.triangles, len(points)).volume(points)
@@ -345,8 +357,8 @@ class Skin:
                 index
                 for index, segment in enumerate(self.segments)
                 if place in segment.places
-                or np.allclose(segment.tip, centre)
-                or np.allclose(self.body.joints[segment.start].at, centre)
+                or np.linalg.norm(segment.tip - centre) < self.same
+                or np.linalg.norm(self.body.joints[segment.start].at - centre) < self.same
             }
             own = np.isin(self.home, list(ends))
             gaps = np.linalg.norm(self.points - centre, axis=1)
@@ -368,7 +380,7 @@ class Skin:
                 ends = [
                     (a, b) for a in (starts[index], segment.tip) for b in (starts[other], there.tip)
                 ]
-                if other != index and any(np.linalg.norm(a - b) < 1e-3 for a, b in ends):
+                if other != index and any(np.linalg.norm(a - b) < self.same for a, b in ends):
                     near.append(other)
             found.append(near)
         return found

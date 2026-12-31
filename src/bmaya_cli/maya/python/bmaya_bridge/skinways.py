@@ -6,7 +6,11 @@ from __future__ import annotations
 import numpy as np
 
 CHUNK = 48
-SHORTEST = 1e-6
+# A way through an edge or a vertex meets every triangle round it, or none by rounding, so all
+# of them count, as one meeting. Shares of the triangle, of the way and of a right angle.
+RIM = 1e-4
+TOGETHER = 1e-4
+ALONG_FACE = 1e-6
 
 
 def leaves_body(
@@ -25,6 +29,8 @@ def leaves_body(
     low, high = corners.min(axis=1), corners.max(axis=1)
     starts = points[verts]
     middles = (starts + ends) / 2
+    room = RIM * float((high - low).max())
+    low, high = low - room, high + room
 
     # ways that lie close together meet few triangles, and half of a group only some of its own
     groups = [(np.arange(len(verts)), np.arange(len(triangles)))]
@@ -69,9 +75,12 @@ def under_zero(count: int, one: np.ndarray, along: np.ndarray, signs: np.ndarray
     """Whether a way was out more often than in: going out of a leg that stands in the hips, it
     is still in the hips."""
     out = np.zeros(count, bool)
-    order = np.lexsort((along, one))
-    one, depth = one[order], np.cumsum(signs[order])
     if len(one):
+        order = np.lexsort((along, one))
+        one, along = one[order], along[order]
+        fresh = np.r_[True, (one[1:] != one[:-1]) | (np.diff(along) > TOGETHER)]
+        once = np.sign(np.add.reduceat(signs[order], np.flatnonzero(fresh)))
+        one, depth = one[fresh], np.cumsum(once)
         first = np.flatnonzero(np.r_[True, one[1:] != one[:-1]])
         before = np.repeat(np.r_[0, depth[first[1:] - 1]], np.diff(np.r_[first, len(one)]))
         out[one[depth < before]] = True
@@ -95,10 +104,11 @@ def hits(
     offset = starts[one] - first
     over = np.cross(way, other)
     size = np.einsum("ni,ni->n", side, over)
-    size[abs(size) < 1e-12] = np.inf
+    whole = np.linalg.norm(way, axis=1) * np.linalg.norm(np.cross(side, other), axis=1)
+    size[abs(size) <= ALONG_FACE * whole] = np.inf
     turn = np.cross(offset, side)
     u = np.einsum("ni,ni->n", offset, over) / size
     v = np.einsum("ni,ni->n", way, turn) / size
     along = np.einsum("ni,ni->n", other, turn) / size
-    hit = (u >= 0) & (v >= 0) & (u + v <= 1) & (along > SHORTEST) & (along < 1)
+    hit = (u >= -RIM) & (v >= -RIM) & (u + v <= 1 + RIM) & (along > TOGETHER) & (along < 1)
     return one[hit], along[hit]
