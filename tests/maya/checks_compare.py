@@ -156,9 +156,24 @@ def check_compare_fit() -> str:
     return "--fit frames the place of the first on both sides and the overlay"
 
 
+def check_zone_near_a_vertex() -> str:
+    from bmaya_bridge import zonespec
+    from bmaya_bridge.handlers import _zone
+
+    made = ball("zone_ball")
+    try:
+        shape = cmds.listRelatives(made, shapes=True, fullPath=True)[0]
+        picked = _zone.vertices(shape, zonespec.parse(f"near:{made}.vtx[57]:0.01"))
+        assert picked == [57], picked
+    finally:
+        cmds.delete(made)
+    return "a ball around a vertex is centred on it, not on the object"
+
+
 CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("compare clay", check_compare_clay),
     ("compare zebra breaks", check_compare_zebra_breaks),
     ("compare mark styles", check_compare_mark),
     ("compare fit", check_compare_fit),
+    ("zone near vertex", check_zone_near_a_vertex),
 ]

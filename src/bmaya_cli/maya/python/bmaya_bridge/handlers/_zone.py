@@ -41,9 +41,17 @@ def joint_vertices(shape: str, zone: Zone) -> set[int]:
     }
 
 
+def center_of(node: str) -> list[float]:
+    if "." not in node:
+        return cmds.xform(node, query=True, worldSpace=True, rotatePivot=True)
+    # rotatePivot of a component is the pivot of its transform.
+    flat = cmds.xform(node, query=True, worldSpace=True, translation=True)
+    return [sum(flat[axis::3]) / len(flat[axis::3]) for axis in range(3)]
+
+
 def near_vertices(shape: str, zone: Zone) -> set[int]:
     node = node_path(zone.node)
-    center = cmds.xform(node, query=True, worldSpace=True, rotatePivot=True)
+    center = center_of(node)
     scale = unit_per_cm()
     points = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)
     reach = zone.radius * zone.radius
