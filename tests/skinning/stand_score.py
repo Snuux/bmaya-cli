@@ -50,6 +50,8 @@ class Case:
     """Helper joints: the joint each one follows and the share of its turn it takes."""
     cloth: Mask | None = None
     """The vertices that lie over the skin of the same mesh."""
+    apart: bool = False
+    """The clothes are a mesh of their own, put here beside the body to be judged with it."""
     ready: dict[str, Weights] = field(default_factory=dict)
     """Weights that do not come from our code, by method."""
     goals: tuple[Goal, ...] = ()
@@ -96,6 +98,8 @@ HELD = 0.1
 """Skin with this much of its weight on such joints is counted."""
 TORN = 3.0
 """An edge this many times longer than at rest is a hole in the look of the skin."""
+LOOKS = 4.0
+"""How many centimeters a turn of the skin by a radian counts for."""
 MIDDLE = 0.02
 """Closer to the middle plane than this share of the height, skin and joints have no side."""
 
@@ -152,8 +156,7 @@ class Layers:
     def __init__(self, case: Case, cloth: Mask) -> None:
         self.cloth = np.flatnonzero(cloth)
         self.triangles = case.skin.triangles[~cloth[case.skin.triangles].any(axis=1)]
-        middles = case.points[self.triangles].mean(axis=1)
-        self.over = cKDTree(middles).query(case.points[self.cloth])[1]
+        self.over = nearest_middle(case, self.triangles, self.cloth)
         self.rest = self.height(case.points)
         self.under = np.zeros(len(self.cloth), dtype=bool)
 
@@ -164,6 +167,22 @@ class Layers:
 
     def look(self, posed: Points) -> None:
         self.under |= (self.height(posed) < 0.0) & (self.rest > 0.0)
+
+
+def nearest_middle(case: Case, triangles: Index, cloth: Index) -> Index:
+    """The triangle of the skin under each vertex of the cloth. Baggy trousers of legs that stand
+    together reach the other leg, so there the skin has to look the same way too."""
+    middles = case.points[triangles].mean(axis=1)
+    if not case.apart:
+        return cKDTree(middles).query(case.points[cloth])[1]
+    skin = bendcheck.normals_of(case.points, triangles)[0]
+    sides, sizes = bendcheck.normals_of(case.points, case.skin.triangles)
+    looks = np.zeros_like(case.points)
+    for corner in range(3):
+        np.add.at(looks, case.skin.triangles[:, corner], sides * sizes[:, None])
+    looks /= np.linalg.norm(looks, axis=1, keepdims=True).clip(1e-12)
+    asked = np.c_[case.points[cloth], LOOKS * looks[cloth]]
+    return cKDTree(np.c_[middles, LOOKS * skin]).query(asked)[1]
 
 
 def worst_places(cells: list[bendcheck.Cell]) -> dict[str, Worst]:

@@ -55,6 +55,7 @@ from bmaya_bridge.skinmemory import AUTO, Step
 if TYPE_CHECKING:
     from bmaya_bridge.skinning.binding import Bound
     from bmaya_bridge.skinning.bones import Skeleton
+    from bmaya_bridge.skinning.clothed import Clothed
 
 VERTS_NAMED = 10
 DRIVEN_NAMED = 3
@@ -72,13 +73,14 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
         root = display_name(joints[0])
     step = Step.of("bind_skin", {**params, "root": root or AUTO})
     skipped = spare | to_skip(joints, spare, split_names(text_param(params, "skip")))
-    _scipy.load(("skinning.binding",), "bmaya skin --bind")
+    _scipy.load(("skinning.clothed",), "bmaya skin --bind")
 
     began = time.perf_counter()
     kept = _keep.before_bind(name, cluster, shape, text_param(params, "free"))
     points, own = at_bind(name, shape, cluster, joints, skipped)
     skeleton, doubles, rest = skeleton_of(joints, own, skipped, points)
-    bound = solve(name, shape, points, skeleton, most)
+    solved = solve(name, shape, points, skeleton, most)
+    bound = solved.bound
     seconds = time.perf_counter() - began
     seen = _bindcheck.look(shape, joints, rest, skipped, points)
 
@@ -107,6 +109,7 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
             "skin": cluster,
             "changed": sum(map(skinweights.differs, before, rows)),
             "after": {"influences": len(working), "most_per_vertex": found.most},
+            **clothes_told(solved),
             **left_out(bound, skeleton, doubles),
             **({"by_hand": by_hand} if by_hand else {}),
             "seconds": rnd(seconds, 1),
@@ -258,15 +261,15 @@ def places_of(matrices: list[om.MMatrix]) -> np.ndarray:
     return np.array([[matrix.getElement(3, axis) for axis in range(3)] for matrix in matrices])
 
 
-def solve(name: str, shape: str, points: np.ndarray, skeleton: Skeleton, most: int) -> Bound:
-    from bmaya_bridge.skinning import binding, volume
+def solve(name: str, shape: str, points: np.ndarray, skeleton: Skeleton, most: int) -> Clothed:
+    from bmaya_bridge.skinning import binding, clothed, volume
     from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons
 
     counts, corners = om.MFnMesh(dag_path(shape)).getVertices()
     mesh = Mesh.of(points, triangulate_polygons(list(counts), list(corners)))
     clothes = f"For clothes over a skinned body: bmaya skin {name} --copy-from BODY."
     try:
-        return binding.bind(mesh, skeleton, most)
+        return clothed.bind(mesh, skeleton, most)
     except volume.NoInside:
         raise BridgeError(
             f"'{name}' has no inside: it is a flat sheet or has very thin walls.", hint=clothes
@@ -285,6 +288,16 @@ def rows_of(weights: np.ndarray, joints: list[str]) -> list[skinweights.Row]:
     for vertex, joint in zip(*np.nonzero(weights > skinweights.NO_WEIGHT), strict=True):
         rows[vertex][names[joint]] = float(weights[vertex, joint])
     return rows
+
+
+def clothes_told(solved: Clothed) -> dict[str, Any]:
+    """Clothes joined with the body in one mesh; they took their weights from its skin."""
+    if not len(solved.cloth):
+        return {}
+    out: dict[str, Any] = {"verts": len(solved.cloth), "first": int(solved.cloth[0])}
+    if solved.hard:
+        out["hard_pieces"] = solved.hard
+    return {"clothes": out}
 
 
 def left_out(bound: Bound, skeleton: Skeleton, doubles: dict[int, int]) -> dict[str, Any]:

@@ -112,7 +112,7 @@ How the weights are made:
 `--skip weapon_r,eye_l` names joints inside the body that must hold nothing; the joint above takes their flesh. `--max N` allows N influences per vertex (default 4).
 
 What it does not do:
-- Clothes in a mesh of their own: a shirt has no inside. Bind the body, then `--copy-from BODY`. Clothes combined into one mesh with a whole body are fine: the skin under them gets its own weights, and the cloth goes with the flesh it is nearest to.
+- Clothes in a mesh of their own: a shirt has no inside. Bind the body, then `--copy-from BODY`. Clothes combined into one mesh with a whole body are fine: the body is bound as if it were bare, and the clothes take their weights from its skin the way `--copy-from` does. The reply counts them in `clothes` (`verts`, the `first` one, `hard_pieces`).
 - Weights for twist and other helper joints.
 - A piece whose faces look inwards while the rest of the mesh is right: its vertices come back as `unreached`. Reverse its normals first. A mesh that is inside out as a whole is fine.
 - A part that runs deep through another part of the same piece is taken for a hole there, and a bone in it is reported as `outside`. Hands that only touch or dip into the hips are fine.
@@ -130,7 +130,8 @@ Every edit is one undo step in your own undo chunk (`bmaya undo` takes it back),
 | Flag | Does |
 |---|---|
 | `--load FILE` | Sets the weights from a file. |
-| `--copy-from SRC` | Each vertex takes the weights of the closest point on SRC's surface, blended across that triangle. |
+| `--copy-from SRC` | Each vertex takes the weights of SRC's skin under it: for clothes on a body and for a remeshed copy. See below. |
+| `--hard WHICH` | With `--copy-from`: the pieces that move as one. `auto` (default), `none`, `all`, or `vtx:12,300`. |
 | `--mirror AXIS` | With `--copy-from`: SRC's mirror image. Alone: one half of the mesh onto the other. |
 | `--prune [MIN]` | Drops weights under MIN (default 0.01). A vertex keeps its biggest weight. |
 | `--max N` | With an edit: keeps the N biggest weights per vertex. |
@@ -140,7 +141,11 @@ The steps run in that order. The vertices an edit sets are always normalized; `-
 
 **A mesh with no skin** is bound by `--load` and `--copy-from` to the joints the weights name. The cluster is called `<mesh>_skin`, with `maximumInfluences` set to `--max` or 4. The reply says `bound`. Joints that the weights name but the cluster lacks are added with zero weight and listed in `added`.
 
-**Copying** reads SRC at its bind pose: the cluster's input mesh, not the deformed one. The skeleton may stand in any pose while you copy onto a skinned mesh. For a mesh without a skin, its points as they are now are matched against SRC's bind pose. The copy is therefore refused while SRC's skeleton is posed: the new mesh would be bound in another pose. On a remeshed copy the result matches Maya's `copySkinWeights` with closest point and name association to 1e-6. Vertices farther from SRC than 5% of its size are counted in `far`: the meshes may not line up.
+**Copying** reads SRC at its bind pose: the cluster's input mesh, not the deformed one. The skeleton may stand in any pose while you copy onto a skinned mesh. For a mesh without a skin, its points as they are now are matched against SRC's bind pose. The copy is therefore refused while SRC's skeleton is posed: the new mesh would be bound in another pose. On a remeshed copy the result matches Maya's `copySkinWeights` with closest point and name association to 1e-6. A mesh that does not overlap SRC is refused.
+
+On clothes the closest point is often the wrong one: between legs that stand together it is the other leg, under an arm the ribs, and the cloth tears into webs when the limbs part. So a vertex takes the weights of the skin only where the skin is near (5% of SRC's size) and looks the same way. Everywhere else, and where the cloth spans an armpit or the crotch, the weights go on smoothly along the cloth from the vertices that were sure. The lining of thick cloth gets the weights of its outer side. `verts` counts them: `from_skin`, `along_cloth`, `lining`, `hard`.
+
+Small closed pieces, like buttons and buckles, get one set of weights each, that of the cloth they lie on, so they do not bend. `hard` lists them with a vertex, the size and the joints. `--hard vtx:12,300` makes exactly the pieces that hold these vertices hard, `--hard all` every piece of the mesh (armour), `--hard none` lets everything bend.
 
 **Mirroring** reflects positions across the plane through 0 on the axis (`x=12.5` moves the plane), the plane that `mirrorJoint` uses. Joints pair by name:
 - the tokens `l`, `r`, `left`, `right`, `lf`, `rt` in any case, between `_ . : - |` or spaces (`hand_l`, `L_hand`, `Bip01 L Hand`);
@@ -214,6 +219,19 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights: not for weights painted by hand.
 
 `score` puts the measures on one scale: 1 is what the hand-made skins of three bodies come to in that place on average (`usual`), 2 is twice as bad. Single places of those three score up to 3, so a high score says where to look first and is no verdict. For a verdict compare with your own `before.json`.
+
+### The body under its clothes
+
+`bmaya skin SHIRT --bend --over BODY` puts BODY into the same poses and names where it comes through SHIRT. Both have to hang on the same skeleton. Only what somebody could see is told: a crease that the clothes themselves cover, or skin under a second garment, goes into `note`.
+
+| Key | Means |
+|---|---|
+| `worst` | One row per place, the deepest first: `place` and `spot` as in `--bend`, the `pose`, the `depth` in scene units, the vertices of the `body` that came out and of the `cloth` that sank (`cloth_near`: the cloth over them, when none sank), and the other poses in `also_in`. |
+| `at_rest` | Vertices that are through at the bind pose already. They are not in `worst`: move that cloth out first. |
+| `watched` | How many vertices of the body lie under the cloth, and of the cloth over the skin. |
+| `next` | Shallow places lie too close: delete the skin that is always covered, or move the cloth out before the skin. The move helps where the skin swells; in a crease cloth that stands farther off only folds deeper. Deep ones have weights that do not match the body: `--copy-from BODY` again, or `--fix vtx:...` with the vertices at hand, and `--free` when they were painted by hand. |
+
+In a game the skin that clothes always cover is usually deleted; that mends every place at once.
 
 ### Joints it does not know
 

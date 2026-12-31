@@ -988,13 +988,23 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     others = (args.bind, args.skip, args.rebind, args.keep_shape, args.verts, args.max, args.rename)
     if editing or any(others):
         raise usage(
-            "--bend takes only --role, --save, --against, --limit, -o and --size.",
+            "--bend takes only --role, --save, --against, --over, --limit, -o and --size.",
             f"Edit the weights in a call of their own, then: bmaya skin {name} --bend",
         )
     if len(args.names) > 1:
         raise usage("--bend measures one mesh.", f"Name it: bmaya skin {name} --bend")
     if args.size and not args.output:
         raise usage("--size goes with -o.", f"bmaya skin {name} --bend -o bends.png --size 2880")
+    if args.over:
+        if args.save or args.against or args.output:
+            raise usage(
+                "--over does not go with --save, --against and -o.",
+                f"bmaya skin {name} --bend --over {args.over}",
+            )
+        if not args.names:
+            raise usage("--over needs the clothes named.", "bmaya skin shirt --bend --over body")
+        params = {"name": name, "over": args.over, "role": args.role, "limit": args.limit}
+        return forward(args, "check_clothes", params)
     params = {
         "name": "".join(args.names),
         "role": args.role,
@@ -1034,11 +1044,16 @@ def cmd_skin(args: argparse.Namespace) -> int:
     name = args.names[0] if args.names else "MESH"
     others = [args.verts, args.limit, args.save, args.rebind, args.keep_shape, args.skip, args.bend]
     others += [args.rename, args.max, args.role, args.against, args.output, args.bones, args.grow]
-    others += [args.pin, args.width, args.inside, args.shift, args.check, editing]
+    others += [args.pin, args.width, args.inside, args.shift, args.check, args.hard, args.over]
+    others.append(editing)
     if args.replay:
         return skin_replay(args, name, [*others, args.free, args.bind, args.fix, args.fold])
     if args.free and not (args.bind or args.fix or args.fold):
         return skin_free(args, name, others)
+    if args.hard and not args.copy_from:
+        raise usage("--hard goes with --copy-from.", f"bmaya skin {name} --copy-from BODY")
+    if args.over and not args.bend:
+        raise usage("--over goes with --bend.", f"bmaya skin {name} --bend --over {args.over}")
     if args.check:
         return skin_check(args, name, editing)
     if args.fold or args.width or args.inside or args.shift:
@@ -1103,6 +1118,7 @@ def cmd_skin(args: argparse.Namespace) -> int:
             "name": name,
             "load": absolute(args.load) if args.load else "",
             "copy_from": args.copy_from,
+            "hard": args.hard,
             "mirror": args.mirror,
             "rename": args.rename,
             "prune": args.prune,

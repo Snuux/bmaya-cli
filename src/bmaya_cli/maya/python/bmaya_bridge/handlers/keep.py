@@ -7,19 +7,27 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
+import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
 from bmaya_bridge import skincarry, skinmemory, skinweights
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _keep
+from bmaya_bridge.handlers import _dress, _keep, _scipy
 from bmaya_bridge.handlers._common import (
+    dag_path,
     few,
     select_only,
     text_param,
 )
 from bmaya_bridge.handlers._keep import Kept
-from bmaya_bridge.handlers._skin import BUDGET, bind_pose, influence_names, write_undoable
+from bmaya_bridge.handlers._skin import (
+    BUDGET,
+    bind_pose,
+    clusters_of,
+    influence_names,
+    write_undoable,
+)
 from bmaya_bridge.handlers.bind import bind_skin
 from bmaya_bridge.handlers.fix import fix_skin
 from bmaya_bridge.handlers.fold import fold_skin
@@ -179,7 +187,35 @@ def moved_step(step: Step, old: Mesh, name: str, shape: str) -> Step:
             parts[index] = _keep.ids_text(np.flatnonzero(there).tolist())
         if key in params:
             params[key] = "+".join(parts)
+    if params.get("hard", "").startswith(IDS):
+        params["hard"] = moved_pieces(params["hard"], old, name, shape)
     return step._replace(params=params)
+
+
+def moved_pieces(hard: str, old: Mesh, name: str, shape: str) -> str:
+    """The pieces of --hard as whole ones, each by a vertex: the cloth under a button lies at the
+    place of the button too."""
+    _scipy.load(("skinning.worn",), "bmaya skin --copy-from")
+    from bmaya_bridge.wrapping.mesh import Mesh as Whole
+
+    clusters = clusters_of(shape)
+    if clusters:
+        new = _keep.mesh_at_bind(clusters[0], shape)
+    else:
+        spots = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)
+        new = Mesh(np.array(spots)[:, :3], _keep.triangles_of(shape))
+    mask = np.zeros(len(old.points), bool)
+    for verts in _dress.hard_pieces(hard, Whole.of(*old)) or []:
+        mask[verts] = True
+    there = skincarry.across(old, mask, new)
+    pieces = _dress.hard_pieces(_dress.ALL_HARD, Whole.of(*new)) or []
+    found = [int(verts[0]) for verts in pieces if there[verts].mean() > 0.5]
+    if not found:
+        raise BridgeError(
+            f"No piece of '{name}' lies where the pieces of --hard were.",
+            hint=f"Name them anew: bmaya skin {name} --copy-from BODY --hard vtx:12,300",
+        )
+    return _keep.ids_text(found)
 
 
 def put_back(old: Kept, old_mesh: Mesh, name: str) -> dict[str, Any]:

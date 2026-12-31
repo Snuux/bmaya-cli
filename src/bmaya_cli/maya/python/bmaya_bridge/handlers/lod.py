@@ -729,7 +729,14 @@ def make_lods(params: dict[str, Any]) -> dict[str, Any]:
         for number, (index, uuid, _) in enumerate(kept):
             path = path_of(cmds.rename(path_of(uuid), names[number]))
             if cluster:
-                skin.edit_skin({"name": path, "copy_from": source_node, "max": most[index]})
+                skin.edit_skin(
+                    {
+                        "name": path,
+                        "copy_from": source_node,
+                        "same_surface": True,
+                        "max": most[index],
+                    }
+                )
             levels.append(path)
     except Exception:
         leftover = [path for path in map(path_of, nodes) if path]

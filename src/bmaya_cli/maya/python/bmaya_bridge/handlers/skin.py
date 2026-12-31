@@ -10,7 +10,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _keep
+from bmaya_bridge.handlers import _dress, _keep
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -261,18 +261,8 @@ class Sampler:
         )
 
 
-def overlap_or_fail(points: list[om.MPoint], sampler: Sampler, what: str) -> None:
-    box = box_of(points)
-    grown = om.MBoundingBox(sampler.box)
-    reach = om.MVector(sampler.radius, sampler.radius, sampler.radius)
-    grown.expand(sampler.box.min - reach)
-    grown.expand(sampler.box.max + reach)
-    if not grown.intersects(box):
-        raise BridgeError(
-            f"{what} does not overlap the source mesh, so no vertex has weights to take.",
-            hint="Weights are copied by closest point in world space: put the meshes on top of "
-            "each other first. With --mirror check the axis and the plane.",
-        )
+def as_array(points: list[om.MPoint]) -> np.ndarray:
+    return np.array([[point.x, point.y, point.z] for point in points])
 
 
 def joint_paths(names: list[str], cluster: str) -> list[str]:
@@ -408,16 +398,28 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
             # Copies: the points of a dropped MPointArray dangle.
             current = om.MFnMesh(dag_path(shape)).getPoints(om.MSpace.kWorld)
             points = [om.MPoint(point) for point in current]
-        sampler = Sampler(source_cluster, source_shape)
         queries = [reflected(point, mirror) for point in points]
-        overlap_or_fail(queries, sampler, f"'{name}'" + (" mirrored" if mirror else ""))
+        dressed = None
+        if bool_param(params, "same_surface"):
+            sampler = Sampler(source_cluster, source_shape)
+            taken = [sampler.weights_at(point) for point in queries]
+        else:
+            spots = as_array(queries)
+            body = as_array(bind_points(source_cluster, source_shape))
+            if not _dress.overlaps(spots, body, SEARCH_SHARE):
+                raise _dress.not_over(name, mirror is not None)
+            source = (source_shape, source_cluster)
+            hard = text_param(params, "hard")
+            taken, dressed = _dress.copied_weights(
+                shape, spots, mirror is not None, source, body, hard, most
+            )
         after = []
-        for point in queries:
-            row = skinweights.renamed_row(sampler.weights_at(point), rename)
+        for row in taken:
+            row = skinweights.renamed_row(row, rename)
             after.append(skinweights.renamed_row(row, skinweights.other_side) if mirror else row)
+        if dressed:
+            result.update(_dress.told(dressed, as_array(points), after))
         result["source"] = {"mesh": display_name(transform_of(source_shape))}
-        if sampler.far:
-            result["far"] = sampler.far
     elif mirror:
         if not mirror.sign:
             raise BridgeError(
@@ -504,6 +506,11 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
         f"`bmaya views {name} --style weights --joint {top}` shows the weights, "
         "`bmaya undo` takes this edit back"
     )
+    if copy_from and mirror is None:
+        result["next"] += (
+            f"; for clothes `bmaya skin {name} --bend --over {copy_from}` names where the body "
+            "comes through them in the extreme poses"
+        )
     return result
 
 
