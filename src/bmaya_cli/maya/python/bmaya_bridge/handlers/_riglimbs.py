@@ -120,7 +120,8 @@ class Control:
 
 class Part(NamedTuple):
     """What a control does. `joints` are those that are measured, as indices into the skeleton,
-    and `limb` holds them in that order; `chains` are the limbs it moves by going somewhere."""
+    and `limb` holds them in that order; `runs` are the limbs it bends and `moved` the joints that
+    go somewhere with it, as indices into the skeleton."""
 
     kind: str
     joints: list[int]
@@ -128,6 +129,8 @@ class Part(NamedTuple):
     rest: riglimits.Pose | None
     turns: bool = False
     carried: tuple[int, int] = (-1, -1)
+    runs: tuple[list[int], ...] = ()
+    moved: frozenset[int] = frozenset()
 
 
 def read_skeleton() -> Skeleton:
@@ -386,7 +389,9 @@ class Finder:
 
     def part_of(self, control: Control, asked: bool) -> Part:
         """What the control moves. It is left where it stood. One that was `asked` for by name
-        is tested whatever it moves."""
+        is tested whatever it moves. The pose it starts from is read anew: a joint in a loop of
+        IK and a constraint does not stand where it stood for the control before."""
+        self.rest = read_pose(self.skeleton.dags)
         nudge = NUDGE * self.size
         slid, turned, moved = self.looked(control, [way(nudge) for way in control.ways().values()])
         spins = list(control.spins().values())
@@ -427,7 +432,8 @@ class Finder:
             far += [way(reach * share) for way in control.ways().values() for share in PROBES]
         late_slid, late_turned, _ = self.looked(control, far)
         joints = slid | turned | spin_slid | spin_turned | late_slid | late_turned
-        return self.measured(kind, joints, runs, bool(spin_turned), carried)
+        part = self.measured(kind, joints, runs, bool(spin_turned), carried)
+        return part._replace(moved=frozenset(moved | spin_moved))
 
     def measured(
         self,
@@ -449,4 +455,5 @@ class Finder:
         parents = [place.get(sockets.get(joint, -1), -1) for joint in joints]
         rest = riglimits.Pose(self.rest.at[joints], self.rest.axes[joints])
         chains = [[place[joint] for joint in run] for run in runs]
-        return Part(kind, joints, riglimits.limb_of(rest, parents, chains), rest, turns, carried)
+        limb = riglimits.limb_of(rest, parents, chains)
+        return Part(kind, joints, limb, rest, turns, carried, tuple(self.limbs(runs)))

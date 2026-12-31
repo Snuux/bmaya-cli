@@ -69,7 +69,8 @@ def ways_of(control: Control, part: Part, finder: Finder) -> dict[str, tuple[Way
     if part.kind == IK:
         for name, way in control.ways().items():
             found[name] = (way, reach, riglimits.STEPS)
-        found.update(inward(control, part, finder))
+        if len(part.runs) == 1:
+            found.update(inward(control, part, finder))
     if part.kind == POLE:
         found.update(rounds(control, part, reach))
     if part.turns and part.kind != POLE:
@@ -81,7 +82,7 @@ def ways_of(control: Control, part: Part, finder: Finder) -> dict[str, tuple[Way
 def inward(control: Control, part: Part, finder: Finder) -> dict[str, tuple[Way, float, int]]:
     """The ways that take the end of the limb to a place where it is well bent, one on each side
     of its top. Any rig turns over near its pole, so what leads there is left out."""
-    chain = max(part.limb.chains, key=len)
+    chain = part.limb.chains[0]
     start, end = part.rest.at[chain[0]], part.rest.at[chain[-1]]
     pole = finder.pole_of(part.joints[chain[0]])
     found: dict[str, tuple[Way, float, int]] = {}
@@ -110,7 +111,7 @@ def inward(control: Control, part: Part, finder: Finder) -> dict[str, tuple[Way,
 
 def rounds(control: Control, part: Part, reach: float) -> dict[str, tuple[Way, float, int]]:
     """The way of a pole round its limb. A pole that cannot go there goes along its channels."""
-    chain = max(part.limb.chains, key=len)
+    chain = part.limb.chains[0]
     start, end = part.rest.at[chain[0]], part.rest.at[chain[-1]]
     at = _riglimbs.place_of(control.path)
     apart = float(np.linalg.norm(end - start))
@@ -164,7 +165,7 @@ def test_control(control: Control, part: Part, finder: Finder) -> Tested:
 
         gone = float(riglimits.moved(part.rest, trip.end).max())
         if furthest is None or gone > furthest.rank:
-            joint = max(part.limb.chains, key=len)[-1]
+            joint = part.limb.chains[0][-1]
             shown = Find("", joint, gone, 0.0, offsets[-1], part.rest, trip.end)
             trail = [way(offset) for offset in offsets]
             furthest = Trouble(control.path, control.name, part, direction, shown, gone, trail, [])

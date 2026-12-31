@@ -44,8 +44,8 @@ STRETCHED = 0.005
 class Limb(NamedTuple):
     """The joints a control moves. `parents` are indices into them, -1 for none, `sockets` where
     each joint stands in its parent's space, `chains` the runs of joints from the top of the limb
-    to its end, `spans` per chain which joints are on it or right under it, and `length` the length
-    of the longest chain."""
+    to its end, the longest first, `spans` per chain which joints are on it or right under it, and
+    `length` the length of the longest chain."""
 
     parents: np.ndarray
     sockets: np.ndarray
@@ -97,8 +97,9 @@ def limb_of(rest: Pose, parents: list[int], chains: list[list[int]]) -> Limb:
     apart = rest.at - rest.at[over]
     sockets = np.einsum("nij,nj->ni", rest.axes[over], apart)
     sockets[over < 0] = 0.0
+    chains = sorted(chains, key=lambda chain: -length_of(rest, chain))
     spans = [np.isin(np.arange(len(over)), chain) | np.isin(over, chain) for chain in chains]
-    return Limb(over, sockets, chains, spans, max(length_of(rest, chain) for chain in chains))
+    return Limb(over, sockets, chains, spans, length_of(rest, chains[0]))
 
 
 def bones_of(pose: Pose, chain: list[int]) -> np.ndarray:
