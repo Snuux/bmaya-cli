@@ -137,3 +137,31 @@ def test_doctor_names_the_state_of_every_copy(
     out = capsys.readouterr().out
     assert "Claude Code: up to date" in out
     assert "most others: not there" in out
+
+
+def test_the_skill_names_a_command_for_each_common_job_and_stays_short() -> None:
+    text = agents.packaged_text()
+    for command in (
+        "bmaya skin NAME",
+        "--bend",
+        "--fix ZONE",
+        "bmaya diff NAME --mark",
+        "bmaya topo NAME",
+        "bmaya file open PATH",
+        "bmaya views NAME",
+        "bmaya shot",
+    ):
+        assert command in text, command
+    assert len(text.splitlines()) < 60
+
+
+def test_the_command_table_opens_the_manual(capsys: pytest.CaptureFixture[str]) -> None:
+    """Agents read the first 40 lines of the manual and stop."""
+    main(["guide"])
+    lines = capsys.readouterr().out.splitlines()
+    sections = [line for line in lines if line.startswith("## ")]
+    assert sections[0] == "## Which command"
+    table = [number for number, line in enumerate(lines, 1) if line.startswith("| ")]
+    assert table[-1] <= 40
+    for option in ("skin NAME --bend", "skin NAME --fix"):
+        assert any(option in lines[number - 1] for number in table), option
