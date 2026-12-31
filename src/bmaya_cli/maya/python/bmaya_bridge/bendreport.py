@@ -52,9 +52,6 @@ USUAL = {
 MEASURES = ("volume", "bulge", "crease", "stretch")
 COLUMNS = (*MEASURES, "twist")
 ISSUES = {"volume": "thin", "bulge": "bulge", "crease": "crease", "stretch": "tear"}
-# Damage of one spot, which new weights from the skin round it mend; a limb that folds flat or
-# wrings needs its weights shared out along all of its length.
-MENDED = ("tear", "bulge", "crease")
 DIGITS = {"volume": 0, "bulge": 0, "crease": 0, "stretch": 2, "twist": 1, "score": 1}
 CHANGED = 0.1
 ALIKE = 0.8
@@ -266,28 +263,37 @@ def measure_of(row: dict[str, Any]) -> str:
     return next(measure for measure in MEASURES if measure in row)
 
 
+def past_usual(score: float) -> bool:
+    """Whether a score is a trouble, by the number that is shown."""
+    return shown("score", score) > 1.0
+
+
 def compare(old: Report, new: Report) -> dict[str, Any]:
-    """What got better and what got worse, by place and measure, each in the pose where it
-    changed most: a fix for one pose often breaks another. The other side goes with its twin
-    when the same pose changed it the same way."""
+    """What got worse and is worse than usual now, and what was worse than usual and got better,
+    by place and measure, each in the pose where it changed most: a fix for one pose often breaks
+    another. The other side goes with its twin when the same pose changed it the same way.
+    `within_usual` counts the rest, which moved without being a trouble."""
     before = scores(old.cells)
     after = scores(new.cells)
-    changes: dict[tuple[str, str, bool], tuple[float, str]] = {}
+    changes: dict[tuple[str, str, str], tuple[bool, float, str]] = {}
     for key in before.keys() & after.keys():
         place, measure, pose = key
         change = after[key][1] - before[key][1]
         if abs(change) < CHANGED:
             continue
-        kind = (place, measure, change > 0)
-        if kind not in changes or (abs(change), pose) > changes[kind]:
-            changes[kind] = (abs(change), pose)
+        way = "worse" if change > 0 else "better"
+        trouble = past_usual((after if change > 0 else before)[key][1])
+        changes[place, measure, way] = max(
+            changes.get((place, measure, way), (False, 0.0, "")), (trouble, abs(change), pose)
+        )
 
-    lists: dict[bool, list[dict[str, Any]]] = {False: [], True: []}
-    told: dict[tuple[str, str, str, bool], dict[str, Any]] = {}
-    for (place, measure, worse), (_, pose) in sorted(
-        changes.items(), key=lambda item: (-item[1][0], item[0])
+    lists: dict[str, list[dict[str, Any]]] = {"better": [], "worse": []}
+    within = {"better": 0, "worse": 0}
+    told: dict[tuple[str, str, str, str, bool], dict[str, Any]] = {}
+    for (place, measure, way), (trouble, _, pose) in sorted(
+        changes.items(), key=lambda item: (-item[1][1], item[0])
     ):
-        twin = told.get((twin_of(place), measure, pose, worse))
+        twin = told.get((twin_of(place), measure, pose, way, trouble))
         if twin:
             twin["also"] = place
             continue
@@ -299,9 +305,12 @@ def compare(old: Report, new: Report) -> dict[str, Any]:
             "was": shown(measure, before[key][0]),
             "now": shown(measure, after[key][0]),
         }
-        told[place, measure, pose, worse] = row
-        lists[worse].append(row)
-    out: dict[str, Any] = {"better": lists[False], "worse": lists[True]}
+        told[place, measure, pose, way, trouble] = row
+        if trouble:
+            lists[way].append(row)
+        else:
+            within[way] += 1
+    out: dict[str, Any] = {**lists, "within_usual": within}
     alone = {place.name for place in old.places} ^ {place.name for place in new.places}
     if alone:
         out["only_in_one"] = sorted(alone)
@@ -320,13 +329,13 @@ def verdict(old: Report, new: Report) -> str:
     if not worse:
         return "no pose got worse"
 
-    past_usual = [key for key in worse if after[key][1] > 1.0]
-    place, measure, pose = max(past_usual or worse, key=lambda key: (after[key][1], key))
+    troubles = [key for key in worse if past_usual(after[key][1])]
+    place, measure, pose = max(troubles or worse, key=lambda key: (after[key][1], key))
     was, now = (shown(measure, found[place, measure, pose][0]) for found in (before, after))
     limit = shown(measure, usual(measure, place, pose))
     most = f"{place} in {pose}, {measure} {was} to {now} (usual {limit})"
-    if past_usual:
-        poses = len({key[2] for key in past_usual})
+    if troubles:
+        poses = len({key[2] for key in troubles})
         return f"WORSE in {poses} of {len(new.poses)} poses, most of all {most}"
     return f"no pose got worse than hand-made skins are; nearest to it is {most}"
 

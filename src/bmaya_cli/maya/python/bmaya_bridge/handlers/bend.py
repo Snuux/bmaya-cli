@@ -45,7 +45,7 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
 
     measured = _bend.measure(cluster, shape, text_param(params, "role"))
     report = measured.report
-    worst = bendreport.problem_rows(report, old)
+    worst = advised(measured, bendreport.problem_rows(report, old))
     result = {
         "name": report.mesh,
         "skin": cluster,
@@ -60,12 +60,7 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
     if old:
         changes = bendreport.compare(old, report)
         worse = changes["worse"]
-        result["against"] = {
-            "path": against,
-            **changes,
-            "better": listing(changes["better"], limit),
-            "worse": listing(worse, limit),
-        }
+        result["against"] = {"path": against, **_bend.changes_told(changes, limit)}
     if bool_param(params, "image"):
         told = (worst, result["places"], changes, old, against)
         image, pictured = _bendsheet.draw(measured, *told, width)
@@ -74,6 +69,19 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
         result["saved"] = _bend.save(report, save)
     result["next"] = next_step(measured, worst, bool(save), old, worse)
     return result
+
+
+def advised(measured: _bend.Measured, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows with what to do about each trouble in words, and the command where one helps."""
+    out = []
+    for row in rows:
+        advice = measured.advice[row["place"], row["issue"]]
+        row = {**row, "advice": advice.text()}
+        flags = advice.flags(unit_per_cm())
+        if flags:
+            row["fix"] = f"bmaya skin {measured.report.mesh} {flags}"
+        out.append(row)
+    return out
 
 
 def next_step(
@@ -89,16 +97,18 @@ def next_step(
         return f"`{bend} --role {missing[0]}=JOINT` names a joint that was not recognised."
     if not worst or (old and not worse and not saved):
         return f"`{bend} --save FILE` keeps these numbers for the next comparison."
-    if worst[0]["issue"] in bendreport.MENDED and "spot" in worst[0]:
-        place = worst[0]["place"]
-        zone = f"{place}:{worst[0]['spot']}"
-        grow = round(measured.skin.radius[place] * unit_per_cm(), 1)
+    mend = worst[0].get("fix", "")
+    if "--fix" in mend or "--fold" in mend:
         return (
-            f"`bmaya skin {name} --fix {zone} --grow {grow} --bones J,J` gives the worst place new "
-            "weights from the skin round it. Name the joints that may pull it; without --bones it "
-            "lists those that hold the skin there."
+            f"`{mend}` gives the worst place new weights and tells how the poses "
+            "changed; `bmaya undo` takes it back."
         )
     if not saved and not old:
         return f"`{bend} --save FILE` before you edit the weights, then `{bend} --against FILE`."
+    if mend:
+        return (
+            f"`{mend}` gives the whole mesh new weights, those painted by hand too; then "
+            f"`{bend} --against FILE`. `bmaya undo` takes it back."
+        )
     verts = ",".join(map(str, worst[0]["verts"]))
     return f"`bmaya skin {name} --verts {verts}` prints the weights at the worst place."

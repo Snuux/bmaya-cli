@@ -1,0 +1,296 @@
+"""What to do about a trouble `bmaya skin --bend` found: whose weight is wrong there, and the
+`--fix` that mends it where one does. No maya import.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NamedTuple
+
+import numpy as np
+
+from bmaya_bridge.bendcheck import Skin, verts_at
+from bmaya_bridge.bodyroles import SIDES, Body
+
+BEYOND = 1.2
+"""A bone this many radii of the limb away from where the skin belongs has no business there. The
+bones that meet at a joint come to 1.0 at most, those of another limb to 1.3 and more."""
+SLIGHT = 0.05
+MUCH = 0.25
+"""With less than this from afar on the same limb or the other leg, skin tears or folds between
+two bones of the joint all the same."""
+FLAT = 1.7
+"""How thin a limb may still be after `--bind`: past this score binding anew helps."""
+SPREAD = 0.25
+"""With so much of the skin round a zone held from afar too, `--fix` has nothing good to take."""
+FOLDED = 1.2
+"""The same for an elbow, a knee, a wrist or an ankle after `--fold` with WIDTH."""
+WIDTH = "1,1"
+HOLDS = 0.1
+SAMPLES = 200
+HOLDERS_SHOWN = 8
+
+
+MOVE = "Move weight from {far} to {home}"
+BLEND = "Blend {one} and {other} wider"
+
+
+class Rule(NamedTuple):
+    """`words` names bones as {far}, {home}, {one} and {other}. `mend` is the command that does
+    it: "side" is --fix of that side of the joint, by the bones that hold skin round it, "spot"
+    --fix of the vertices, by the bone they belong to, "fold" --fold of the joint, "bind" --bind
+    for the whole mesh, "" none."""
+
+    words: str
+    mend: str
+
+
+# What a painter of weights does about each measure and cause. `mend` is what helped when every
+# command was run on every trouble of three bodies, each bound in two ways; without one the words
+# are all there is.
+RULES = {
+    ("bulge", "other leg"): Rule(MOVE, "side"),
+    ("crease", "other leg"): Rule(MOVE, "bind"),
+    ("stretch", "other leg"): Rule(MOVE, "bind"),
+    ("bulge", "other limb"): Rule(MOVE, "bind"),
+    ("crease", "other limb"): Rule(MOVE, "bind"),
+    ("stretch", "other limb"): Rule(MOVE, "bind"),
+    ("bulge", "other finger"): Rule(MOVE, "spot"),
+    ("crease", "other finger"): Rule(MOVE, "spot"),
+    ("stretch", "other finger"): Rule(MOVE, "spot"),
+    ("bulge", "too far"): Rule(MOVE, "spot"),
+    ("crease", "too far"): Rule(MOVE, "side"),
+    ("stretch", "too far"): Rule(MOVE, "side"),
+    ("bulge", "joint"): Rule("Give {home} more of the weight, {other} less", "side"),
+    ("crease", "joint"): Rule(BLEND, "side"),
+    ("stretch", "joint"): Rule(BLEND, "side"),
+    ("crease", "deep bend"): Rule("Add a helper joint for the deep bend", ""),
+    ("volume", "wide bend"): Rule("Narrow this bend", "fold"),
+    ("volume", "flat"): Rule("Bind anew, or add a shape for this pose", "bind"),
+    ("volume", "joint"): Rule("Add a shape for this pose", ""),
+    ("volume", "roll"): Rule("Let a twist joint take part of the turn", ""),
+}
+DEEP = ("elbow", "knee")
+BENDS = ("elbow", "knee", "wrist", "ankle")
+WHOLE = ("fingers", "spine")
+"""Places without sides, whose skin has no good border to take weights from."""
+
+
+class Advice(NamedTuple):
+    """`words` with the names of `bones` in them. `zone`, `grow` in cm and `holders` are what
+    `--fix` is called with, `command` is what helps instead; without either nothing does."""
+
+    words: str
+    bones: dict[str, str]
+    zone: str = ""
+    grow: float = 0.0
+    holders: tuple[str, ...] = ()
+    command: str = ""
+
+    def text(self, short: Callable[[str], str] = str) -> str:
+        return self.words.format(**{key: short(name) for key, name in self.bones.items()})
+
+    def flags(self, per_cm: float) -> str:
+        """What follows `bmaya skin MESH`, with lengths in scene units."""
+        if not self.zone:
+            return self.command
+        bones = ",".join(self.holders)
+        if "|" in bones:  # a shell reads a bare one as a pipe
+            bones = f'"{bones}"'
+        return f"--fix {self.zone} --grow {self.grow * per_cm:.3g} --bones {bones}"
+
+
+def limb_of(body: Body, joint: int) -> str:
+    """The limb a joint moves, "arm_l", or "" for the trunk; a helper goes with its parent."""
+    limbs = {}
+    for side in SIDES:
+        for limb, roles in (
+            ("arm", ("arm", "forearm", "hand")),
+            ("leg", ("thigh", "shin", "foot")),
+        ):
+            limbs.update({body.roles.get(f"{role}_{side}", -1): f"{limb}_{side}" for role in roles})
+    trunk = {*body.spine, *body.neck, body.roles.get("pelvis", -1)}
+    while joint >= 0:
+        if joint in limbs:
+            return limbs[joint]
+        if joint in trunk:
+            return ""
+        joint = body.joints[joint].parent
+    return ""
+
+
+def limb_of_place(place: str) -> str:
+    part, _, side = place.partition("_")
+    if not side:
+        return ""
+    return f"{'leg' if part in ('hip', 'knee', 'ankle') else 'arm'}_{side}"
+
+
+def beyond(skin: Skin, joint: int, verts: np.ndarray, place: str) -> np.ndarray:
+    """How far past its own part a joint would hold these vertices: from the point of the bone
+    that each belongs to, to the nearest bone of the joint, in radii of the limb."""
+    starts = np.array([skin.body.joints[segment.start].at for segment in skin.segments])
+    tips = np.array([segment.tip for segment in skin.segments])
+    homes = skin.home[verts]
+    feet = nearest_on(skin.points[verts], starts[homes], tips[homes])
+    own = [index for index, segment in enumerate(skin.segments) if segment.start == joint]
+    if not own:
+        at = np.array(skin.body.joints[joint].at)
+        own = [int(np.linalg.norm(nearest_on(at, starts, tips) - at, axis=1).argmin())]
+    gaps = [np.linalg.norm(nearest_on(feet, starts[i], tips[i]) - feet, axis=1) for i in own]
+    return np.min(gaps, axis=0) / skin.radius[place]
+
+
+def keeper(skin: Skin, weights: np.ndarray, joint: int) -> int:
+    """The joint itself, or the helper under it that holds its skin when it holds none."""
+    if weights[:, joint].max() >= HOLDS:
+        return joint
+    known = {segment.start for segment in skin.segments}
+    under = [
+        index
+        for index, each in enumerate(skin.body.joints)
+        if each.parent == joint and index not in known
+    ]
+    held = max(under, key=lambda index: float(weights[:, index].sum()), default=joint)
+    return held if weights[:, held].max() >= HOLDS else joint
+
+
+def nearest_on(points: np.ndarray, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
+    lines = ends - starts
+    along = ((points - starts) * lines).sum(axis=-1) / (lines * lines).sum(axis=-1).clip(1e-12)
+    return starts + along.clip(0.0, 1.0)[..., None] * lines
+
+
+def advise(
+    skin: Skin,
+    weights: np.ndarray,
+    place: str,
+    side: str,
+    measure: str,
+    score: float,
+    rolled: bool,
+    verts: list[int],
+    pulls: list[tuple[int, float]],
+) -> Advice:
+    """`weights` has a column per joint of the body; `pulls` are the bones on `verts` with their
+    shares, as `bendcheck.pulls` gives them."""
+    spot = np.array(verts)
+    homes, counts = np.unique(skin.home[spot], return_counts=True)
+    nearest = [skin.segments[index].start for index in homes[np.argsort(-counts)]]
+    owners = list(dict.fromkeys(keeper(skin, weights, joint) for joint in nearest))
+    far = [
+        (joint, share)
+        for joint, share in pulls
+        if share >= SLIGHT
+        and joint not in owners
+        and np.average(beyond(skin, joint, spot, place), weights=weights[spot, joint]) > BEYOND
+    ]
+    stranger = limb_of(skin.body, far[0][0]) if far else ""
+    foreign = sum(share for _, share in far)
+    cause = cause_of(place, measure, score, rolled, foreign, stranger)
+    rule = RULES[measure, cause]
+
+    one, other = most_on(skin, weights, spot)
+    named = {"home": owners[0], "one": one, "other": other}
+    if measure == "bulge":
+        named["other"] = next((joint for joint, _ in pulls if joint != owners[0]), owners[0])
+    if far:
+        named["far"] = far[0][0]
+        pulled = spot[weights[spot, far[0][0]].argmax()]
+        named["home"] = keeper(skin, weights, skin.segments[skin.home[pulled]].start)
+    names = [joint.name for joint in skin.body.joints]
+    bones = {key: names[joint] for key, joint in named.items() if f"{{{key}}}" in rule.words}
+
+    radius = skin.radius[place]
+    fingers = place.startswith("fingers")
+    if rule.mend == "spot":
+        zone, name = spot, "vtx:" + ",".join(map(str, verts))
+        grow = radius if place == "neck" else 2.0 * radius
+        near = round_zone(skin, zone, grow)
+        holders = owners
+    elif rule.mend == "side" and side and mends(place, side):
+        zone, name = verts_at(skin, place, side), f"{place}:{side}"
+        grow = radius
+        near = round_zone(skin, zone, grow)
+        holders = holders_in(skin, weights, near, limb_of_place(place))
+    elif rule.mend == "fold":
+        return Advice(rule.words, bones, command=f"--fold {place} --width {WIDTH}")
+    else:
+        return Advice(rule.words, bones, command="--bind" if rule.mend == "bind" else "")
+    near[zone] = False
+    if not fingers and held_from_afar(skin, weights, near, place) > SPREAD:
+        return Advice(rule.words, bones, command="--bind")
+    return Advice(rule.words, bones, name, grow, tuple(names[i] for i in holders))
+
+
+def most_on(skin: Skin, weights: np.ndarray, spot: np.ndarray) -> tuple[int, int]:
+    """The two joints that hold most of the spot, or of what lies on one bone of it: the worst
+    skin of a fist is on several fingers."""
+    held = weights[spot[skin.home[spot] == skin.home[spot[0]]]].mean(axis=0)
+    if np.count_nonzero(held > SLIGHT) < 2:
+        held = weights[spot].mean(axis=0)
+    one, other = np.argsort(-held, kind="stable")[:2].tolist()
+    return one, other
+
+
+def cause_of(
+    place: str, measure: str, score: float, rolled: bool, far: float, stranger: str
+) -> str:
+    """`far` is the weight of the bones that have no business there, `stranger` the limb of the
+    first of them, "" for the trunk."""
+    own = limb_of_place(place)
+    if measure == "volume":
+        if rolled and own:
+            return "roll"
+        if place.partition("_")[0] in BENDS:
+            return "wide bend" if score > FOLDED else "joint"
+        return "flat" if score > FLAT else "joint"
+    near = stranger in ("", own)
+    twin = not near and own[:3] == stranger[:3]
+    if far >= SLIGHT and not near and not twin:
+        return "other limb"
+    if far >= (SLIGHT if measure == "bulge" else MUCH):
+        if twin:
+            return "other leg"
+        return "other finger" if place.startswith("fingers") else "too far"
+    if measure == "crease" and not rolled and place.partition("_")[0] in DEEP:
+        return "deep bend"
+    return "joint"
+
+
+def mends(place: str, side: str) -> bool:
+    """Not over the neck, where a zone takes in the skull and bends it, and not between the
+    thighs: what the skin there gains the front of the hip loses."""
+    part = place.partition("_")[0]
+    return part not in WHOLE and (part, side) not in (("neck", "over"), ("hip", "under"))
+
+
+def round_zone(skin: Skin, zone: np.ndarray, grow: float) -> np.ndarray:
+    """A mask of the vertices of the zone and of those nearer to it than `grow`."""
+    near = np.zeros(len(skin.points), bool)
+    for at in skin.points[zone[:: max(len(zone) // SAMPLES, 1)]]:
+        near |= np.linalg.norm(skin.points - at, axis=1) < grow
+    return near
+
+
+def holders_in(skin: Skin, weights: np.ndarray, near: np.ndarray, limb: str) -> list[int]:
+    """The joints that hold the skin there, but for those of another limb."""
+    rows = weights[near]
+    held = [
+        joint
+        for joint in np.argsort(-rows.mean(axis=0), kind="stable").tolist()
+        if rows[:, joint].max() >= HOLDS and limb_of(skin.body, joint) in ("", limb)
+    ]
+    return held[:HOLDERS_SHOWN]
+
+
+def held_from_afar(skin: Skin, weights: np.ndarray, near: np.ndarray, place: str) -> float:
+    """How much of the weight there belongs to bones that have no business there."""
+    verts = np.flatnonzero(near)
+    if not len(verts):
+        return 0.0
+    held = 0.0
+    for joint in np.flatnonzero(weights[verts].max(axis=0) >= SLIGHT).tolist():
+        share = weights[verts, joint]
+        held += float(share[beyond(skin, joint, verts, place) > BEYOND].sum())
+    return held / len(verts)

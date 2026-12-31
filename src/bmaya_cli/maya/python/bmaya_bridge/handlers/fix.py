@@ -22,7 +22,6 @@ from bmaya_bridge.handlers._common import (
     dag_path,
     few,
     int_param,
-    listing,
     number_text,
     rnd,
     text_param,
@@ -259,7 +258,7 @@ def told_border(
 
 
 def told_poses(old: Report, new: Report, places: dict[str, int], limit: int) -> dict[str, Any]:
-    changes = bendreport.compare(old, new)
+    changes = _bend.changes_told(bendreport.compare(old, new), limit)
     was, now = bendreport.place_scores(old), bendreport.place_scores(new)
     return {
         "verdict": bendreport.verdict(old, new),
@@ -270,8 +269,8 @@ def told_poses(old: Report, new: Report, places: dict[str, int], limit: int) -> 
             }
             for place in places
         },
-        "better": listing(changes["better"], limit),
-        "worse": listing(changes["worse"], limit),
+        "better": changes["better"],
+        "worse": changes["worse"],
     }
 
 

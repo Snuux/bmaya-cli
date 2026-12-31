@@ -73,20 +73,45 @@ def test_problems_of_both_sides_are_told_once() -> None:
 
 
 def test_a_comparison_names_the_pose_that_changed_most() -> None:
+    before = report([cell._replace(volume=50.0) for cell in WHOLE.cells[:2]] + WHOLE.cells[2:])
     now = report(
         [
             Cell("knee_l", "knee_90", 95.0, 30.0, 27.5, 1.6),
-            Cell("knee_r", "knee_90", 82.0, 11.0, 27.5, 1.62),
+            Cell("knee_r", "knee_90", 50.0, 11.0, 27.5, 1.62),
         ]
     )
-    changes = bendreport.compare(WHOLE, now)
+    changes = bendreport.compare(before, now)
     assert changes["better"] == [
-        {"place": "knee_l", "measure": "volume", "pose": "knee_90", "was": 81, "now": 95}
+        {"place": "knee_l", "measure": "volume", "pose": "knee_90", "was": 50, "now": 95}
     ]
     assert changes["worse"] == [
         {"place": "knee_l", "measure": "bulge", "pose": "knee_90", "was": 11, "now": 30}
     ]
     assert changes["only_in_one"] == ["spine"]
+
+
+def test_changes_within_usual_are_counted_and_not_listed() -> None:
+    was = Cell("knee_l", "knee_90", 95.0, 4.0, 27.5, 1.6)
+    better = was._replace(crease=20.0)
+    moved = report([better._replace(bulge=8.0)])
+    changes = bendreport.compare(report([was]), moved)
+    assert (changes["better"], changes["worse"]) == ([], [])
+    assert changes["within_usual"] == {"better": 1, "worse": 1}
+    assert "than hand-made skins are" in bendreport.verdict(report([was]), moved)
+
+    spoiled = bendreport.compare(moved, report([better._replace(bulge=60.0)]))
+    assert [row["measure"] for row in spoiled["worse"]] == ["bulge"]
+    assert spoiled["within_usual"] == {"better": 0, "worse": 0}
+
+
+def test_a_new_trouble_is_told_before_a_larger_change_that_stays_usual() -> None:
+    was = [
+        Cell("knee_l", "knee_90", 95.0, 0.0, 0.0, 1.0),
+        Cell("knee_l", "squat", 95.0, 9.0, 0.0, 1.0),
+    ]
+    now = [was[0]._replace(bulge=8.0), was[1]._replace(bulge=13.0)]
+    (row,) = bendreport.compare(report(was), report(now))["worse"]
+    assert (row["pose"], row["was"], row["now"]) == ("squat", 9, 13)
 
 
 def test_both_sides_that_change_alike_share_a_row() -> None:
