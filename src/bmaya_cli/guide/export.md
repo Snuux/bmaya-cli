@@ -2,6 +2,8 @@
 
 Before export: freeze transforms and delete history on game assets, `bmaya cleanup NAME` if `bmaya audit` lists geometry issues, then `bmaya audit` again. Without `--selection` the whole scene is exported.
 
+A mesh to read or change in Python outside Maya goes out as data, `bmaya export FILE.json MESH`, and back with `bmaya file import` (`bmaya guide code`).
+
 Which way to export: with Game Exporter nodes in the scene (`bmaya clip` shows `exporters`), `--game-exporter`; otherwise `bmaya export FILE` with `--clip NAME` per clip, or one glTF with `--clips`.
 
 ## FBX

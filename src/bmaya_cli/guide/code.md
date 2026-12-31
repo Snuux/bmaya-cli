@@ -31,6 +31,24 @@ PY
 
 Use them instead of writing your own skinning math, `MItMeshEdge` loops or matrix-to-rotate conversions. `bm.skin` refuses dual quaternion skinning, and its `bind` leaves out blend shape offsets in front of the skin.
 
+## A mesh as data
+
+Do not read a mesh point by point in `exec` to work on it in Python, and do not rebuild it by hand. `bmaya export body.json body` writes it as plain JSON; `bmaya file import body.json --onto body` puts changed points and UVs back (same faces; a skinned mesh keeps its skin), `bmaya file import body.json` makes new meshes. Vertex and face numbers are Maya's.
+
+```bash
+bmaya export body.json body
+python - <<'PY'
+import json
+data = json.load(open("body.json"))
+mesh = data["meshes"][0]            # points are object space in data["unit"], data["up"] up
+mesh["points"] = [[x * 1.1, y, z * 1.1] for x, y, z in mesh["points"]]
+json.dump(data, open("body_wide.json", "w"))
+PY
+bmaya file import body_wide.json --onto body
+```
+
+A mesh has `matrix` (world = `[x y z 1] @ matrix`, 4x4 row by row), `faces` (vertex lists), `uv_sets` (`name`, `uvs`, per face the UV ids of its corners, empty for none) and `uv_current`, `hard_edges` (vertex pairs), `materials` (`name`, `color` on screen or `texture`) with `face_materials`, and `blend_shapes` (per node `targets` with `name`, `weight`, `verts`, `offsets`). With `rest` true the points are those under the deformers. Skin weights are not in it (`bmaya skin NAME --save`).
+
 ## Colours
 
 A material colour is stored in the scene's rendering space (ACEScg by default), not as it looks: a lambert colour of 0.5 shows as 187, not 128, in `shot --light unlit`. `bm.material` takes the colour as it looks on screen, `"#c82828"` or `(r, g, b)` from 0 to 1, and stores what shows that colour. Running the same build again returns the material when the name already has that colour or texture; a different one raises. `bmaya scene --materials` reports every material's colour both ways, its texture and where it is assigned.
