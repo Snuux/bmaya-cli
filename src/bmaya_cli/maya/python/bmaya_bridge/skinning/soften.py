@@ -127,13 +127,10 @@ class Frames:
         return np.einsum("nik,njk->nij", now, self.rest[some])
 
 
-def soften(
-    mesh: Mesh, main: Index, parents: Index, at: Points, radius: Values, most: int
-) -> Values:
+def soften(mesh: Mesh, net: Net, main: Index, parents: Index, at: Points, radius: Values) -> Values:
     """Weights (vertices, joints) from the one joint each vertex starts on."""
     n, joints = len(mesh.points), len(parents)
     used = np.unique(main)
-    net = net_of(mesh)
     stiff = np.zeros((n, len(used), 4))
     stiff[np.arange(n), np.searchsorted(used, main)] = np.c_[mesh.points, np.ones(n)]
     width = WIDTH * radius + EDGES * net.edge
@@ -143,7 +140,7 @@ def soften(
     detail = mesh.points - rest
     frames = Frames(mesh, net, rest)
 
-    below = _below(parents)
+    below = under_each(parents)
     moved = np.zeros((n, joints))
     asked = np.zeros((n, joints))
     seen: set[bytes] = set()
@@ -169,11 +166,11 @@ def soften(
             moved[some, joint] += np.einsum("ni,ni->n", way, way)
             asked[some, joint] += np.einsum("ni,ni->n", way, goal - mesh.points[some])
     wanted = np.divide(asked, moved, out=np.zeros_like(asked), where=moved > 0)
-    return _fitted(share, used, below, moved, wanted, most)
+    return _fitted(share, used, below, moved, wanted)
 
 
-def _below(parents: Index) -> NDArray[np.bool_]:
-    """below[j, k]: joint k is j or hangs under it."""
+def under_each(parents: Index) -> NDArray[np.bool_]:
+    """Row j, column k: whether joint k is j or hangs under it."""
     count = len(parents)
     out = np.eye(count, dtype=bool)
     for joint in range(count):
@@ -185,7 +182,7 @@ def _below(parents: Index) -> NDArray[np.bool_]:
 
 
 def _fitted(
-    share: Values, used: Index, below: NDArray[np.bool_], moved: Values, wanted: Values, most: int
+    share: Values, used: Index, below: NDArray[np.bool_], moved: Values, wanted: Values
 ) -> Values:
     n = len(share)
     order = np.argsort(-share, axis=1, kind="stable")[:, :CANDIDATES]
@@ -209,14 +206,21 @@ def _fitted(
     right += STAY * start
 
     weights = _simplex_fit(square, right, allowed)
-    if count > most:
-        biggest = np.argsort(-weights, axis=1, kind="stable")[:, :most]
-        kept = np.zeros_like(allowed)
-        np.put_along_axis(kept, biggest, True, 1)
-        weights = _simplex_fit(square, right, allowed & kept)
     out = np.zeros((n, below.shape[0]))
     np.put_along_axis(out, who, weights, 1)
     return out
+
+
+def limited(weights: Values, most: int) -> Values:
+    """The weights with at most so many joints a vertex. The strongest one that has to go pulls
+    the others down with it, those nearest to it to almost nothing: where two neighbours keep
+    different joints, no weight jumps, and the skin does not crumple along that line."""
+    if weights.shape[1] <= most:
+        return weights
+    first_out = np.sort(weights, axis=1)[:, -most - 1, None]
+    above = np.maximum(weights, first_out).clip(1e-12)
+    kept = weights * (1 - (first_out / above) ** 4)
+    return kept / kept.sum(1, keepdims=True)
 
 
 def _simplex_fit(square: Values, right: Values, allowed: NDArray[np.bool_]) -> Values:

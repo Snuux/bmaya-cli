@@ -110,9 +110,8 @@ How the weights are made:
 `--skip weapon_r,eye_l` names joints inside the body that must hold nothing; the joint above takes their flesh. `--max N` allows N influences per vertex (default 4).
 
 What it does not do:
-- Clothes: a shirt has no inside of its own. Bind the body, then `--copy-from BODY`.
+- Clothes in a mesh of their own: a shirt has no inside. Bind the body, then `--copy-from BODY`. Clothes combined into one mesh with a whole body are fine: the skin under them gets its own weights, and the cloth goes with the flesh it is nearest to.
 - Weights for twist and other helper joints.
-- A soft fold over a raised arm: on a mesh with few faces it is sharper there than in a skin painted by hand.
 - A piece whose faces look inwards while the rest of the mesh is right: its vertices come back as `unreached`. Reverse its normals first. A mesh that is inside out as a whole is fine.
 - A part that runs deep through another part of the same piece is taken for a hole there, and a bone in it is reported as `outside`. Hands that only touch or dip into the hips are fine.
 

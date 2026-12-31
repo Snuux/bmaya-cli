@@ -11,7 +11,8 @@ from scipy.sparse.linalg import splu
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.skinning.bones import Holding, Skeleton, held_values, hold
-from bmaya_bridge.skinning.soften import soften
+from bmaya_bridge.skinning.passages import widened
+from bmaya_bridge.skinning.soften import limited, net_of, soften
 from bmaya_bridge.skinning.volume import Index, Mask, Values, Volume
 from bmaya_bridge.wrapping.mesh import Mesh, adjacency
 
@@ -40,8 +41,10 @@ def bind(mesh: Mesh, skeleton: Skeleton, most: int) -> Bound:
     weights = filled(volume.skin, under @ settled, found)
 
     radius = weights @ holding.radius
-    soft = soften(volume.skin, weights.argmax(1), skeleton.parents, skeleton.at, radius, most)
-    return Bound(soft[volume.welded], np.flatnonzero(~found[volume.welded]), holding)
+    net = net_of(volume.skin)
+    soft = soften(volume.skin, net, weights.argmax(1), skeleton.parents, skeleton.at, radius)
+    soft = widened(volume.skin.points, net.edge, skeleton, soft, weights, radius)
+    return Bound(limited(soft, most)[volume.welded], np.flatnonzero(~found[volume.welded]), holding)
 
 
 def filled(mesh: Mesh, weights: Values, found: Mask) -> Values:

@@ -10,7 +10,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 CUBES = 100
-SIDES = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+SIDES = [[0, 4, 5, 1], [2, 3, 7, 6], [0, 1, 3, 2], [4, 6, 7, 5], [0, 2, 6, 4], [1, 5, 7, 3]]
 
 
 def box(low: tuple[float, ...], high: tuple[float, ...], sides: slice = slice(None)) -> Mesh:
@@ -69,6 +69,38 @@ def test_pieces_that_cross_share_their_inside() -> None:
 
     assert pieces(crossing) == 1
     assert litres(crossing) == pytest.approx(4 + 2 * 0.6, rel=0.04)
+
+
+def legs_in_a_skirt() -> Mesh:
+    legs = [box((0, 0, 0), (1, 4, 1)), box((1.5, 0, 0), (2.5, 4, 1))]
+    return together(*legs, box((-0.3, 1, -0.3), (2.8, 3, 1.3), slice(2, None)))
+
+
+def test_a_skirt_does_not_join_the_legs_under_it() -> None:
+    dressed = cubes(legs_in_a_skirt())
+
+    assert pieces(dressed) == 2
+    assert litres(dressed) == pytest.approx(8, rel=0.04)
+
+
+def test_each_side_of_a_skirt_follows_its_own_leg() -> None:
+    dressed = cubes(legs_in_a_skirt())
+    skirt = dressed.skin.points[:, 0]
+    onto, found = dressed.under_skin(np.ones(len(dressed.at), bool))
+    follows = onto @ dressed.at[:, 0]
+
+    assert found.all()
+    assert follows[skirt < 0].max() < 1
+    assert follows[skirt > 2.5].min() > 1.5
+
+
+def test_a_body_is_not_worn_by_the_belt_round_it() -> None:
+    """Most of the skin of a thick body is outside its belt too: only the other way tells."""
+    body = box((0, 0, 0), (3, 2, 3))
+    belt = box((-0.2, 0.7, -0.2), (3.2, 1.32, 3.2), slice(2, None))
+
+    assert litres(cubes(together(body, belt))) == pytest.approx(18, rel=0.04)
+    assert litres(cubes(together(belt, body))) == pytest.approx(18, rel=0.04)
 
 
 def test_a_flat_sheet_has_no_inside() -> None:

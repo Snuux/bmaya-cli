@@ -39,6 +39,8 @@ class Skeleton:
     at: Points
     skipped: frozenset[int] = frozenset()
     """Joints that shape the bones but hold nothing: their flesh goes to the joint above."""
+    up: int = 1
+    """The axis that points up."""
 
 
 @dataclass(frozen=True)
