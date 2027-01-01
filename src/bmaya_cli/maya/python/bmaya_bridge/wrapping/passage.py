@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import scipy.sparse as sp
@@ -44,24 +45,44 @@ BENT = 15.0
 KINKED = 0.2
 """So many of them for every vertex of the held border show as a groove, a ledge or ripples.
 Heads on other heads had 0.25 to 0.85 where one showed, 0.18 and less where none did."""
+LEANS = 20.0
+"""Where the skin of a passage leans so many degrees out of everything between the base and the
+target it lies on a slope of its own."""
+LEDGE = 0.25
+"""And so much of a passage on such slopes shows as a ledge, as even as it may bend. Heads on other
+heads had 0.31 and more where one showed, 0.18 and less where none did."""
 
 
 @dataclass(frozen=True)
 class Passage:
-    """What was found out about the skin beside a held border, in diagonals of the base."""
+    """What was found out about the skin beside a held border, lengths in diagonals of the base."""
 
     step: float
     """How far the target stands off the border at its worst."""
-    width: float
-    """How wide the passage wants to be there."""
+    used: float
+    """How wide the passage is there."""
+    wanted: float
+    """And how wide it had to be to go over smoothly."""
     lacking: float
     """How much farther the border has to be from the middle of the wrapped part for that."""
+    ledge: Mask
+    """The vertices on the slope of a ledge, none when the passage has no ledge."""
 
-    def summary(self, diagonal: float) -> dict[str, float]:
-        """In the units of the base, and the `feather` that gives this width."""
-        lengths = {"step": self.step, "width": self.width, "lacking": self.lacking}
-        out = {name: float(f"{value * diagonal:.3g}") for name, value in lengths.items()}
-        return {**out, "feather": float(math.ceil(100.0 * self.width))}
+    def summary(self, diagonal: float) -> dict[str, Any]:
+        """Lengths in the units of the base; `feather` is the width as the option takes it."""
+
+        def told(length: float) -> float:
+            return float(f"{length * diagonal:.3g}")
+
+        return {
+            "step": told(self.step),
+            "used": {"width": told(self.used), "feather": round(100.0 * self.used, 1)},
+            "wanted": {
+                "width": told(self.wanted),
+                "feather": float(math.ceil(100.0 * self.wanted)),
+            },
+            "lacking": told(self.lacking),
+        }
 
 
 def border_of(net: Net, keep: Mask) -> Index:
@@ -118,20 +139,38 @@ def bridged(
     wanted = _width(net, rim, asked, near, away[near])
     depth = _depth(links, near, away)
     width = np.minimum(wanted, DEEP * depth) if feather is None else np.full(len(near), feather)
-    lacking = max(0.0, float((wanted / DEEP - depth).max(initial=0.0)))
-    passage = Passage(float(step.max()), float(wanted.max(initial=0.0)), lacking)
     share = away[near] / np.maximum(width, 1e-30)
     inside = share < 1.0
     held[near[inside]] = 1.0 - share[inside] ** 2 * (3.0 - 2.0 * share[inside])
     free = near[inside]
     if len(free):
         out[free] = net.points[free] + _least_bent(net.mesh, free, out - net.points)
+    widest = int(wanted.argmax()) if len(near) else 0
+    passage = Passage(
+        step=float(step.max()),
+        used=float(width[widest]) if len(near) else 0.0,
+        wanted=float(wanted[widest]) if len(near) else 0.0,
+        lacking=max(0.0, float((wanted / DEEP - depth).max(initial=0.0))),
+        ledge=_ledge(net.mesh, free, laid, out),
+    )
     return out, held, passage
 
 
+def _ledge(mesh: Mesh, free: Index, laid: Points, points: Points) -> Mask:
+    """The vertices out of `free`, those of a passage, that lean out of everything between the
+    base and the net as it was `laid` on the target, unless there are only a few."""
+    base, target, now = (vertex_normals(mesh.moved(at))[free] for at in (mesh.points, laid, points))
+    out = np.zeros(len(points), dtype=bool)
+    leans = (_angle(base, now) + _angle(now, target) - _angle(base, target)) / 2 > LEANS
+    _, area = laplacian(mesh)
+    if area[free[leans]].sum() > LEDGE * area[free].sum():
+        out[free[leans]] = True
+    return out
+
+
 def kinks(net: Net, held: Values, points: Points) -> Mask:
-    """The vertices of a passage that does not go over smoothly: where the skin at `points` turns
-    sharply along its edges, unless there are only a few such edges."""
+    """The vertices of a passage with a kink: where the skin at `points` turns sharply along its
+    edges, unless there are only a few such edges."""
     out = np.zeros(len(points), dtype=bool)
     first, second = net.sides.T
     beside = (np.maximum(held[first], held[second]) > 0) & (
@@ -140,7 +179,8 @@ def kinks(net: Net, held: Values, points: Points) -> Mask:
     first, second = first[beside], second[beside]
     rim = np.unique(np.concatenate([first[held[first] == 1], second[held[second] == 1]]))
     before, after = (
-        _turn(vertex_normals(net.mesh.moved(at)), first, second) for at in (net.points, points)
+        _angle(normals[first], normals[second])
+        for normals in (vertex_normals(net.mesh.moved(at)) for at in (net.points, points))
     )
     bent = after - before > BENT
     if bent.sum() > KINKED * len(rim):
@@ -148,8 +188,9 @@ def kinks(net: Net, held: Values, points: Points) -> Mask:
     return out
 
 
-def _turn(normals: Points, first: Index, second: Index) -> Values:
-    cosine = np.einsum("ij,ij->i", normals[first], normals[second])
+def _angle(one: Points, other: Points) -> Values:
+    """Between unit vectors, in degrees."""
+    cosine = np.einsum("ij,ij->i", one, other)
     return np.asarray(np.degrees(np.arccos(np.clip(cosine, -1.0, 1.0))))
 
 

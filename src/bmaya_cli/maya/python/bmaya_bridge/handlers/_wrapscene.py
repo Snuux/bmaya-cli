@@ -16,7 +16,7 @@ from maya import cmds
 from numpy.typing import NDArray
 
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers._common import dag_path, shapes_of
+from bmaya_bridge.handlers._common import dag_path, shapes_of, unit_per_cm
 from bmaya_bridge.handlers.mesh import transform_of
 from bmaya_bridge.handlers.transfer import (
     ITEM,
@@ -74,6 +74,12 @@ def read_target(shape: str, base_shape: str) -> Mesh:
 def world_matrix(shape: str) -> NDArray[np.float64]:
     """The shape's world matrix, 4x4, Maya's row-vector order."""
     return np.array(dag_path(shape).inclusiveMatrix()).reshape(4, 4)
+
+
+def scene_length(shape: str) -> float:
+    """How long a length of 1 in the shape's object space is in the scene, in its unit."""
+    grown = abs(float(np.linalg.det(world_matrix(shape)[:3, :3]))) ** (1.0 / 3.0)
+    return grown * unit_per_cm()
 
 
 def to_world(points: Points, shape: str) -> Points:

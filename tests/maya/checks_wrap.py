@@ -132,7 +132,13 @@ def check_wrap_fixes() -> str:
         every = {
             "problems": [{"kind": kind, "worst": 7, "point": "nose"} for kind in reversed(named)],
             "quality": {"flipped": 500},
-            "passage": {"step": 2.0, "width": 9.0, "lacking": 4.0, "feather": 6.0},
+            "passage": {
+                "step": 2.0,
+                "used": {"width": 3.0, "feather": 2.0},
+                "wanted": {"width": 9.0, "feather": 6.0},
+                "lacking": 4.0,
+                "unit": "cm",
+            },
         }
 
         def advice(told: dict[str, Any], shows: str, feather: bool = False) -> dict[str, str]:
@@ -145,7 +151,7 @@ def check_wrap_fixes() -> str:
 
         bad = {"kind": "passage", "worst": 7}
         narrow = {**every, "problems": [*every["problems"], bad]}
-        assert "about 4 wider" in advice(narrow, "body")["passage"]
+        assert "about 4 cm wider" in advice(narrow, "body")["passage"]
         assert "give it 6 and more" in advice(narrow, "body", feather=True)["passage"]
         assert "coarse" not in advice(narrow, "body"), "what a bad passage causes has its own fix"
         for shows, says in (
@@ -157,13 +163,26 @@ def check_wrap_fixes() -> str:
         alone = advice(every, "")
         assert not any("--add body" in do or "feature" in do for do in alone.values()), alone
 
-        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 2.8, "times": 6}
+        every["folds"] = {
+            "width": 1.5,
+            "polygon": 2.0,
+            "surface": 2.8,
+            "times": 6,
+            "unit": "cm",
+        }
         do = advice(every, "")
-        assert "6 times finer" in do["coarse"] and "1.5 wide" in do["coarse"], do
+        assert "6 times finer" in do["coarse"] and "1.5 cm wide" in do["coarse"], do
         assert set(do).isdisjoint(_wrapadvice.FROM_FOLDS), do
         lies = {"surface": 2.8, "followed": True, "stretched": 90}
         said = wrap.next_step({"ok": True, "folds": lies}, False)
         assert "2.8 times" in said and "90 vertices" in said and "No problems found" in said, said
+
+        passage = every["passage"]
+        said = wrap.next_step({"ok": True, "passage": passage}, False)
+        assert "goes over in 3 cm (feather 2), a smooth way takes 9 cm (6)" in said, said
+        assert "No other problems" in said, said
+        passage = {**passage, "used": passage["wanted"]}
+        assert wrap.next_step({"ok": True, "passage": passage}, False).startswith("No problems")
 
         every.pop("folds")
         every["problems"] = [{"kind": "flipped", "worst": 7, "beside_held": True}]
