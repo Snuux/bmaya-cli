@@ -11,7 +11,7 @@ from typing import Any
 
 import maya.api.OpenMaya as om
 import numpy as np
-from bmaya_bridge.handlers import _wrapadvice
+from bmaya_bridge.handlers import _wrapadvice, wrap
 from harness import call, expect_error
 from maya import cmds
 
@@ -161,8 +161,9 @@ def check_wrap_fixes() -> str:
         do = advice(every, "")
         assert "6 times finer" in do["coarse"] and "1.5 wide" in do["coarse"], do
         assert set(do).isdisjoint(_wrapadvice.FROM_FOLDS), do
-        every["folds"] = {"width": 1.5, "polygon": 0.2, "surface": 2.8, "followed": True}
-        assert "2.8 times" in advice(every, "")["skewed"]
+        lies = {"surface": 2.8, "followed": True, "stretched": 90}
+        said = wrap.next_step({"ok": True, "folds": lies}, False)
+        assert "2.8 times" in said and "90 vertices" in said and "No problems found" in said, said
 
         every.pop("folds")
         every["problems"] = [{"kind": "flipped", "worst": 7, "beside_held": True}]

@@ -259,17 +259,23 @@ def run(
 
 
 def _measured(
-    base: Net, laid: Laid, surface: Surface, marks: Marks | None, masks: Masks | None
+    base: Net,
+    laid: Laid,
+    surface: Surface,
+    marks: Marks | None,
+    masks: Masks | None,
+    evened: tuple[Points, Surface] | None = None,
 ) -> tuple[NDArray[np.bool_], Quality]:
-    """The vertices that were not asked to lie on the target, and the numbers of the others."""
+    """The vertices that were not asked to lie on the target, and the numbers of the others.
+    `evened` is the net and the target without the folds the net was led through."""
     free = laid.pockets.copy()
     for part in laid.riding:
         free[part] = True
     if masks is not None and masks.free is not None:
         free |= masks.free
     pulled = ~free & (laid.held == 0)
-    stepped = laid.passage is not None
-    return free, measure(base, laid.points, surface, marks, pulled, held=laid.held, stepped=stepped)
+    more = {"held": laid.held, "stepped": laid.passage is not None, "evened": evened}
+    return free, measure(base, laid.points, surface, marks, pulled, **more)
 
 
 @dataclass(frozen=True)
@@ -305,11 +311,12 @@ def _through_folds(
     led = evened.marks(base, marks)
     over = lay(base, evened.surface, led, masks, progress=progress)
     points = evened.folded(base, over.points)
+    flat = (over.points, evened.surface)
     found = replace(over, points=points)
-    free, better = _measured(base, found, surface, marks, masks)
+    free, better = _measured(base, found, surface, marks, masks, flat)
     if better.inner.any():
         found = replace(found, points=set_behind(base, points, better.inner))
-        free, better = _measured(base, found, surface, marks, masks)
+        free, better = _measured(base, found, surface, marks, masks, flat)
     if _wrong(better) > _wrong(quality) / 2:
         return None
     if any(better.metrics[name] > quality.metrics[name] for name in ("flipped", "uncovered")):
@@ -317,7 +324,8 @@ def _through_folds(
     told = folds.summary()
     if folds.lie_down():
         del told["times"]
-    return _Folds(found, free, better, {**told, "followed": True})
+    told |= {"followed": True, "stretched": better.stretched}
+    return _Folds(found, free, better, told)
 
 
 def _wrong(quality: Quality) -> int:

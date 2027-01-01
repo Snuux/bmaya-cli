@@ -356,26 +356,34 @@ def matches_unsized(end_size: float, scale: float) -> bool:
 
 
 def next_step(summary: dict[str, Any], drawn: bool) -> str:
-    fused = ""
+    said = ""
     if summary.get("fused"):
-        fused = (
+        said = (
             f"The target has one lump for {', '.join(summary['fused'])}: the sides between "
             "these fingers keep the base's shape. "
+        )
+    folds = summary.get("folds", {})
+    if folds.get("stretched"):
+        said += (
+            f"BASE lies in TARGET's folds. They hold {folds['surface']:g} times its surface, so "
+            f"the faces at {folds['stretched']} vertices stretch across them: that is what becomes "
+            "of flat cloth, nothing to mend. When it must not, give BASE that much more width "
+            "before the wrap. "
         )
     if summary["ok"]:
         room = summary.get("passage", {})
         if room.get("lacking"):
-            fused += (
+            said += (
                 f"TARGET stands up to {room['step']:g} off the held border, and the skin beside it "
                 "goes over in a wide passage that does not lie on TARGET: when a feature is in it, "
                 "name a wider part. "
             )
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
-        return f"{fused}No problems found. {look}{store}"
+        return f"{said}No problems found. {look}{store}"
     kinds = [fix["kind"] for fix in summary["fixes"]]
     look = "red dots on the sheet" if drawn else "-o FILE draws them"
     return (
-        f"{fused}Problems: {', '.join(kinds)} ({look}); `fixes` says what to do about each. "
+        f"{said}Problems: {', '.join(kinds)} ({look}); `fixes` says what to do about each. "
         "Fix the first one and wrap again."
     )

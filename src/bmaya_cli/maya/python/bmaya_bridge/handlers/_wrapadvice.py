@@ -60,11 +60,6 @@ ADVICE = {
         "`bmaya views COPY --style wire` shows the new edges lying across the folds, not along "
         "them, V instead of U), and wrap the copy."
     ),
-    "in folds": (
-        "TARGET's folds hold {surface:g} times the surface of BASE, so its faces stretch across "
-        "them: that is what becomes of flat cloth in folds. Points do not help, nothing to mend. "
-        "When it must not stretch so, give BASE that much more width before the wrap."
-    ),
     "mark": (
         "The wrap could not reach {marks}: the landing is off TARGET's skin or fights the points "
         "around it. `bmaya wrap {pair} --points -o pairs.png` shows it; move it with --set or "
@@ -112,11 +107,9 @@ ADVICE = {
 }
 """By kind, the ones that cause the others first. INSTEAD are no kinds: what is said for
 `coarse` or `flipped` when more is known."""
-INSTEAD = ("folds", "in folds", "few flipped", "flipped beside")
+INSTEAD = ("folds", "few flipped", "flipped beside")
 FROM_FOLDS = ("far", "edge", "uncovered", "flipped", "lining", "skewed", "uneven")
 """What folds finer than BASE cause besides: these go with the folds, their own advice misleads."""
-STRETCHED = ("skewed", "uneven")
-"""And what is left of it once BASE lies in them."""
 FIND = {
     "body": "`bmaya wrap {pair} --add body -o pairs.png` (--add hands for the hands)",
     "hands": "`bmaya wrap {pair} --add hands -o pairs.png`",
@@ -157,8 +150,6 @@ def fixes(
             entry = "few flipped"
         if kind == "coarse" and "times" in folds:
             entry = "folds"
-        elif kind in STRETCHED and folds:
-            entry = "in folds"
         near = [name for each in problems if each["kind"] == kind for name in each.get("near", [])]
         text = OWN_POINT if near else ADVICE[entry]
         pin = PIN.format(pair=pair, vertex=worst.get("worst", 0))
