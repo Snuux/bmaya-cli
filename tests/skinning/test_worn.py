@@ -167,6 +167,21 @@ def test_a_skirt_goes_over_smoothly_from_one_leg_to_the_other() -> None:
     assert steps(worn.dress(LEGS, HELD, skirt, 4).weights, a, b).max() < 0.6
 
 
+def test_the_two_layers_of_a_wrapped_skirt_go_together() -> None:
+    """It starts between the legs, goes round both and ends over its own beginning."""
+    columns = ROUND + 4
+    turn = np.radians(75.0) + np.arange(columns) * 2.0 * np.pi / ROUND
+    out = np.linspace(0.0, 0.6, columns)
+    ring = np.stack([(APART / 2 + LEG + 1.0 + out) * np.cos(turn), (9.0 + out) * np.sin(turn)], 1)
+    heights = np.linspace(4.0, 56.0, RINGS)
+    points = np.array([[x, y, z] for y in heights for x, z in ring])
+    corner = np.array([r * columns + k for r in range(RINGS - 1) for k in range(columns - 1)])
+    quads = np.stack([corner, corner + columns, corner + columns + 1, corner + 1], axis=1)
+    rows = worn.dress(LEGS, HELD, mesh_of((points, quads)), 4).weights.reshape(RINGS, columns, 4)
+    apart = 0.5 * np.abs(rows[:, :4] - rows[:, -4:]).sum(axis=2)
+    assert apart[2:-2, 1:-1].max() < 0.1
+
+
 def test_coarse_cloth_over_a_knee_still_goes_by_the_skin() -> None:
     points, quads = tube(LEG + 1.0, APART / 2, 4.0, 56.0)
     rings = np.linspace(4.0, 56.0, 6)

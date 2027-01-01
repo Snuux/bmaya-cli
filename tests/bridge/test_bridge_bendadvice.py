@@ -271,3 +271,13 @@ def test_a_spot_whose_surroundings_are_wrong_too_asks_for_a_new_bind() -> None:
 def test_a_name_with_a_path_is_safe_in_a_shell() -> None:
     advice = Advice("", {}, "knee_l:back", 2.0, ("a|shin", "thigh"))
     assert advice.flags(0.01) == '--fix knee_l:back --grow 0.02 --bones "a|shin,thigh"'
+
+
+def test_a_skin_just_bound_is_not_sent_to_bind_again() -> None:
+    anew = bendadvice.Advice("Bind anew, or add a shape for this pose", {}, command="--bind")
+    told = bendadvice.once_bound(anew, "shoulder_l", "thin", "arm_back")
+    assert told.command == "--shape shoulder_l=arm_back"
+    assert not bendadvice.once_bound(anew, "fingers_l", "thin", "fist").command
+    assert not bendadvice.once_bound(anew, "hip_l", "crease", "squat").command
+    fold = anew._replace(command="--fold wrist_l --width 1,1")
+    assert bendadvice.once_bound(fold, "wrist_l", "thin", "wrist_down") == fold

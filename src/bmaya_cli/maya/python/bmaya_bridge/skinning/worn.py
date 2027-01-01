@@ -18,9 +18,10 @@ from numpy.typing import NDArray
 from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
 
+from bmaya_bridge.crossing import pierced
 from bmaya_bridge.helperjoints import limited
 from bmaya_bridge.nearest import Hits, Surface
-from bmaya_bridge.skinning.fill import CRUMB, SAME_POINT, fill, steps
+from bmaya_bridge.skinning.fill import CRUMB, SAME_POINT, Layers, fill, steps
 from bmaya_bridge.skinning.volume import facing_out, signed_volume
 from bmaya_bridge.wrapping.mesh import (
     Index,
@@ -35,6 +36,7 @@ from bmaya_bridge.wrapping.mesh import (
     vertex_normals,
     weld,
 )
+from bmaya_bridge.wrapping.pulls import barycentric
 
 Values = NDArray[np.float64]
 Mask = NDArray[np.bool_]
@@ -186,7 +188,7 @@ def dress(
         if not taken.any():
             taken = shown.copy()
             below = below._replace(rows=blended(weights, body, under))
-        out[shown] = along_cloth(outer, below.rows, taken, shown)[shown]
+        out[shown] = along_cloth(outer, below.rows, taken, shown, THICK * size)[shown]
         out[shown] = limited(out[shown], most)
         out[(out < CRUMB) & ~taken[:, None]] = 0.0
         out[shown] /= out[shown].sum(axis=1, keepdims=True)
@@ -255,7 +257,7 @@ def spanning(cloth: Mesh, places: Points, sure: Mask, split: Mask, widest: float
     return np.isfinite(away[:count])
 
 
-def along_cloth(cloth: Mesh, rows: Values, taken: Mask, shown: Mask) -> Values:
+def along_cloth(cloth: Mesh, rows: Values, taken: Mask, shown: Mask, thickest: float) -> Values:
     free = shown & ~taken
     if not free.any():
         return rows
@@ -263,8 +265,30 @@ def along_cloth(cloth: Mesh, rows: Values, taken: Mask, shown: Mask) -> Values:
     known = np.where(taken[:, None], rows[:, used], 0.0)
     out = np.zeros_like(rows)
     nowhere = np.full(known.shape, np.inf)
-    out[:, used] = fill(cloth, known, free, np.arange(len(used)), nowhere).weights
+    layers = overlaps(cloth, np.flatnonzero(free), thickest)
+    out[:, used] = fill(cloth, known, free, np.arange(len(used)), nowhere, layers).weights
     return out
+
+
+def overlaps(cloth: Mesh, verts: Index, thickest: float) -> Layers:
+    """Where another layer of the cloth, looking the same way, lies over or under these vertices:
+    the flap of a wrapped skirt, the front of a coat. Along the cloth it may be far off."""
+    points, normals = cloth.points[verts], vertex_normals(cloth)[verts]
+    count, asked = len(cloth.points), len(verts)
+    ends = [
+        points + way * normals for way in (HAIR * thickest, thickest, -HAIR * thickest, -thickest)
+    ]
+    probes = Surface(np.concatenate([cloth.points, *ends]), cloth.triangles)
+    starts = count + np.r_[np.arange(asked), 2 * asked + np.arange(asked)]
+    found = pierced(probes, np.stack([starts, starts + asked], axis=1))
+
+    owner = found.edges % asked
+    alike = dot(face_normals(cloth)[found.triangles], normals[owner]) > ALIKE
+    order = np.flatnonzero(alike)[np.argsort(found.shares[alike], kind="stable")]
+    owner, first = np.unique(owner[order], return_index=True)
+    hit = order[first]
+    corners = cloth.triangles[found.triangles[hit]]
+    return Layers(verts[owner], corners, barycentric(found.spots[hit], cloth.points[corners]))
 
 
 def facing_away(cloth: Mesh, under: Hits) -> Mesh:

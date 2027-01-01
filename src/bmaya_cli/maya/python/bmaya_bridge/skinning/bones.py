@@ -7,6 +7,8 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.skinning.volume import Index, Mask, Points, Values, Volume
@@ -31,6 +33,9 @@ RUNS_ON = 7.0
 """Flesh that goes on for more of its own radii than this is another part of the body: the trunk
 over a pelvis whose root stands on the floor, the chest under a tongue."""
 STRAIGHT_ON = 0.7
+ROUND_TIP = 5.0
+"""How far from a last joint, in radii, the flesh tells which way it goes on: an ankle points a
+toe joint into the floor."""
 SAMPLES = 24
 
 
@@ -42,6 +47,8 @@ class Skeleton:
     at: Points
     skipped: frozenset[int] = frozenset()
     """Joints that shape the bones but hold nothing: their flesh goes to the joint above."""
+    riding: frozenset[int] = frozenset()
+    """Joints that other joints of the skeleton drive."""
     up: int = 1
     """The axis that points up."""
 
@@ -107,6 +114,8 @@ def hold(skeleton: Skeleton, volume: Volume) -> Holding:
         helpers=[skeleton.names[j] for j in sorted(helpers - skeleton.skipped)],
     )
     nearest = np.full(len(volume.at), np.inf)
+    laid: list[Bone] = []
+    tips: list[tuple[int, Bone]] = []
     for joint in range(len(skeleton.names)):
         if joint in helpers:
             continue
@@ -126,9 +135,21 @@ def hold(skeleton: Skeleton, volume: Volume) -> Holding:
         thickest = max(build.carry(bone, keeper, holding.owner, nearest) for bone in bones)
         if thickest:
             holding.radius[keeper] = max(holding.radius[keeper], thickest)
+            laid += bones
+            if build.ends_limb(joint, helpers):
+                tips += [(keeper, bone) for bone in bones if bone.open_end]
         elif not skipped:
             holding.outside.append(skeleton.names[joint])
+    for keeper, tip in tips:
+        others = [bone for bone in laid if bone is not tip]
+        holding.owner[build.past(tip, others) & (holding.owner < 0)] = keeper
     return holding
+
+
+def gap_to(bone: Bone, points: Points) -> Values:
+    line = bone.stop - bone.start
+    share = np.clip((points - bone.start) @ line / max(float(line @ line), 1e-18), 0, 1)
+    return np.linalg.norm(points - bone.start - share[:, None] * line, axis=1)
 
 
 class _Tree:
@@ -181,6 +202,41 @@ class _Builder(_Tree):
                 return one
         return -1
 
+    def below(self, joint: int) -> list[int]:
+        found = []
+        waiting = list(self.children[joint])
+        while waiting:
+            found.append(waiting.pop())
+            waiting += self.children[found[-1]]
+        return found
+
+    def riding_along(self) -> set[int]:
+        """Half joints with joints of their own, a fold or a kneecap, and all those: they ride on
+        others in the place of a joint that carries the chain on. A driven copy of that chain is
+        not one of them."""
+        riding = self.skeleton.riding
+        found: set[int] = set()
+        for joint in sorted(riding):
+            under = self.below(joint)
+            for twin in range(len(self.children)):
+                if twin in riding or twin in under or self.apart(joint, twin):
+                    continue
+                chain = [one for one in self.below(twin) if self.apart(twin, one)]
+                copies = any(not self.apart(one, own) for one in chain for own in under)
+                if chain and not copies:
+                    found.update((joint, *under))
+        return found
+
+    def ends_limb(self, joint: int, helpers: set[int]) -> bool:
+        """Whether it is the last of a limb with nothing beside it: a toe joint, not a breast."""
+        above = self.above(joint)
+        beside = [
+            other
+            for other in range(len(self.children))
+            if other not in helpers and self.above(other) == above and self.apart(joint, other)
+        ]
+        return above >= 0 and not beside and not self.goes_on(joint)
+
     def leads_on(self, joint: int, helpers: set[int]) -> bool:
         """Whether the joint, or one below it in the same place, is not a helper."""
         return joint not in helpers or any(
@@ -192,13 +248,20 @@ class _Builder(_Tree):
         """Joints that stand where another joint stands, or along another joint's bone."""
         at, parents = self.skeleton.at, self.skeleton.parents
         away = [any(self.apart(j, kid) for kid in self.children[j]) for j in range(len(at))]
-        skipped = self.skeleton.skipped
+        skipped, riding = self.skeleton.skipped, self.skeleton.riding
         main = [
-            (not away[j], not self.goes_on(j), not self.children[j], j in skipped, j)
+            (
+                not away[j],
+                not self.goes_on(j),
+                not self.children[j],
+                j in skipped,
+                j in riding,
+                j,
+            )
             for j in range(len(at))
         ]
-        order = [entry[-1] for entry in sorted(main)]
-        found: set[int] = set()
+        found = self.riding_along()
+        order = [entry[-1] for entry in sorted(main) if entry[-1] not in found]
         taken: list[int] = []
         for joint in order:
             twin = any(not self.apart(joint, other) for other in taken)
@@ -234,6 +297,45 @@ class _Builder(_Tree):
         inside = self.volume.cube_at(start + steps[:, None] * step * way) >= 0
         return step * float(len(steps) if inside.all() else np.argmin(inside))
 
+    def grown_from(self, start: Points, among: Mask) -> Mask:
+        """The blocks that hang together with the one nearest to a place, all of them `among`."""
+        volume = self.volume
+        if not among.any():
+            return among
+        inside = among[volume.a] & among[volume.b]
+        ends = (volume.a[inside], volume.b[inside])
+        size = len(volume.at)
+        graph = coo_matrix((np.ones(inside.sum(), bool), ends), (size, size))
+        part = connected_components(graph, directed=False)[1]
+        away = np.where(among, np.linalg.norm(volume.at - start, axis=1), np.inf)
+        return among & (part == part[away.argmin()])
+
+    def onward(self, start: Points, way: Points) -> Points:
+        """Which way the flesh goes on from a last joint, when that is not where its bone points."""
+        reach = ROUND_TIP * float(self.radius_at(start[None])[0])
+        apart = self.volume.at - start
+        ahead = (apart @ way > 0) & (np.linalg.norm(apart, axis=1) < reach)
+        flesh = self.grown_from(start, ahead)
+        if not flesh.any():
+            return way
+        middle = np.average(apart[flesh], axis=0, weights=self.volume.size[flesh])
+        middle /= np.linalg.norm(middle)
+        longer = self.flesh_ahead(start, middle) > self.flesh_ahead(start, way)
+        return middle if longer else way
+
+    def past(self, tip: Bone, others: list[Bone]) -> Mask:
+        """All flesh that hangs on the tip of a chain and is nearer to it than to any other bone:
+        five toes go with one joint."""
+        at = self.volume.at
+        line = tip.stop - tip.start
+        length = float(np.linalg.norm(line))
+        room = JOINT_ROOM * float(self.radius_at(tip.start[None])[0])
+        mine = (at - tip.start) @ line / max(length, 1e-9) > room
+        own = gap_to(tip, at)
+        for other in others:
+            mine[mine] = own[mine] < gap_to(other, at[mine])
+        return self.grown_from((tip.start + tip.stop) / 2, mine)
+
     def above(self, joint: int) -> int:
         """The nearest joint up the chain that stands in another place, or -1."""
         return next((up for up in self.up(joint) if self.apart(joint, up)), -1)
@@ -261,9 +363,13 @@ class _Builder(_Tree):
         way = start - at[above]
         way /= np.linalg.norm(way)
         ahead = self.flesh_ahead(start, way)
+        only_marks = not kids and ahead < STUB_LENGTH * self.radius_along(at[above], start)
+        if self.ends_limb(joint, helpers) and not only_marks:
+            way = self.onward(start, way)
+            ahead = self.flesh_ahead(start, way)
         tip = Bone(start, start + ahead * way, True)
         if not kids:
-            return [tip], ahead < STUB_LENGTH * self.radius_along(at[above], start)
+            return [tip], only_marks
         turns = [(at[kid] - start) @ way / np.linalg.norm(at[kid] - start) for kid in kids]
         ends_here = max(turns) < STRAIGHT_ON and not self.passed_by(joint, above, way, helpers)
         radius = float(self.radius_at(start[None])[0])
@@ -293,7 +399,7 @@ class _Builder(_Tree):
         line = bone.stop - bone.start
         length = float(np.linalg.norm(line))
         share = np.clip((volume.at - bone.start) @ line / max(length, 1e-9) ** 2, 0, 1)
-        gap = np.linalg.norm(volume.at - bone.start - share[:, None] * line, axis=1)
+        gap = gap_to(bone, volume.at)
         trim = min(JOINT_ROOM * radius / max(length, 1e-9), MOST_TRIM)
         # a bone shorter than a block still gets the block round its middle
         half = 0.5 * self.side / max(length, 1e-9)

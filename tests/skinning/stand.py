@@ -34,6 +34,7 @@ sys.path[:0] = [
 
 import numpy as np  # noqa: E402
 from bmaya_bridge import power  # noqa: E402
+from bmaya_bridge.facejoints import last_of_face  # noqa: E402
 from bmaya_bridge.skinning import binding, clothed, volume, worn  # noqa: E402
 from bmaya_bridge.skinning.bones import Skeleton  # noqa: E402
 from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons  # noqa: E402
@@ -233,7 +234,9 @@ def bound(case: Case) -> Weights:
             up = int(case.parents[up])
         parents.append(real.index(up) if up >= 0 else -1)
 
-    skeleton = Skeleton([case.names[joint] for joint in real], np.array(parents), case.at[real])
+    face = frozenset(real.index(joint) for joint in last_of_face(case.body) if joint in real)
+    names = [case.names[joint] for joint in real]
+    skeleton = Skeleton(names, np.array(parents), case.at[real], face)
     mesh = Mesh.of(case.points, triangulate_polygons(case.counts, case.corners))
     out = np.zeros((len(case.points), len(case.names)))
     if not case.apart:

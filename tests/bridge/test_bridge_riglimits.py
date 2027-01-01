@@ -70,6 +70,21 @@ def test_shoulder_that_follows_the_hand_is_pulled() -> None:
     assert 0.0 < find.start < 10.0
 
 
+def test_a_helper_that_is_meant_to_go_aside_is_no_pull_until_it_goes_far() -> None:
+    def going(share: float, aside: list[int]) -> Trip:
+        def pose_at(offset: float) -> Pose:
+            lift = np.array([0.0, offset, 0.0])
+            return arm(REST + lift, shoulder=SOCKET + lift * share)
+
+        limb = riglimits.limb_of(pose_at(0.0), [-1, 0, 1, 2], [CHAIN], aside)
+        return riglimits.travel(pose_at, limb, riglimits.steps(78.0, 24), linear=True)
+
+    meant = going(0.05, [1])
+    assert kinds(meant) == [] and abs(meant.aside[1] - 3.9) < 1e-6
+    assert kinds(going(0.05, [])) == [PULLED]
+    assert kinds(going(0.25, [1])) == [PULLED]
+
+
 def test_elbow_that_flips_is_a_jump_and_a_fast_bend_is_not() -> None:
     inward = np.array([-1.0, 0.0, 0.0])
 

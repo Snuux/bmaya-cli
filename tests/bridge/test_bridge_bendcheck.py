@@ -71,6 +71,26 @@ def test_the_sides_of_a_place_share_out_its_skin() -> None:
     assert bendcheck.ways_from(skin, "spine") == {}
 
 
+@pytest.mark.parametrize(("bone", "kept"), [("lowerarm_l", False), ("neck", True)])
+def test_a_patch_among_skin_of_far_bones_goes_to_them(bone: str, kept: bool) -> None:
+    sample = body_sample.body()
+    found = body_sample.roles(sample)
+    skin = bendcheck.Skin(found, sample.points, np.array(sample.counts), np.array(sample.corners))
+    names = [joint.name for joint in skin.body.joints]
+    bones = [names[segment.start] for segment in skin.segments]
+    face = np.array([0.0, 172.0, 10.0])
+    lips = np.argsort(np.linalg.norm(sample.points - face, axis=1))[:10]
+    assert {bones[home] for home in skin.home[lips]} == {"head"}
+
+    home = skin.home.copy()
+    home[lips] = bones.index(bone)
+    touching = np.eye(len(bones), dtype=bool)
+    for index, others in enumerate(skin.neighbours()):
+        touching[index, others] = True
+    found = skin.without_islands(home, touching)
+    assert (found == (home if kept else skin.home)).all()
+
+
 def test_a_patch_on_one_side_of_a_hip_has_no_volume_to_lose() -> None:
     whole, _ = measured(BODY, set())
     off = BODY.points - whole.centre("hip_l")

@@ -309,9 +309,9 @@ def refuse_taken(
 
 def state_in(subject: Subject, before: _bend.Measured, pose: Pose) -> State:
     rig, body = subject.rig, before.body
-    with _bend.staged(rig, body, [pose], subject.cluster, subject.shape) as stage:
+    with _bend.staged(rig, body, [pose]) as stage:
         stage.take(pose)
-        points, moves = stage.points(), stage.moves()
+        points, moves = _bend.Posed(subject.cluster, subject.shape).points(), stage.moves()
     weights = _bend.dense_weights(subject.cluster, subject.shape, rig, len(points))
     return state_of(pose, points, moves, weights)
 
@@ -371,7 +371,8 @@ def skeleton_of(subject: Subject, before: _bend.Measured) -> Skeleton:
     ]
     at = np.array([joint.at for joint in body.joints])
     names = [joint.name for joint in body.joints]
-    return Skeleton(names, np.array(rig.parents), at, frozenset(idle))
+    riding = frozenset(index for index, path in enumerate(rig.paths) if path in rig.riders)
+    return Skeleton(names, np.array(rig.parents), at, frozenset(idle), riding)
 
 
 def image_of(subject: Subject, axis: int, at: float) -> Callable[[Points], Points]:

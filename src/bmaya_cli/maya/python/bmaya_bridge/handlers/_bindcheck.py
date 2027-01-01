@@ -62,6 +62,7 @@ class Wrong(NamedTuple):
 class Look(NamedTuple):
     shape: str
     name: str
+    rig: _bend.Rig
     bench: Bench
     found: list[Finding]
 
@@ -81,17 +82,16 @@ def look(
     """`joints` come parents first, `rest` holds their world matrices from when the skin was
     made, `idle` those that hold no flesh; `points` are in centimeters."""
     number = {joint: index for index, joint in enumerate(joints)}
-    skeleton = set(joints)
     rig = _bend.Rig(
         joints,
         [number.get(joint.rpartition("|")[0], -1) for joint in joints],
         [rest[joint] for joint in joints],
         [joint not in idle for joint in joints],
-        {joint for joint in joints if _bend.rides(joint, skeleton)},
+        _bend.riders_among(joints),
     )
     faces = read_faces(om.MFnMesh(dag_path(shape)))
     bench = Bench(_bend.find_body(rig, given), points, faces)
-    return Look(shape, display_name(transform_of(shape)), bench, bench.findings())
+    return Look(shape, display_name(transform_of(shape)), rig, bench, bench.findings())
 
 
 def sentences(seen: Look) -> list[str]:

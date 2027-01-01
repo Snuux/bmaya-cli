@@ -6,7 +6,7 @@ import numpy as np
 from bmaya_bridge.skinning.bones import Holding, Skeleton, hold, stood_in, vacancies
 from bmaya_bridge.skinning.volume import Volume
 
-from skinning.test_volume import box, cubes
+from skinning.test_volume import box, cubes, together
 
 LIMB = {
     "upper": ("", (0.3, 0, 0)),
@@ -23,13 +23,14 @@ def held(joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = 
 
 
 def skeleton_of(
-    joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = ""
+    joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = "", riding: str = ""
 ) -> Skeleton:
     names = list(joints)
     parents = [names.index(parent) if parent else -1 for parent, _ in joints.values()]
     at = np.array([place for _, place in joints.values()], float)
     skipped = frozenset(names.index(name) for name in skip.split(",") if name)
-    return Skeleton(names, np.array(parents), at, skipped)
+    driven = frozenset(names.index(name) for name in riding.split(",") if name)
+    return Skeleton(names, np.array(parents), at, skipped, driven)
 
 
 def carried(holding: Holding, joint: int) -> int:
@@ -61,10 +62,41 @@ def test_joints_on_another_joint_or_along_its_bone_hold_nothing() -> None:
     assert all(carried(holding, joint) for joint in (0, 2, 5))
 
 
+def test_a_half_joint_with_joints_of_its_own_leaves_the_bone_to_the_chain() -> None:
+    helped = {
+        **LIMB,
+        "hand": ("lower", (3.2, 0, 0)),
+        "half": ("upper", (2, 0, 0)),
+        "fold": ("half", (2.1, 0.3, 0)),
+        "cap": ("half", (2, -0.3, 0)),
+    }
+    holding = hold(skeleton_of(helped, riding="half,cap"), body())
+
+    assert holding.helpers == ["half", "fold", "cap"]
+    plain = held({**LIMB, "hand": ("lower", (3.2, 0, 0))})
+    np.testing.assert_array_equal(holding.owner, plain.owner)
+
+
+def test_the_last_bone_belongs_to_its_joint_and_not_to_the_half_joint_there() -> None:
+    limb = {"upper": ("", (0.3, 0, 0)), "half": ("upper", (2, 0, 0)), "lower": ("upper", (2, 0, 0))}
+    holding = hold(skeleton_of(limb, riding="half"), body())
+
+    assert holding.helpers == ["half"] and carried(holding, 2)
+
+
+def test_a_driven_copy_of_a_chain_is_no_helper_joint() -> None:
+    chain = {**LIMB, "hand": ("lower", (3.2, 0, 0))}
+    copied = {**chain, "copy": ("upper", (2, 0, 0)), "copy_hand": ("copy", (3.2, 0, 0))}
+    skeleton = skeleton_of(copied, skip="lower,hand", riding="copy,copy_hand")
+
+    assert carried(hold(skeleton, body()), 3)
+
+
 def test_a_joint_at_the_tip_is_an_end_and_one_beside_the_body_is_outside() -> None:
     holding = held({**LIMB, "tip": ("lower", (3.9, 0, 0)), "strap": ("upper", (1, 2, 0))})
 
     assert holding.ends == ["tip"]
+    assert held({**LIMB, "tip": ("lower", (3.9, 0.3, 0))}).ends == ["tip"], "beside the middle"
     assert holding.outside == ["strap"]
     assert carried(holding, 1)
 
@@ -172,3 +204,19 @@ def test_a_bone_runs_through_an_offset_joint() -> None:
 
     assert found.helpers == ["offset"]
     np.testing.assert_array_equal(found.owner, np.where(owner > 0, owner + 1, owner))
+
+
+def test_a_toe_joint_holds_every_toe_though_the_ankle_points_it_into_the_floor() -> None:
+    toes = [box((4, 0, z), (6, 0.8, z + 0.6)) for z in (0, 1.1, 2.2)]
+    foot = cubes(together(box((0, 0, 0), (4.1, 0.8, 2.8)), *toes))
+    joints = {
+        "calf": ("", (0.3, 4, 1.4)),
+        "ankle": ("calf", (0.5, 0.7, 1.4)),
+        "ball": ("ankle", (3.6, 0.3, 1.4)),
+    }
+
+    holding = hold(skeleton_of(joints), foot)
+
+    for z in (0.3, 1.4, 2.5):
+        tip = np.linalg.norm(foot.at - (5.6, 0.4, z), axis=1).argmin()
+        assert holding.owner[tip] == 2, z

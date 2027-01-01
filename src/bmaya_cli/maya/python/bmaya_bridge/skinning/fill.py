@@ -41,6 +41,26 @@ class Filled(NamedTuple):
     loose: Index
 
 
+class Layers(NamedTuple):
+    """Vertices with another layer of the cloth over or under them: the triangle there, by its
+    vertices, and their shares in the place."""
+
+    verts: Index
+    corners: Index
+    shares: Values
+
+    def pull(self, spot: Index, strength: Values) -> sp.csr_matrix:
+        """What holds the layers together, for the points that the vertices are welded to."""
+        rows, count = np.arange(len(self.verts)), len(strength)
+        own = sp.csr_matrix((np.ones(len(rows)), (rows, spot[self.verts])), (len(rows), count))
+        other = sp.csr_matrix(
+            (self.shares.ravel(), (np.repeat(rows, 3), spot[self.corners].ravel())),
+            (len(rows), count),
+        )
+        apart = own - other
+        return apart.T @ sp.diags(strength[spot[self.verts]]) @ apart
+
+
 def plate(mesh: Mesh, trust: Values) -> tuple[sp.csr_matrix, sp.csr_matrix, Values]:
     """How stiffly each vertex is tied to those round it, the edges that tie it, its area. An
     edge ties as much as the vertices at its ends are trusted."""
@@ -67,9 +87,17 @@ def plate(mesh: Mesh, trust: Values) -> tuple[sp.csr_matrix, sp.csr_matrix, Valu
     return (slope @ sp.diags(1.0 / area) @ slope).tocsr(), ties, area
 
 
-def fill(mesh: Mesh, weights: Values, free: Mask, bones: Index, gaps: Values) -> Filled:
+def fill(
+    mesh: Mesh,
+    weights: Values,
+    free: Mask,
+    bones: Index,
+    gaps: Values,
+    layers: Layers | None = None,
+) -> Filled:
     """New weights for the `free` vertices, on these `bones` alone. `weights` has a column per
-    joint of the skin, `gaps` the distance from every vertex to each of `bones`."""
+    joint of the skin, `gaps` the distance from every vertex to each of `bones`. `layers` of
+    cloth move as one."""
     welded, spot = weld(mesh, SAME_POINT * mesh.diagonal)
     count = len(welded.points)
     held = np.zeros((count, len(bones)))
@@ -88,6 +116,8 @@ def fill(mesh: Mesh, weights: Values, free: Mask, bones: Index, gaps: Values) ->
     known = trust > 0.0
     stiff, ties, area = plate(welded, np.where(solved, 1.0, trust))
     floor = np.median(mesh_edge_lengths(welded))
+    if layers is not None:
+        stiff = (stiff + layers.pull(spot, area / floor**4)).tocsr()
 
     label = connected_components(ties[solved][:, solved], directed=False)[1]
     rim = np.asarray(ties[solved][:, known].sum(axis=1)).ravel() > 0.0

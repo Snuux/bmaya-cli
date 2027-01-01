@@ -74,6 +74,15 @@ class Pose(NamedTuple):
     turns: dict[int, np.ndarray]
 
 
+class Digit(NamedTuple):
+    """A finger: the joints that curl, the way it points, the way it folds."""
+
+    joints: list[int]
+    along: np.ndarray
+    fold: np.ndarray
+    thumb: bool
+
+
 def with_degrees(pose: str) -> str:
     """The name of a pose for a picture: "forearm_roll_in 80°"."""
     return f"{pose} {abs(TURNS[pose]):.0f}°" if pose in TURNS else pose
@@ -89,6 +98,12 @@ def turned(axis: np.ndarray, degrees: float) -> np.ndarray:
 
 def angle_of(one: np.ndarray, other: np.ndarray) -> float:
     return math.atan2(float(np.linalg.norm(np.cross(one, other))), float(one @ other))
+
+
+def angle_of_turn(matrix: np.ndarray) -> float:
+    """In degrees."""
+    x, y, z, w = quaternion(matrix)
+    return math.degrees(2.0 * math.atan2(math.hypot(x, y, z), abs(w)))
 
 
 def swing(start: np.ndarray, goal: np.ndarray, spare: np.ndarray) -> np.ndarray:
@@ -216,16 +231,28 @@ class Poser:
             return
 
         fist = {}
-        for chain in chains:
-            for index, degrees in zip(chain[-3:], FIST[-len(chain[-3:]) :], strict=True):
-                fist[index] = turned(np.cross(self.bone(chain[-2], chain[-1]), face), degrees)
+        for digit in self.digits(side):
+            angles = FIST_THUMB if digit.thumb else FIST
+            for index, degrees in zip(digit.joints, angles[-len(digit.joints) :], strict=True):
+                fist[index] = turned(np.cross(digit.along, digit.fold), degrees)
+        self.add("fist", f"fingers_{side}", fist)
+
+    def digits(self, side: str) -> list[Digit]:
+        body = self.body
+        chains = body.fingers.get(side) or []
+        hand = body.roles.get(f"hand_{side}")
+        if not chains or hand is None:
+            return []
+        knuckles = np.array([self.at[chain[0]] for chain in chains])
+        face = self.palm(side, hand, knuckles)
+        found = [
+            Digit(chain[-3:], self.bone(chain[-2], chain[-1]), face, False) for chain in chains
+        ]
         thumb = body.thumbs.get(side) or []
         if len(thumb) > 1:
-            along_thumb = self.bone(thumb[0], thumb[-1])
             across = unit(knuckles.mean(axis=0) - self.at[thumb[0]]) + face
-            for index, degrees in zip(thumb[-3:], FIST_THUMB[-len(thumb[-3:]) :], strict=True):
-                fist[index] = turned(np.cross(along_thumb, across), degrees)
-        self.add("fist", f"fingers_{side}", fist)
+            found.append(Digit(thumb[-3:], self.bone(thumb[0], thumb[-1]), across, True))
+        return found
 
     def legs(self, side: str) -> None:
         body = self.body

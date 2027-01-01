@@ -199,6 +199,7 @@ def check_breaks_rings() -> str:
 
 def check_breaks_shapes() -> str:
     """One broken target of three, on two meshes and two nodes; the scene is as before."""
+    cmds.currentTime(1)
     made = ball("breaks_face")
     other = ball("breaks_brow")
     push_in(vertex_near(made, SPOTS[2]), 0.94)

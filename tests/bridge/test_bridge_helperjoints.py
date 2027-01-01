@@ -39,7 +39,9 @@ def test_a_body_gets_every_kind_on_both_sides(body: Body) -> None:
     twists = {f"twist_{bone}" for bone in ("arm", "forearm", "thigh")}
     wanted = {f"{one}_{side}" for one in ones for side in "lr"}
     wanted |= {f"{one}_{side}_{number}" for one in twists for side in "lr" for number in (1, 2)}
-    assert found.keys() == wanted
+    fingers = {place for place in found if place.startswith("finger_")}
+    assert found.keys() - fingers == wanted
+    assert len(fingers) == 2 * sum(map(len, [*body.fingers["l"], body.thumbs["l"]]))
 
     names = [joint.name for joint in body.joints]
     elbow = found["elbow_l"]

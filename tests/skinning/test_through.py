@@ -70,6 +70,22 @@ def test_skin_beyond_a_hem_is_not_through() -> None:
     assert ROUND * 2 < len(clothes.skin_under.verts) < len(LEGS.points)
 
 
+def test_skin_that_bulges_out_past_a_thick_hem_is_not_through() -> None:
+    """The edge of the cloth is turned in, so skin beyond it lies over that edge."""
+    points, quads = tube(LEG + 1.0, APART / 2, 4.0, 56.0)
+    inside = points[:ROUND].copy()
+    inside[:, [0, 2]] = (inside[:, [0, 2]] - [APART / 2, 0.0]) * 0.9 + [APART / 2, 0.0]
+    outer = np.arange(ROUND)
+    inner = outer + len(points)
+    edge = np.stack([inner, outer, np.roll(outer, -1), np.roll(inner, -1)], axis=1)
+    clothes = Clothes(LEGS, mesh_of((np.r_[points, inside], np.r_[quads, edge])))
+    body = LEGS.points.copy()
+    bare = (body[:, 1] < 7.0) & (body[:, 0] > 0.0)
+    body[bare, 2] += 3.0
+    found = clothes.look(body, clothes.cloth.points + [0.0, 3.0, 0.0])
+    assert not len(found.skin.verts)
+
+
 def test_skin_beside_a_wide_collar_is_not_under_it() -> None:
     """A thin neck stands up out of a cloth that lies on the leg under it."""
     neck = mesh_of(tube(1.5, 0.0, 30.0, 50.0), tube(LEG, 0.0, 0.0, 30.0))

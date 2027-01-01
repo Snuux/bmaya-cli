@@ -526,6 +526,10 @@ def edit_skin(params: dict[str, Any]) -> dict[str, Any]:
             f"; for clothes `bmaya skin {name} --bend --over {copy_from}` names where the body "
             "comes through them in the extreme poses"
         )
+        if _shapenodes.shapes_to_carry(source_shape, shape):
+            result["next"] += (
+                f", `bmaya transfer {copy_from} {name} --follow` gives them its shapes"
+            )
     return result
 
 

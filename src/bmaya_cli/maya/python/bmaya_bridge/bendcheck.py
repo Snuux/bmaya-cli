@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from bmaya_bridge import sections
 from bmaya_bridge.bodyposes import ROLLS, Pose
 from bmaya_bridge.bodyroles import SIDES, Body, unit
 from bmaya_bridge.crossing import solid_angles
@@ -306,6 +307,44 @@ class Homes:
             fine[fine] = ~self.across(verts[fine], bones[fine])
             home[verts[fine]] = bones[fine]
             verts, order = verts[~fine], order[~fine]
+        return self.without_islands(home, joined)
+
+    def without_islands(self, home: np.ndarray, touching: np.ndarray) -> np.ndarray:
+        """The inner side of a lip faces away from the skull, so an arm far off to the side may
+        win it. Such a patch lies among skin of bones that do not touch its own, `touching`, and
+        goes to the nearest of those."""
+        home = home.copy()
+        ways = np.concatenate([self.triangles[:, [k, (k + 1) % 3]] for k in range(3)])
+        inner = home[ways[:, 0]] == home[ways[:, 1]]
+        shell = sections.joined(ways, len(home))
+        patch = sections.joined(ways[inner], len(home))
+        patches, sizes = np.unique(patch, return_counts=True)
+        size, bone = np.zeros(len(home), int), home.copy()
+        size[patches] = sizes
+
+        # A label of `joined` is a vertex of its group, so it tells the bone and the shell too.
+        settled = np.zeros(len(home), bool)
+        for groups in (bone[patches], shell[patches]):
+            order = np.lexsort((-sizes, groups))
+            first = np.r_[True, groups[order][1:] != groups[order][:-1]]
+            settled[patches[order[first]]] = True
+        borders = np.unique(patch[ways[~inner]], axis=0)
+        borders = np.unique(np.concatenate([borders, borders[:, ::-1]]), axis=0)
+        while True:
+            near = borders[settled[borders[:, 0]] & ~settled[borders[:, 1]]]
+            kin = near[touching[bone[near[:, 0]], bone[near[:, 1]]], 1]
+            if not len(kin):
+                break
+            settled[kin] = True
+
+        while len(near):
+            for island in np.unique(near[:, 1]).tolist():
+                verts = np.flatnonzero(patch == island)
+                bones = np.unique(bone[near[near[:, 1] == island, 0]])
+                home[verts] = bones[self.gaps[np.ix_(verts, bones)].argmin(axis=1)]
+                bone[island] = np.bincount(home[verts]).argmax()
+            settled[near[:, 1]] = True
+            near = borders[settled[borders[:, 0]] & ~settled[borders[:, 1]]]
         return home
 
     def across(self, verts: np.ndarray, bones: np.ndarray) -> np.ndarray:

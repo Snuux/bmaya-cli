@@ -179,9 +179,8 @@ class Folds:
         """The scene is posed for a moment, to see which helpers go along with which bone."""
         bends = [self.bend(joint) for joint in joints]
         poses = [Pose("fold", (), {bend.joint: bend.turn}) for bend in bends]
-        subject = self.subject
         moved = []
-        with _bend.staged(self.rig, self.body, poses, subject.cluster, subject.shape) as stage:
+        with _bend.staged(self.rig, self.body, poses) as stage:
             still = stage.moves()
             for pose in poses:
                 stage.take(pose)

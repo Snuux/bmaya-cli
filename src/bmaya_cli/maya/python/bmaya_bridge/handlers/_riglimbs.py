@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from typing import NamedTuple
 
 import maya.api.OpenMaya as om
@@ -12,7 +12,7 @@ from maya import cmds
 
 from bmaya_bridge import riglimits
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _state
+from bmaya_bridge.handlers import _drivers, _state
 from bmaya_bridge.handlers._common import dag_path, display_name, plug_of, resolve, split_names
 from bmaya_bridge.handlers.rig import (
     constraint_targets,
@@ -249,6 +249,17 @@ def lifted(path: str) -> Iterator[Control]:
         yield Control(path, places, turns)
 
 
+def led(joint: str, skeleton: Collection[str]) -> bool:
+    """True for a helper that the turn of a joint of the skeleton moves: a point of an elbow, half
+    a knuckle. What follows the place of something else can be torn off by it."""
+    sources = _drivers.sources_of(joint, "translate")
+    for plug in sources:
+        node, _, attr = plug.partition(".")
+        if not attr.startswith("rotate") or cmds.ls(node, long=True)[0] not in skeleton:
+            return False
+    return bool(sources)
+
+
 class Finder:
     """Tells the controls of limbs from those of the body, of single bones and of nothing."""
 
@@ -258,6 +269,7 @@ class Finder:
         spread = self.rest.at.max(axis=0) - self.rest.at.min(axis=0)
         self.size = float(np.linalg.norm(spread))
         index_of = {path: index for index, path in enumerate(skeleton.paths)}
+        self.aside = {index for index, path in enumerate(skeleton.paths) if led(path, index_of)}
         self.chains: list[list[int]] = []
         self.handles: dict[int, Handle] = {}
         for handle in handles:
@@ -455,5 +467,6 @@ class Finder:
         parents = [place.get(sockets.get(joint, -1), -1) for joint in joints]
         rest = riglimits.Pose(self.rest.at[joints], self.rest.axes[joints])
         chains = [[place[joint] for joint in run] for run in runs]
-        limb = riglimits.limb_of(rest, parents, chains)
+        aside = [index for index, joint in enumerate(joints) if joint in self.aside]
+        limb = riglimits.limb_of(rest, parents, chains, aside)
         return Part(kind, joints, limb, rest, turns, carried, tuple(self.limbs(runs)))

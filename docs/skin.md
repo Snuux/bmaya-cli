@@ -110,7 +110,9 @@ How the weights are made:
 | `after` | `influences` with weight and `most_per_vertex`. Only joints that got weight are put into a new cluster. |
 | `outside` | Joints with no flesh around them: weapons, or a skeleton that does not fit the mesh. |
 | `stand_ins` | `fit_arm for arm`: `arm` is not in the skin, and `fit_arm`, in the same place, holds its flesh. |
-| `helpers` | Joints that stand on another joint or along its bone, like twist and roll joints. The bone they stand on holds the flesh. |
+| `helper_joints` | Helper joints that got their share of the skin, those of the rig and those of `--helpers`. |
+| `helpers` | Other joints that stand on a joint or along its bone. The bone they stand on holds the flesh. |
+| `face` | The last joints of the face (jaw, eyes, brows) that hold no skin: it stays with the head. An eyeball that is a piece of its own follows its eye joint. |
 | `ends` | Tip markers, joints with nothing below them that stand at the end of the flesh. |
 | `idle` | Joints that should hold flesh and got none: other bones run closer to it. Look at them. |
 | `issues` | What the skin report warns about, and joints the skeleton runs through but the skin does not have. |
@@ -121,7 +123,8 @@ How the weights are made:
 
 What it does not do:
 - Clothes in a mesh of their own: a shirt has no inside. Bind the body, then `--copy-from BODY`. Clothes combined into one mesh with a whole body are fine: the body is bound as if it were bare, and the clothes take their weights from its skin the way `--copy-from` does. The reply counts them in `clothes` (`verts`, the `first` one, `hard_pieces`).
-- Weights for twist and other helper joints.
+- Weights for the face: a jaw or a brow gets no skin of the head. Paint it, or use blend shapes.
+- Weights for helper joints that do something else than half of a bend or a share of a roll: a muscle joint, a fold joint. They are named in `helpers`.
 - A piece whose faces look inwards while the rest of the mesh is right: its vertices come back as `unreached`. Reverse its normals first. A mesh that is inside out as a whole is fine.
 - A part that runs deep through another part of the same piece is taken for a hole there, and a bone in it is reported as `outside`. Hands that only touch or dip into the hips are fine.
 
@@ -247,6 +250,8 @@ A `fix` is there only where it made such a trouble smaller on real bodies; betwe
 ### The body under its clothes
 
 `bmaya skin SHIRT --bend --over BODY` puts BODY into the same poses and names where it comes through SHIRT. Both have to hang on the same skeleton. Only what somebody could see is told: a crease that the clothes themselves cover, or skin under a second garment, goes into `note`.
+
+Three commands dress a skinned body: `bmaya skin SHIRT --copy-from BODY` for the weights, `bmaya transfer BODY SHIRT --follow` for its corrective shapes when it has some, and this one for the check. Without the shapes the limb that they fill comes out through the cloth; `next` says so.
 
 | Key | Means |
 |---|---|
@@ -422,6 +427,7 @@ bmaya skin body --helpers off                # takes them out again
 |---|---|
 | `elbow`, `knee` | A joint in the place of the elbow that follows half of its bend. It shares the skin on the outer side; the fold inside stays with the two bones. |
 | `hip`, `shoulder` | The same for the thigh and the upper arm: the buttock and the outer hip, the back of the shoulder. Only when you name them: they gain little, and the crease can get sharper. |
+| `finger` | The same as for the elbow on every bend of the fingers. Only when you name it: about thirty joints more. |
 | `twist` | Two joints along each forearm, upper arm and thigh that share out the roll. |
 | `wrist` | Of these the ones along the forearms alone. |
 
@@ -455,6 +461,8 @@ The score cannot tell this, because no pose of the hand-made skins goes so far; 
 **The reply** lists the new `helpers` with their parent, their `share` of the turn (below 0 for a joint that lags behind the bone it is on) and how many vertices they hold. `skipped` says why a place got none, for example because the rig has a helper there, the bend is full or there is too little skin round the joint. A second mesh on the same skeleton, like a suit, takes the joints that are there: run the command for it too.
 
 **`--helpers off`** gives every vertex the weights it had before, to the last digit. What the artist painted before `--helpers` stays as it is, unless you free it (`--helpers --free ZONE`). A vertex that was painted since keeps that, and only the helper's share goes back to its two bones (`by_hand.given_back` counts those). A joint that another mesh still uses stays. Helpers that came with the rig are not touched.
+
+**Helpers of the rig itself.** `--bind` and `--helpers` turn the joints for a moment and look who follows: a joint that takes half of a bend, or an even share of a roll, gets the skin a helper made here would get. So on a rig with half and twist joints `--bind` alone is enough, and `--helpers` adds only what is missing. Half joints of the fingers and the palm are known too.
 
 `bmaya skin NAME --bind` on a skeleton that has these joints gives them the same share again. Orient the joints of a skeleton (`bmaya bones --orient`) before you add helpers.
 

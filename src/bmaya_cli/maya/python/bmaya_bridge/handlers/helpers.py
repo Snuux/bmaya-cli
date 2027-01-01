@@ -8,7 +8,7 @@ import base64
 import io
 import re
 from collections.abc import Collection, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 import maya.api.OpenMaya as om
 import numpy as np
@@ -44,7 +44,7 @@ from bmaya_bridge.handlers._skin import (
 )
 from bmaya_bridge.handlers.mesh import transform_of
 from bmaya_bridge.handlers.skin import MOST_BUDGET, NAMES_SHOWN, bind_points, skinned_mesh
-from bmaya_bridge.helperjoints import BENDS, KINDS, USUAL, WORDS, Helper, Shared
+from bmaya_bridge.helperjoints import BENDS, KINDS, PALM, USUAL, WORDS, Helper, Shared
 from bmaya_bridge.undoable import Step
 
 OFF = "off"
@@ -95,11 +95,11 @@ def put_in(
     weights = _bend.dense_weights(cluster, shape, rig, len(kept.weights))
     again = bool_param(params, "again")
     own = [index for index, path in enumerate(rig.paths) if _helperrig.read(path)]
-    planned = helperjoints.plan(body, kinds, own)
+    planned = helperjoints.plan(body, kinds, own, _helperrig.brought_along(rig, body))
     skipped = list(planned.skipped)
     fresh: list[tuple[Helper, str]] = []
     for helper in planned.helpers:
-        there = _helperrig.standing(helper, rig.paths)
+        there = stands_at(helper, rig.paths)
         if not again and there in kept.joints and holds(weights, rig.paths.index(there), kept):
             skipped.append(f"{helper.place}: {display_name(there)} is there already")
         else:
@@ -174,6 +174,11 @@ def put_in(
     return result
 
 
+def stands_at(helper: Helper, paths: list[str]) -> str:
+    """The joint that is there for this already: the rig's own, or one made here."""
+    return paths[helper.stands] if helper.stands >= 0 else _helperrig.standing(helper, paths)
+
+
 def holds(weights: np.ndarray, column: int, kept: Kept) -> bool:
     """Whether the skin that is not the artist's follows this joint."""
     return bool((weights[~kept.held, column] > skinweights.NO_WEIGHT).any())
@@ -217,7 +222,9 @@ def told(helper: Helper, joint: str, paths: Sequence[str], verts: int) -> dict[s
 def add(cluster: str, helper: Helper, there: str, rig: _bend.Rig) -> str:
     """The helper joint, made or already standing there for another mesh, in the skin with no
     weight yet and at its place in the bind pose."""
-    if there:
+    if helper.stands >= 0:
+        joint, rest = there, rig.rest[helper.stands]
+    elif there:
         joint, rest = there, _helperrig.rest_of(there, helper, rig.paths, rig.rest)
     else:
         joint, rest = _helperrig.make(helper, rig.paths, rig.rest)
@@ -374,30 +381,53 @@ def recall(cluster: str, paths: list[str], count: int) -> Shared | None:
     return Shared(kept["verts"], *rows)
 
 
+class Again(NamedTuple):
+    """The weights with the share of the rig's own helpers, then with that of ours too, and the
+    names of both."""
+
+    plain: np.ndarray
+    weights: np.ndarray
+    theirs: list[str]
+    ours: list[str]
+
+
 def shared_again(
+    rig: _bend.Rig,
     body: Body,
-    joints: list[str],
     free: list[str],
     later: Collection[str],
     points: np.ndarray,
     weights: np.ndarray,
     most: int,
-) -> tuple[np.ndarray, list[str]]:
+) -> Again:
     """New weights of a bind with the share of the helpers that stand in the skeleton already,
-    and those helpers, but for the kinds that get theirs `later`. `weights` has a column for each
-    of `joints`, the skin may use `free`."""
+    but for the kinds that get theirs `later`. `weights` has a column for each joint of the rig,
+    the skin may use `free`."""
+    joints = rig.paths
     own = [index for index, path in enumerate(joints) if _helperrig.read(path)]
-    pairs = []
-    for helper in helperjoints.plan(body, KINDS, own).helpers:
-        there = _helperrig.standing(helper, joints)
-        if there in free and not helperjoints.asked_for(helper.place, later):
-            pairs.append((helper, joints.index(there)))
-    if not pairs:
-        return weights, []
+    brought = _helperrig.brought_along(rig, body)
+    theirs, ours = [], []
+    for helper in helperjoints.plan(body, (*KINDS, PALM), own, brought).helpers:
+        there = stands_at(helper, joints)
+        if there not in free or helperjoints.asked_for(helper.place, later):
+            continue
+        column = joints.index(there)
+        if weights[:, column].any():
+            continue  # it holds the flesh of a joint that the skin leaves out
+        pairs = theirs if helper.stands >= 0 else ours
+        pairs.append((helper, column))
+
     count = len(joints)
-    out = helperjoints.shared_out(body, points, weights, [helper for helper, _ in pairs], most)
-    out[:, [column for _, column in pairs]] = out[:, count:]
-    return out[:, :count], [display_name(joints[column]) for _, column in pairs]
+    steps = [weights]
+    for pairs in (theirs, ours):
+        helpers = [helper for helper, _ in pairs]
+        out = (
+            helperjoints.shared_out(body, points, steps[-1], helpers, most) if pairs else steps[-1]
+        )
+        out[:, [column for _, column in pairs]] = out[:, count:]
+        steps.append(out[:, :count])
+    names = [[display_name(joints[column]) for _, column in pairs] for pairs in (theirs, ours)]
+    return Again(steps[1], steps[2], *names)
 
 
 def remember_bind(

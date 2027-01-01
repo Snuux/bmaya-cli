@@ -4,7 +4,7 @@ parent, joints that jump, a pose that does not come back. No maya import.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import NamedTuple
 
 import numpy as np
@@ -28,6 +28,7 @@ down with the step, a flip stays as large as it was."""
 
 # Shares of the length of the limb.
 LEAST_PULL = 0.01
+MOST_ASIDE = 0.1
 LEAST_JUMP = 0.1
 LEAST_DRIFT = 0.01
 STRAIGHT = 0.995
@@ -44,14 +45,16 @@ STRETCHED = 0.005
 class Limb(NamedTuple):
     """The joints a control moves. `parents` are indices into them, -1 for none, `sockets` where
     each joint stands in its parent's space, `chains` the runs of joints from the top of the limb
-    to its end, the longest first, `spans` per chain which joints are on it or right under it, and
-    `length` the length of the longest chain."""
+    to its end, the longest first, `spans` per chain which joints are on it or right under it,
+    `length` the length of the longest chain, and `aside` the joints that the turn of another one
+    is meant to move off their place."""
 
     parents: np.ndarray
     sockets: np.ndarray
     chains: list[list[int]]
     spans: list[np.ndarray]
     length: float
+    aside: np.ndarray
 
 
 class Pose(NamedTuple):
@@ -83,6 +86,7 @@ class Trip(NamedTuple):
     pull: float
     stretch: float
     end: Pose
+    aside: np.ndarray
 
 
 def pose_of(matrices: np.ndarray) -> Pose:
@@ -92,14 +96,17 @@ def pose_of(matrices: np.ndarray) -> Pose:
     return Pose(matrices[:, 3, :3], axes / np.maximum(sizes, 1e-12))
 
 
-def limb_of(rest: Pose, parents: list[int], chains: list[list[int]]) -> Limb:
+def limb_of(
+    rest: Pose, parents: list[int], chains: list[list[int]], aside: Collection[int] = ()
+) -> Limb:
     over = np.array(parents, dtype=int)
     apart = rest.at - rest.at[over]
     sockets = np.einsum("nij,nj->ni", rest.axes[over], apart)
     sockets[over < 0] = 0.0
     chains = sorted(chains, key=lambda chain: -length_of(rest, chain))
     spans = [np.isin(np.arange(len(over)), chain) | np.isin(over, chain) for chain in chains]
-    return Limb(over, sockets, chains, spans, length_of(rest, chains[0]))
+    meant = np.isin(np.arange(len(over)), list(aside))
+    return Limb(over, sockets, chains, spans, length_of(rest, chains[0]), meant)
 
 
 def bones_of(pose: Pose, chain: list[int]) -> np.ndarray:
@@ -221,7 +228,7 @@ def travel(
     back = [pose_at(offset) for offset in reversed(offsets[:-1])][::-1]
 
     finds = []
-    pull, stretch, found = pulled(there, limb, offsets)
+    pull, stretch, found, aside = pulled(there, limb, offsets)
     if found:
         finds.append(found)
 
@@ -240,24 +247,31 @@ def travel(
                 Find(NOT_BACK, joint, distance, degrees, offset, one, other, returning=True)
             )
     finds += sorted(drifts, key=lambda each: -rank(each, limb))[:1]
-    return Trip(finds, pull, stretch, there[-1])
+    return Trip(finds, pull, stretch, there[-1], aside)
 
 
-def pulled(there: list[Pose], limb: Limb, offsets: list[float]) -> tuple[float, float, Find | None]:
-    """The largest gap of the trip, the largest even stretch, and the gap as a find."""
-    measured = [gaps(pose, limb) for pose in there]
-    largest = [float(off.max()) for off, _ in measured]
-    stretch = max(each for _, each in measured)
+def pulled(
+    there: list[Pose], limb: Limb, offsets: list[float]
+) -> tuple[float, float, Find | None, np.ndarray]:
+    """The largest gap of the trip, the largest even stretch, the gap as a find, and how far each
+    joint went aside that is meant to."""
+    each_gap, stretches = zip(*(gaps(pose, limb) for pose in there), strict=True)
+    off = np.array(each_gap)
+    stretch = max(stretches)
+    meant = limb.aside & (off.max(axis=0) <= MOST_ASIDE * limb.length)
+    aside = np.where(meant, off.max(axis=0), 0.0)
+    off = np.where(meant, 0.0, off)
+    largest = off.max(axis=1).tolist()
     index = int(np.argmax(largest))
     least = LEAST_PULL * limb.length
     if largest[index] < least:
-        return largest[index], stretch, None
-    joint = int(measured[index][0].argmax())
+        return largest[index], stretch, None, aside
+    joint = int(off[index].argmax())
     start = next(offset for offset, size in zip(offsets, largest, strict=True) if size >= least)
     find = Find(
         PULLED, joint, largest[index], 0.0, offsets[index], there[0], there[index], start=start
     )
-    return largest[index], stretch, find
+    return largest[index], stretch, find, aside
 
 
 def drifted(one: Pose, other: Pose, limb: Limb) -> tuple[int, float, float] | None:
