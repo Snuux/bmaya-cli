@@ -229,6 +229,8 @@ def measure(
     )
     too_fine = left_out & ~missed
     pleats = pleats_at(base, result, surface.mesh, too_fine) if too_fine.any() else None
+    if pleats is not None and pleats.lie_down():
+        pleats = None
     shown = np.where(lying, distance, 0.0)
     return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats, inner)
 

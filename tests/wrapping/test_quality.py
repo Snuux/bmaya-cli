@@ -184,10 +184,8 @@ def test_the_paint_leaves_out_what_was_so_on_the_base_and_what_the_target_asks_o
     assert measure(base, long, plane).spoiled[13] > 0.4
 
 
-@pytest.mark.parametrize(("depth", "helps"), [(0.6, True), (2.0, False)])
-def test_folds_finer_than_the_net_say_how_wide_they_are_and_if_cutting_helps(
-    depth: float, helps: bool
-) -> None:
+@pytest.mark.parametrize("depth", [0.6, 2.0])
+def test_folds_finer_than_the_net_say_how_wide_they_are_and_how_much_to_cut(depth: float) -> None:
     """A square sheet onto waves two apart; its own polygons are 1.5 wide."""
     waves = np.arange(0.0, 60.01, 0.1)
     x, y = np.meshgrid(waves, np.arange(0.0, 60.5, 1.0), indexing="ij")
@@ -209,7 +207,7 @@ def test_folds_finer_than_the_net_say_how_wide_they_are_and_if_cutting_helps(
     assert said["width"] == pytest.approx(2.0, rel=0.1)
     assert said["polygon"] == pytest.approx(1.5, rel=0.05)
     assert said["surface"] == pytest.approx(long, rel=0.1)
-    assert said["times"] == (4 if helps else 0)
+    assert said["times"] == 4
 
 
 def _quads_as_triangles(rows: int, columns: int) -> np.ndarray:
