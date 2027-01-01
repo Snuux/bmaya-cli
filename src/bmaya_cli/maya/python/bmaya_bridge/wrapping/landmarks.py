@@ -462,6 +462,20 @@ def _groups(hand: Hand, other: Hand) -> list[list[int]]:
     return [[0], *best]
 
 
+def shows(mesh: Mesh) -> str:
+    """The kind of places a mesh has as a whole: `body`, `hands` for a hand alone, `face` for a
+    head, or "" for anything else."""
+    if figure_of(graph_of(mesh, ROUGH)) is not None:
+        return "body"
+    if lone_hand(mesh) is not None:
+        return "hands"
+    try:
+        read_face(mesh)
+    except ValueError:
+        return ""
+    return "face"
+
+
 @dataclass(frozen=True)
 class Hints:
     """What a wrap without points may lean on."""

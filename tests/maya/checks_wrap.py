@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import maya.api.OpenMaya as om
 import numpy as np
@@ -120,33 +121,58 @@ def check_wrap_fixes() -> str:
         finally:
             cmds.delete(united)
         kinds = list(dict.fromkeys(problem["kind"] for problem in reply["problems"]))
-        assert kinds and [fix["kind"] for fix in reply["fixes"]] == kinds, reply
+        assert {fix["kind"] for fix in reply["fixes"]} <= set(kinds) and reply["fixes"], reply
         said = [fix["do"] for fix in reply["fixes"]]
         assert all("bmaya wrap" in do or "do not help" in do for do in said), said
         assert all("--in-place --" in do for do in said if "bmaya wrap" in do), said
         assert "`fixes`" in reply["hint"], reply["hint"]
 
-        named = [kind for kind in _wrapadvice.ADVICE if kind not in _wrapadvice.INSTEAD]
+        apart = (*_wrapadvice.INSTEAD, "passage")
+        named = [kind for kind in _wrapadvice.ADVICE if kind not in apart]
         every = {
             "problems": [{"kind": kind, "worst": 7, "point": "nose"} for kind in reversed(named)],
             "quality": {"flipped": 500},
+            "passage": {"step": 2.0, "width": 9.0, "lacking": 4.0, "feather": 6.0},
         }
-        fixes = _wrapadvice.fixes(every, "a b", False)
+
+        def advice(told: dict[str, Any], shows: str, feather: bool = False) -> dict[str, str]:
+            fixes = _wrapadvice.fixes(told, "a b", False, shows, feather)
+            return {fix["kind"]: fix["do"] for fix in fixes}
+
+        fixes = _wrapadvice.fixes(every, "a b", False, "body", False)
         assert [fix["kind"] for fix in fixes] == named, fixes
         assert not any("{" in fix["do"] for fix in fixes), fixes
 
-        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 1.4, "times": 6}
-        do = {fix["kind"]: fix["do"] for fix in _wrapadvice.fixes(every, "a b", False)}["coarse"]
-        assert "6 times finer" in do and "1.5 wide" in do, do
-        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 2.8, "times": 0}
-        do = {fix["kind"]: fix["do"] for fix in _wrapadvice.fixes(every, "a b", False)}["coarse"]
-        assert "Do not subdivide" in do and "2.8 times" in do, do
+        bad = {"kind": "passage", "worst": 7}
+        narrow = {**every, "problems": [*every["problems"], bad]}
+        assert "about 4 wider" in advice(narrow, "body")["passage"]
+        assert "give it 6 and more" in advice(narrow, "body", feather=True)["passage"]
+        assert "coarse" not in advice(narrow, "body"), "what a bad passage causes has its own fix"
+        for shows, says in (
+            ("body", "--add body"),
+            ("hands", "--add hands"),
+            ("face", "--add face"),
+        ):
+            assert says in advice(every, shows)["flipped"] and says in advice(every, shows)["loose"]
+        alone = advice(every, "")
+        assert not any("--add body" in do or "feature" in do for do in alone.values()), alone
+
+        every["folds"] = {"width": 1.5, "polygon": 2.0, "surface": 2.8, "times": 6}
+        do = advice(every, "")
+        assert "6 times finer" in do["coarse"] and "1.5 wide" in do["coarse"], do
+        assert set(do).isdisjoint(_wrapadvice.FROM_FOLDS), do
+        every["folds"] = {"width": 1.5, "polygon": 0.2, "surface": 2.8, "followed": True}
+        assert "2.8 times" in advice(every, "")["skewed"]
+
+        every.pop("folds")
+        every["problems"] = [{"kind": "flipped", "worst": 7, "beside_held": True}]
+        assert "next to the held part" in advice(every, "face")["flipped"]
 
         flipped = {"kind": "flipped", "worst": 7, "centre": [0.0, 0.0, 1.0]}
         told = {"problems": [flipped], "quality": {"flipped": 500}}
         spots = {"wrist": np.array([0.0, 0.0, 3.0]), "crown": np.array([0.0, 60.0, 0.0])}
         _wrapadvice.name_near(told["problems"], spots, 100.0)
-        (fix,) = _wrapadvice.fixes(told, "a b", False)
+        (fix,) = _wrapadvice.fixes(told, "a b", False, "body", False)
         assert flipped["near"] == ["wrist"], flipped
         assert "--remove it" in fix["do"] and "--add body" not in fix["do"], fix
     return f"what to do about {', '.join(kinds)}"
@@ -290,6 +316,8 @@ def check_wrap_points() -> str:
         expect_error("wrap_points", "lists the points", **drawing)
         left = call("wrap_points", **IN_PLACE, remove="ear_l, ear_r")
         assert left["points"] == [] and "No points yet" in left["hint"], left
+        for mesh in (BASE, TARGET):
+            assert not cmds.attributeQuery("mwrapPoints", node=mesh, exists=True), mesh
     return "add with its mirror, set, accept, one undo, an unknown name, remove"
 
 
