@@ -13,6 +13,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy.spatial import cKDTree
 
+from bmaya_bridge.crossing import pierced
 from bmaya_bridge.nearest import Hits, Surface, on_triangles
 from bmaya_bridge.skinning import worn
 from bmaya_bridge.skinning.sight import Sight
@@ -36,6 +37,10 @@ TURNED = 3.0
 STRAIGHT = 0.5
 """The other surface has to be along the normal, not off to the side past a hem."""
 
+BEHIND = 3.0
+"""Cloth is right behind the skin that came through it, within this many depths: skin that slid out
+past a thick collar has none there."""
+
 
 class Watched(NamedTuple):
     """Vertices of one surface, the triangles of the other one round the place each lay by, and
@@ -58,6 +63,15 @@ class Seen(NamedTuple):
 class Pose(NamedTuple):
     skin: Seen
     cloth: Seen
+
+
+def crossed(mesh: Mesh, points: Points, ways: Points) -> worn.Mask:
+    """Whether the mesh is met on the way from each point."""
+    out = np.zeros(len(points), bool)
+    starts = len(mesh.points) + np.arange(len(points))
+    probes = Surface(np.concatenate([mesh.points, points, points + ways]), mesh.triangles)
+    out[pierced(probes, np.stack([starts, starts + len(points)], axis=1)).edges] = True
+    return out
 
 
 class Clothes:
@@ -179,9 +193,12 @@ class Clothes:
         if news:
             came &= watched.rest <= self.least
         verts, deep = watched.verts[came], deep[came]
+        normals = vertex_normals(own)[verts]
+        if way > 0.0:
+            behind = crossed(other, own.points[verts], -BEHIND * deep[:, None] * normals)
+            verts, deep, normals = verts[behind], deep[behind], normals[behind]
         if not len(verts):
             return Seen(verts, deep, np.zeros(0, bool))
-        normals = vertex_normals(own)[verts]
         # Over sunk cloth it is the skin that shows.
         lift = self.least + (deep if way < 0.0 else 0.0)
         places = own.points[verts] + normals * np.reshape(lift, (-1, 1))

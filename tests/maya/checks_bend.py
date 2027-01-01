@@ -308,8 +308,9 @@ def check_next_tells_what_a_bind_replaces() -> str:
     assert "--bind` gives every vertex new weights, one painted by hand too" in foreign, foreign
     assert "ask the user" in foreign, foreign
 
+    set_weights(sample)
     call("edit_skin", name="body", prune=0.001)
-    painted = [int(vertex) for vertex in np.flatnonzero(waist)]
+    painted = np.flatnonzero(np.abs(held.weights - sample.weights).max(axis=1) > 0.01)
     set_weights(held, by_hand=True)
     known = bend(save=file)["next"]
     assert "--bind` gives the mesh new weights but for the" in known, known
