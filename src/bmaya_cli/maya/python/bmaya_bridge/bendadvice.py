@@ -36,12 +36,16 @@ TWISTED = {"wrist": ("forearm", 0.06), "shoulder": ("arm", 0.3)}
 """Where twist joints bring back what a roll takes: the bone they share it along, and how much of
 the skin there may be held from afar. With more, that skin does not go with them and creases."""
 SAMPLES = 200
+AROUND = 40
 HOLDERS_SHOWN = 8
 
 
 SHAPE = "Add a shape for this pose"
 MOVE = "Move weight from {far} to {home}"
 BLEND = "Blend {one} and {other} wider"
+NO_FIX = "No --fix mends this: a shape, or leave it"
+BY_HAND = "{words}, by hand"
+WEIGHTS_FIRST = "Mend the weights here, then add twist joints"
 
 
 class Rule(NamedTuple):
@@ -97,6 +101,9 @@ SHAPES = {
 of an elbow or a knee, and with an arm or a leg in front, it did nothing for some, or refused."""
 WHOLE = ("fingers", "spine")
 """Places without sides, whose skin has no good border to take weights from."""
+
+SHAPELESS = (*WHOLE, "neck")
+"""Places `--shape` makes nothing for."""
 
 
 class Advice(NamedTuple):
@@ -178,6 +185,22 @@ def keeper(skin: Skin, weights: np.ndarray, joint: int) -> int:
     return held if weights[:, held].max() >= HOLDS else joint
 
 
+def taker(skin: Skin, weights: np.ndarray, vertex: int) -> int:
+    """The joint the skin of a vertex's own bone goes with there: the bone's, or the helper on it
+    that holds more of the skin round the vertex."""
+    home = skin.segments[skin.home[vertex]].start
+    own = np.flatnonzero(skin.home == skin.home[vertex])
+    gaps = np.linalg.norm(skin.points[own] - skin.points[vertex], axis=1)
+    held = weights[own[np.argsort(gaps)[:AROUND]]].sum(axis=0)
+    known = {segment.start for segment in skin.segments}
+    under = [
+        index
+        for index, joint in enumerate(skin.body.joints)
+        if joint.parent == home and index not in known
+    ]
+    return max([home, *under], key=lambda index: float(held[index]))
+
+
 def nearest_on(points: np.ndarray, starts: np.ndarray, ends: np.ndarray) -> np.ndarray:
     lines = ends - starts
     along = ((points - starts) * lines).sum(axis=-1) / (lines * lines).sum(axis=-1).clip(1e-12)
@@ -225,7 +248,7 @@ def advise(
     if far:
         named["far"] = far[0][0]
         pulled = spot[weights[spot, far[0][0]].argmax()]
-        named["home"] = keeper(skin, weights, skin.segments[skin.home[pulled]].start)
+        named["home"] = taker(skin, weights, pulled)
     names = [joint.name for joint in skin.body.joints]
     bones = {key: names[joint] for key, joint in named.items() if f"{{{key}}}" in rule.words}
 
@@ -253,7 +276,13 @@ def advise(
         near = np.isin(np.arange(len(skin.points)), skin.places[place])
         _, most = TWISTED[place.partition("_")[0]]
         helps = score > USUAL and held_from_afar(skin, weights, near, place) <= most
-        return Advice(rule.words, bones, command="--helpers twist" if helps else "")
+        if not helps:
+            return Advice(WEIGHTS_FIRST, {})
+        return Advice(rule.words, bones, command="--helpers twist")
+    elif rule.mend == "side":
+        if place.partition("_")[0] in SHAPELESS:
+            return Advice(BY_HAND.format(words=rule.words), bones)
+        return Advice(NO_FIX, {})
     else:
         return Advice(rule.words, bones, command="--bind" if rule.mend == "bind" else "")
     near[zone] = False
