@@ -14,7 +14,7 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import skinweights
+from bmaya_bridge import facejoints, skinweights
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bindcheck, _helperrig, _keep, _scipy, helpers
 from bmaya_bridge.handlers._bend import riders_among
@@ -85,15 +85,19 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
         kept = helpers.without(kept, helpers.of_kinds(kept.joints, later))
     points, own = at_bind(name, shape, cluster, joints, skipped)
     skeleton, doubles, rest = skeleton_of(joints, own, skipped, points)
+    seen = _bindcheck.look(shape, joints, rest, skipped, points)
+    face = [joint for joint in facejoints.last_of_face(seen.body) if joints[joint] not in skipped]
+    skeleton = replace(skeleton, skipped=skeleton.skipped.union(face))
     solved = solve(name, shape, points, skeleton, most)
     bound = solved.bound
+    edges = np.stack(_keep.edges_of(shape), axis=1)
+    for joint, verts in facejoints.pieces(seen.body, face, points, edges).items():
+        bound.weights[verts] = np.eye(len(joints))[joint]
     seconds = time.perf_counter() - began
-    seen = _bindcheck.look(shape, joints, rest, skipped, points)
 
     free = [joint for joint in joints if joint not in spare]
-    weights, helping = helpers.shared_again(
-        seen.body, joints, free, later, points, bound.weights, most
-    )
+    shared = helpers.shared_again(seen.rig, seen.body, free, later, points, bound.weights, most)
+    weights = shared.weights
 
     count = len(points)
     before = read_skin(cluster, shape).rows if cluster else [{} for _ in range(count)]
@@ -114,9 +118,11 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     rows, by_hand = _keep.bind_rows(
         kept, cluster, shape, before, rows_of(weights, joints), most, step
     )
+    if shared.ours:
+        helpers.remember_bind(cluster, shape, joints, shared.plain, weights)
+    helping = [*shared.ours, *shared.theirs]
     if helping:
-        helpers.remember_bind(cluster, shape, joints, bound.weights, weights)
-        result["helper_joints"] = listing(helping, len(helping))
+        result["helper_joints"] = listing(helping, NAMES_SHOWN)
     found = skinweights.survey(rows, influence_names(cluster), most)
     result.update(
         {
@@ -124,7 +130,7 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
             "changed": sum(map(skinweights.differs, before, rows)),
             "after": {"influences": len(working), "most_per_vertex": found.most},
             **clothes_told(solved),
-            **left_out(bound, skeleton, doubles),
+            **left_out(bound, skeleton, doubles, weights, face),
             **({"by_hand": by_hand} if by_hand else {}),
             "seconds": rnd(seconds, 1),
             "issues": [
@@ -315,10 +321,18 @@ def clothes_told(solved: Clothed) -> dict[str, Any]:
     return {"clothes": out}
 
 
-def left_out(bound: Bound, skeleton: Skeleton, doubles: dict[int, int]) -> dict[str, Any]:
+def left_out(
+    bound: Bound,
+    skeleton: Skeleton,
+    doubles: dict[int, int],
+    weights: np.ndarray,
+    face: list[int],
+) -> dict[str, Any]:
     """The joints that hold nothing, by reason, and the vertices the volume did not reach."""
     out: dict[str, Any] = {}
     holding = bound.holding
+    used = {name for name, held in zip(skeleton.names, weights.any(0), strict=True) if held}
+    helpers_left = [name for name in holding.helpers if name not in used]
     told = {*holding.outside, *holding.helpers, *holding.ends}
     idle = [
         skeleton.names[joint]
@@ -331,8 +345,9 @@ def left_out(bound: Bound, skeleton: Skeleton, doubles: dict[int, int]) -> dict[
     for key, names in (
         ("stand_ins", stand_ins),
         ("outside", holding.outside),
-        ("helpers", holding.helpers),
+        ("helpers", helpers_left),
         ("ends", holding.ends),
+        ("face", [skeleton.names[joint] for joint in face if skeleton.names[joint] not in used]),
         ("idle", idle),
     ):
         if names:

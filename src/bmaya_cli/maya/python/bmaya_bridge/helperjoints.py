@@ -28,14 +28,23 @@ BENDS = {
 """The joint that bends, and the one its bone runs to."""
 ROLLS = {"forearm": "hand", "arm": "forearm", "thigh": "shin"}
 TWIST = "twist"
-KINDS = (*BENDS, TWIST)
+FINGER = "finger"
+PALM = "palm"
+"""Half of a bend of the wrist. Only a rig brings it: it has to go along with the whole roll."""
+KINDS = (*BENDS, FINGER, TWIST)
 WRIST = "wrist"
 """The word for the joints of a roll along the forearms alone."""
 WORDS = (*KINDS, WRIST)
 """What a caller may ask for, each also for one side, elbow_l."""
 USUAL = ("elbow", "knee", TWIST)
 """What a body gets unasked. A hip or a shoulder gains little and may fold sharper."""
-FULLEST = {"elbow": "elbow_140", "knee": "knee_140", "hip": "squat", "shoulder": "arm_front"}
+FULLEST = {
+    "elbow": "elbow_140",
+    "knee": "knee_140",
+    "hip": "squat",
+    "shoulder": "arm_front",
+    FINGER: "fist",
+}
 FULL = 97.0
 """A bend that keeps this much of its volume, in percent, has no use for more."""
 
@@ -95,6 +104,24 @@ class Helper(NamedTuple):
     axis: np.ndarray | None
     bones: tuple[int, int]
     """The joints its weight comes from; one joint twice for a roll."""
+    stands: int = -1
+    """The joint of the rig that does this already, or -1."""
+
+
+class Bend(NamedTuple):
+    """A joint that bends, the way its bone runs and how far, and the way it folds: None for a
+    joint that bends to all sides."""
+
+    kind: str
+    side: str
+    joint: int
+    lower: np.ndarray
+    length: float
+    fold: np.ndarray | None
+
+    @property
+    def hinge(self) -> bool:
+        return self.kind in ("elbow", "knee", FINGER)
 
 
 class Plan(NamedTuple):
@@ -107,19 +134,62 @@ def asked_for(place: str, words: Iterable[str]) -> bool:
     """`place` is that of a helper, `words` are some of WORDS, with or without a side."""
     part, side = re.fullmatch(r"(.+)_([lr])(?:_\d)?", place).groups()
     known = [part.partition("_")[0]]
-    if part == f"{TWIST}_forearm":
+    if part in (f"{TWIST}_forearm", PALM):
         known.append(WRIST)
     return any(word in (name, f"{name}_{side}") for name in known for word in words)
 
 
-def plan(body: Body, words: Collection[str], own: Collection[int] = ()) -> Plan:
-    """`own` are the joints made here before: they do not stand in their own way."""
+def bends_of(body: Body) -> dict[str, Bend]:
+    """By place, as in `Helper.place`."""
+    poser = Poser(body)
+    found = {}
+    for kind, (role, beyond) in BENDS.items():
+        for side in SIDES:
+            joint, end = (body.roles.get(f"{one}_{side}") for one in (role, beyond))
+            if joint is None or end is None:
+                continue
+            out = body.out[side] if kind == "hip" else 0.0
+            fold = -body.front if kind == "knee" else body.front - out
+            length = float(np.linalg.norm(poser.at[end] - poser.at[joint]))
+            lower = poser.bone(joint, end)
+            found[f"{kind}_{side}"] = Bend(kind, side, joint, lower, length, fold)
+    for side in SIDES:
+        for number, digit in enumerate(poser.digits(side), 1):
+            line = [body.joints[digit.joints[0]].parent, *digit.joints]
+            for index, joint in enumerate(digit.joints, 1):
+                start, end = line[index : index + 2] if index < len(digit.joints) else line[-2:]
+                length = float(np.linalg.norm(poser.at[end] - poser.at[start]))
+                bend = Bend(FINGER, side, joint, poser.bone(start, end), length, digit.fold)
+                found[f"{FINGER}_{number}_{index}_{side}"] = bend
+        picked = poser.pick(side, "forearm", "hand")
+        if picked is not None:
+            forearm, hand = picked
+            length = float(np.linalg.norm(poser.at[hand] - poser.at[forearm]))
+            lower = poser.bone(forearm, hand)
+            found[f"{PALM}_{side}"] = Bend(PALM, side, hand, lower, length, None)
+    return found
+
+
+def plan(
+    body: Body,
+    words: Collection[str],
+    own: Collection[int] = (),
+    known: Iterable[Helper] = (),
+) -> Plan:
+    """`own` are the joints made here before: they do not stand in their own way. `known` are
+    those the rig brought along (`ridden.known`), which are taken instead of new ones."""
     builder = _Builder(body, own)
+    there = [helper for helper in known if asked_for(helper.place, words)]
+    builder.helpers += there
+    builder.covered = {re.sub(r"_\d$", "", helper.place) for helper in there}
     for kind in KINDS:
         for side in SIDES:
             if kind in BENDS:
                 if asked_for(f"{kind}_{side}", words):
-                    builder.bend(kind, side)
+                    builder.limb(kind, side)
+                continue
+            if kind == FINGER:
+                builder.fingers(side, words)
                 continue
             for bone, end in ROLLS.items():
                 if asked_for(f"{TWIST}_{bone}_{side}", words):
@@ -179,6 +249,8 @@ class _Builder:
         self.at = np.array([joint.at for joint in body.joints])
         self.helpers: list[Helper] = []
         self.skipped: list[str] = []
+        self.covered: set[str] = set()
+        self.bends = bends_of(body)
         self.names = {
             leaf_of(joint.name) for index, joint in enumerate(body.joints) if index not in own
         }
@@ -190,18 +262,28 @@ class _Builder:
             up = self.joints[up].parent
         return up
 
-    def bend(self, kind: str, side: str) -> None:
+    def limb(self, kind: str, side: str) -> None:
         role, beyond = BENDS[kind]
-        joint = self.body.roles.get(f"{role}_{side}")
         place = f"{kind}_{side}"
-        if joint is None or f"{beyond}_{side}" not in self.body.roles:
+        if place in self.bends:
+            self.bend(place)
+        else:
             self.skipped.append(f"{place}: no {role}_{side} or {beyond}_{side} in this skeleton")
+
+    def fingers(self, side: str, words: Collection[str]) -> None:
+        for place, bend in self.bends.items():
+            if bend.kind == FINGER and bend.side == side and asked_for(place, words):
+                self.bend(place)
+
+    def bend(self, place: str) -> None:
+        if place in self.covered:
             return
+        kind, side, joint, _, length, _ = self.bends[place]
         over = self.holder_above(joint)
         if over < 0 or not self.joints[joint].skins:
             self.skipped.append(f"{place}: the skin does not have the joints on both sides")
             return
-        near = SAME_PLACE * self.length(joint, self.body.roles[f"{beyond}_{side}"])
+        near = SAME_PLACE * length
         here = np.linalg.norm(self.at - self.at[joint], axis=1) < near
         others = [j for j in np.flatnonzero(here) if not ROLLS_ALONE.search(self.joints[j].name)]
         if there := self.riding(others):
@@ -234,6 +316,8 @@ class _Builder:
         place = f"{TWIST}_{role}_{side}"
         if start is None or end is None:
             self.skipped.append(f"{place}: no {role}_{side} or {end_role}_{side} in this skeleton")
+            return
+        if place in self.covered:
             return
         still = role == "forearm"
         axis = unit(self.at[end] - self.at[start])
@@ -281,9 +365,6 @@ class _Builder:
             if self.joints[joint].skins and not self.joints[joint].rides
         ]
         return [start, *reversed(inner), end]
-
-    def length(self, one: int, two: int) -> float:
-        return float(np.linalg.norm(self.at[two] - self.at[one]))
 
     def along(self, start: int, stop: int) -> np.ndarray:
         """The other joints that stand on a bone."""
@@ -374,10 +455,10 @@ def shared_out(
     weakest go, whichever they are."""
     out = np.hstack([weights, np.zeros((len(weights), len(helpers)))])
     first = weights.shape[1]
-    poser = Poser(body)
+    bends = bends_of(body)
     for number, helper in enumerate(helpers):
-        if helper.kind in BENDS:
-            take_half(body, poser, points, out, helper, first + number, most)
+        if helper.kind != TWIST:
+            take_half(body, bends[helper.place], points, out, helper, first + number, most)
     rolls: dict[int, list[int]] = {}
     for number, helper in enumerate(helpers):
         if helper.kind == TWIST:
@@ -419,7 +500,7 @@ def distances(points: np.ndarray, others: np.ndarray) -> np.ndarray:
 
 def take_half(
     body: Body,
-    poser: Poser,
+    bend: Bend,
     points: np.ndarray,
     out: np.ndarray,
     helper: Helper,
@@ -430,39 +511,37 @@ def take_half(
     fold keeps its two bones. Round a hinge the half joint gets a wider band than two bones may
     share, which a limb with few rows of edges has not got at all."""
     over, joint = helper.bones
-    role, beyond = BENDS[helper.kind]
-    end = body.roles[f"{beyond}_{helper.side}"]
     offsets = points - helper.at
-    lower = poser.bone(joint, end)
-    hinge = helper.kind in ("elbow", "knee")
-    if hinge:
+    along, lower, outer = bend.lower, bend.lower, np.zeros(3)
+    if bend.hinge:
+        poser = Poser(body)
         upper = poser.bone(over, joint)
-        toward = body.front if helper.kind == "elbow" else -body.front
-        axis = poser.hinge(upper, lower, toward)
+        axis = poser.hinge(upper, lower, bend.fold)
         outer = -np.cross(axis, upper) - np.cross(axis, lower)
-        along = upper + lower
-    else:
-        out_of_body = body.out[helper.side] if helper.kind == "hip" else 0.0
-        outer = out_of_body - body.front
-        along = lower
-    along = unit(along)
+        along = unit(upper + lower)
+    elif bend.fold is not None:
+        outer = -bend.fold
     outer = unit(outer - (outer @ along) * along)
 
     height = offsets @ along
     across = offsets - height[:, None] * along
     distance = np.linalg.norm(across, axis=1)
     facing = across @ outer / distance.clip(1e-9)
-    given = smooth(facing, *OUTER) if hinge else MOST_OF_BALL * smooth(facing, *OUTER_OF_BALL)
+    if bend.fold is None:
+        given = np.ones(len(points))
+    elif bend.hinge:
+        given = smooth(facing, *OUTER)
+    else:
+        given = MOST_OF_BALL * smooth(facing, *OUTER_OF_BALL)
     given *= (1.0 - pushed_out(out, [over, joint], 3, most) / SLIGHT).clip(0.0)
 
     both = out[:, over] + out[:, joint]
     held = both > 1e-9
     before = np.where(held, out[:, joint] / both.clip(1e-9), 0.0)
     after = before
-    if hinge:
-        length = np.linalg.norm(poser.at[end] - poser.at[joint])
-        near = held & (distance < length) & (abs(height) < HALF * length)
-        thick = radius_at(height[near], distance[near], both[near], length)
+    if bend.hinge:
+        near = held & (distance < bend.length) & (abs(height) < HALF * bend.length)
+        thick = radius_at(height[near], distance[near], both[near], bend.length)
         after = np.where(near, smooth(height / thick, -WIDTH, WIDTH), before)
     after = before + given * (after - before)
     half = given * (np.hypot(1.0, ROUND) - np.hypot(2.0 * after - 1.0, ROUND))
@@ -521,7 +600,7 @@ def share_roll(
     first = joints[0][1]
     still = first.leader != bone
     shares = [helper.share if still else 1.0 + helper.share for _, helper in joints]
-    length = float((first.at - start) @ first.axis) / shares[0]
+    length = float((np.array(body.joints[first.end].at) - start) @ first.axis)
     stops = [(share, column) for share, (column, _) in zip(shares, joints, strict=True)]
     stops = sorted([*stops, (0.0 if still else 1.0, bone)])
     places = np.array([at for at, _ in stops])

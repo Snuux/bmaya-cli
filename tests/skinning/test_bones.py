@@ -77,6 +77,13 @@ def test_a_half_joint_with_joints_of_its_own_leaves_the_bone_to_the_chain() -> N
     np.testing.assert_array_equal(holding.owner, plain.owner)
 
 
+def test_the_last_bone_belongs_to_its_joint_and_not_to_the_half_joint_there() -> None:
+    limb = {"upper": ("", (0.3, 0, 0)), "half": ("upper", (2, 0, 0)), "lower": ("upper", (2, 0, 0))}
+    holding = hold(skeleton_of(limb, riding="half"), body())
+
+    assert holding.helpers == ["half"] and carried(holding, 2)
+
+
 def test_a_driven_copy_of_a_chain_is_no_helper_joint() -> None:
     chain = {**LIMB, "hand": ("lower", (3.2, 0, 0))}
     copied = {**chain, "copy": ("upper", (2, 0, 0)), "copy_hand": ("copy", (3.2, 0, 0))}

@@ -136,6 +136,15 @@ class Advice(NamedTuple):
         return f"--fix {self.zone} --grow {self.grow * per_cm:.3g} --bones {bones}"
 
 
+def once_bound(advice: Advice, place: str, issue: str, pose: str) -> Advice:
+    """What is left to do when the weights are those of --bind already."""
+    if advice.command != "--bind":
+        return advice
+    if issue == "thin" and place.partition("_")[0] not in SHAPELESS:
+        return Advice(SHAPE, {}, command=f"--shape {place}={pose}")
+    return Advice(NO_FIX, {})
+
+
 def limb_of(body: Body, joint: int) -> str:
     """The limb a joint moves, "arm_l", or "" for the trunk; a helper goes with its parent."""
     limbs = {}

@@ -324,6 +324,52 @@ def check_hands_that_turn_over() -> str:
     return told
 
 
+def own_half_joint(side: str = "l") -> tuple[str, str]:
+    """A half joint the way a rig has it, by a network of its own, with a joint for the fold."""
+    cmds.loadPlugin("quatNodes", quiet=True)
+    forearm, name = f"lowerarm_{side}", f"elbow_bow_{side}"
+    at = cmds.xform(forearm, query=True, worldSpace=True, translation=True)
+    cmds.select(f"upperarm_{side}")
+    half = cmds.joint(name=name, position=at)
+    orient = cmds.getAttr(forearm + ".jointOrient")[0]
+    cmds.setAttr(half + ".jointOrient", *orient)
+    fold = cmds.joint(name=f"elbow_fold_{side}", position=(at[0], at[1], at[2] + 2.0))
+    whole, slerp = cmds.createNode("eulerToQuat"), cmds.createNode("quatSlerp")
+    back = cmds.createNode("quatToEuler")
+    cmds.connectAttr(forearm + ".rotate", whole + ".inputRotate")
+    cmds.setAttr(slerp + ".input1QuatW", 1.0)
+    cmds.connectAttr(whole + ".outputQuat", slerp + ".input2Quat")
+    cmds.setAttr(slerp + ".inputT", 0.5)
+    cmds.connectAttr(slerp + ".outputQuat", back + ".inputQuat")
+    cmds.connectAttr(back + ".outputRotate", half + ".rotate")
+    return half, fold
+
+
+def check_helpers_the_rig_has() -> str:
+    """Half joints of the rig get their skin from a bind and from --helpers, as ours do."""
+    build(body_sample.body())
+    call("bind_skin", name="body")
+    plain = volumes("elbow_140")["elbow_l"]
+    call("helper_joints", name="body", kinds="elbow")
+    ours = volumes("elbow_140")["elbow_l"]
+
+    build(body_sample.body())
+    joints = [own_half_joint(side) for side in "lr"]
+    found = help_body(kinds="elbow")
+    assert {row["joint"] for row in found["helpers"]["items"]} == {half for half, _ in joints}
+    assert not cmds.ls("lowerarm_half_*"), "it made a second one"
+
+    cmds.setAttr("lowerarm_l.rotate", 20, -70, 10)
+    cmds.skinCluster("body", edit=True, unbind=True)
+    cmds.setAttr("lowerarm_l.rotate", 0, 0, 0)
+    made = call("bind_skin", name="body", root="pelvis")
+    assert set(made["helper_joints"]["items"]) == {half for half, _ in joints}, made
+    assert {fold for _, fold in joints} <= set(made["helpers"]["items"]), made
+    kept = volumes("elbow_140")["elbow_l"]
+    assert kept > plain + 5.0 and abs(kept - ours) < 3.0, (plain, ours, kept)
+    return f"elbow_140 {plain:.0f} -> {kept:.0f} %, with joints made here {ours:.0f} %"
+
+
 def check_helpers_refused() -> str:
     build(body_sample.body())
     expect_error("helper_joints", "elbow, knee", name="body", kinds="ankle")
@@ -349,6 +395,7 @@ def check_full_bends_are_skipped() -> str:
 
 
 CHECKS = [
+    ("helper_joints of the rig", check_helpers_the_rig_has),
     ("helper_joints", check_helpers_keep_volume),
     ("helper_joints follow a whole turn", check_helpers_follow_a_whole_turn),
     ("helper_joints in any scene", check_helpers_in_any_scene),

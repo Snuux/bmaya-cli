@@ -13,8 +13,10 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import helperjoints
-from bmaya_bridge.handlers._common import short_name
+from bmaya_bridge import bodyposes, helperjoints, ridden
+from bmaya_bridge.bodyroles import Body
+from bmaya_bridge.handlers import _bend
+from bmaya_bridge.handlers._common import short_name, undo_off
 from bmaya_bridge.helperjoints import Helper
 
 MARK = "bmayaHelper"
@@ -52,6 +54,25 @@ def standing(helper: Helper, paths: Sequence[str]) -> str:
         if made and made.place == helper.place and made.bones[1] == paths[helper.bones[1]]:
             return kid
     return ""
+
+
+def brought_along(rig: _bend.Rig, body: Body) -> list[Helper]:
+    """The joints of the rig itself that do what helpers made here do. The scene is posed for a
+    moment to see it."""
+    own = [index for index, path in enumerate(rig.paths) if read(path)]
+    if len(own) == len(rig.riders):
+        return []
+    turned = ridden.leaders(body)
+    poses = [
+        bodyposes.Pose("", (), dict.fromkeys(turned, bodyposes.turned(axis, ridden.TRIED)))
+        for axis in np.eye(3)
+    ]
+    trials = []
+    with undo_off(), _bend.staged(rig, body, poses) as stage:
+        for pose in poses:
+            stage.take(pose)
+            trials.append(stage.moves())
+    return ridden.known(body, trials, own)
 
 
 def turned_only(matrix: om.MMatrix) -> om.MMatrix:

@@ -309,9 +309,9 @@ def refuse_taken(
 
 def state_in(subject: Subject, before: _bend.Measured, pose: Pose) -> State:
     rig, body = subject.rig, before.body
-    with _bend.staged(rig, body, [pose], subject.cluster, subject.shape) as stage:
+    with _bend.staged(rig, body, [pose]) as stage:
         stage.take(pose)
-        points, moves = stage.points(), stage.moves()
+        points, moves = _bend.Posed(subject.cluster, subject.shape).points(), stage.moves()
     weights = _bend.dense_weights(subject.cluster, subject.shape, rig, len(points))
     return state_of(pose, points, moves, weights)
 

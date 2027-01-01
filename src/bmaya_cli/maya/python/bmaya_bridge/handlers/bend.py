@@ -4,7 +4,7 @@ from typing import Any
 
 from maya import cmds
 
-from bmaya_bridge import bendreport, bodyposes, bodyroles, helperjoints, motionlayout
+from bmaya_bridge import bendadvice, bendreport, bodyposes, bodyroles, helperjoints, motionlayout
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bend, _bendsheet, _keep
 from bmaya_bridge.handlers._common import (
@@ -29,6 +29,8 @@ LINEAR = 0
 TURNED_OVER = (120, 150)
 """How far a hand rolls against the forearm when it turns over, in degrees."""
 WRUNG = 0.7
+BOUND = "--bind"
+"""How the step of a bind begins in the record on a skin."""
 
 
 def bend_mesh(name: str) -> tuple[str, str]:
@@ -54,6 +56,9 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
 
     measured = _bend.measure(cluster, shape, text_param(params, "role"))
     report = measured.report
+    made = _keep.report(cluster, shape)
+    if any(line.startswith(BOUND) for line in made.get("steps", [])):
+        measured = measured._replace(advice=advice_once_bound(measured))
     poses = named_poses(measured, split_names(text_param(params, "poses")))
     worst = advised(measured, bendreport.problem_rows(report, old))
     result = {
@@ -81,10 +86,16 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
     helpers = what_helpers_do(measured, cluster)
     if helpers:
         result["helpers"] = helpers
-    result["next"] = next_step(
-        measured, worst, bool(save), old, worse, _keep.report(cluster, shape), helpers
-    )
+    result["next"] = next_step(measured, worst, bool(save), old, worse, made, helpers)
     return result
+
+
+def advice_once_bound(measured: _bend.Measured) -> dict[tuple[str, str], bendadvice.Advice]:
+    poses = {(problem.place, problem.issue): problem.pose for problem in measured.report.problems}
+    return {
+        key: bendadvice.once_bound(advice, *key, poses[key])
+        for key, advice in measured.advice.items()
+    }
 
 
 def named_poses(measured: _bend.Measured, names: list[str]) -> list[str]:

@@ -72,9 +72,9 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
     if not poses:
         raise _bend.no_limbs()
     seen: dict[str, _oversheet.Posed] = {}
-    with _bend.staged(rig, body, poses, body_cluster, body_shape) as stage:
-        worn = _bend.Stage(rig, body, cluster, shape)
-        skin_points, cloth_points = stage.points(), worn.points()
+    bare, worn = _bend.Posed(body_cluster, body_shape), _bend.Posed(cluster, shape)
+    with _bend.staged(rig, body, poses) as stage:
+        skin_points, cloth_points = bare.points(), worn.points()
         clothes = Clothes(
             mesh_of(body_shape, skin_points, False), mesh_of(shape, cloth_points, False)
         )
@@ -86,7 +86,7 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
             )
         for pose in poses:
             stage.take(pose)
-            points = stage.points(), worn.points()
+            points = bare.points(), worn.points()
             seen[pose.name] = _oversheet.Posed(*points, clothes.look(*points))
 
     skin = split_skin(body, body_shape, skin_points)

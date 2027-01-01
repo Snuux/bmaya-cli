@@ -219,9 +219,16 @@ class _Builder(_Tree):
         """Joints that stand where another joint stands, or along another joint's bone."""
         at, parents = self.skeleton.at, self.skeleton.parents
         away = [any(self.apart(j, kid) for kid in self.children[j]) for j in range(len(at))]
-        skipped = self.skeleton.skipped
+        skipped, riding = self.skeleton.skipped, self.skeleton.riding
         main = [
-            (not away[j], not self.goes_on(j), not self.children[j], j in skipped, j)
+            (
+                not away[j],
+                not self.goes_on(j),
+                not self.children[j],
+                j in skipped,
+                j in riding,
+                j,
+            )
             for j in range(len(at))
         ]
         found = self.riding_along()

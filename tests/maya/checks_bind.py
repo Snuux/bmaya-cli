@@ -252,7 +252,7 @@ def check_bind_idle() -> str:
     skeleton = Skeleton(names, np.array([-1, 0, 0, 0]), np.zeros((4, 3)), frozenset({3}))
     holding = Holding(np.zeros(1, int), np.zeros(4), ends=["tip"])
     bound = Bound(np.array([[1.0, 0, 0, 0]]), np.zeros(0, int), holding)
-    out = left_out(bound, skeleton, {})
+    out = left_out(bound, skeleton, {}, bound.weights, [])
     assert out["idle"]["items"] == ["crowded"] and set(out) == {"ends", "idle"}, out
     return "a joint without weight that no other list explains is named"
 

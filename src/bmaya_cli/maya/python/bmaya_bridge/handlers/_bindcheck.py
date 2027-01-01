@@ -62,6 +62,7 @@ class Wrong(NamedTuple):
 class Look(NamedTuple):
     shape: str
     name: str
+    rig: _bend.Rig
     bench: Bench
     found: list[Finding]
 
@@ -90,7 +91,7 @@ def look(
     )
     faces = read_faces(om.MFnMesh(dag_path(shape)))
     bench = Bench(_bend.find_body(rig, given), points, faces)
-    return Look(shape, display_name(transform_of(shape)), bench, bench.findings())
+    return Look(shape, display_name(transform_of(shape)), rig, bench, bench.findings())
 
 
 def sentences(seen: Look) -> list[str]:

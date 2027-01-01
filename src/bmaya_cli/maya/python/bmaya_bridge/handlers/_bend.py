@@ -220,23 +220,29 @@ def as_array(matrix: om.MMatrix) -> np.ndarray:
     return np.array(list(matrix)).reshape(4, 4)
 
 
-class Stage:
-    """The scene held in the bind pose, ready to take any pose of the body."""
+class Posed:
+    """A skinned mesh as the scene holds it now, in the world it was bound in."""
 
-    def __init__(self, rig: Rig, body: bodyroles.Body, cluster: str, shape: str) -> None:
-        self.rig = rig
-        self.body = body
+    def __init__(self, cluster: str, shape: str) -> None:
         self.path = dag_path(shape)
         # The skin takes the mesh to the world it was bound in with this, wherever it is now.
         self.geometry = np.array(cmds.getAttr(cluster + ".geomMatrix")).reshape(4, 4)
-        self.dags = [dag_path(path) for path in rig.paths]
-        self.backs = [as_array(matrix.inverse()) for matrix in rig.rest]
-        self.turned: list[int] = []
-        self.stuck: set[int] = set()
 
     def points(self) -> np.ndarray:
         points = np.array(om.MFnMesh(self.path).getPoints())
         return (points @ self.geometry)[:, :3]
+
+
+class Stage:
+    """The scene held in the bind pose, ready to take any pose of the body."""
+
+    def __init__(self, rig: Rig, body: bodyroles.Body) -> None:
+        self.rig = rig
+        self.body = body
+        self.dags = [dag_path(path) for path in rig.paths]
+        self.backs = [as_array(matrix.inverse()) for matrix in rig.rest]
+        self.turned: list[int] = []
+        self.stuck: set[int] = set()
 
     def moves(self) -> np.ndarray:
         """What the scene did to the space round every joint since the bind pose."""
@@ -258,9 +264,7 @@ class Stage:
 
 
 @contextlib.contextmanager
-def staged(
-    rig: Rig, body: bodyroles.Body, poses: list[Pose], cluster: str, shape: str
-) -> Iterator[Stage]:
+def staged(rig: Rig, body: bodyroles.Body, poses: list[Pose]) -> Iterator[Stage]:
     """The body in its bind pose with every joint free, but for those that ride on others."""
     acting = {*body.roles.values(), *body.spine, *body.neck}
     acting.update(index for pose in poses for index in pose.turns)
@@ -270,7 +274,7 @@ def staged(
     with scene_kept(), loose([rig.paths[index] for index in held]):
         for index in held:
             place(rig.paths[index], rig.rest[index])
-        yield Stage(rig, body, cluster, shape)
+        yield Stage(rig, body)
 
 
 def dense_weights(cluster: str, shape: str, rig: Rig, count: int) -> np.ndarray:
@@ -320,12 +324,13 @@ def measure(cluster: str, shape: str, given: str) -> Measured:
     cells = []
     posed_in = {}
     moves_in = {}
-    with staged(rig, body, poses, cluster, shape) as stage:
-        rest = stage.points()
+    skinned = Posed(cluster, shape)
+    with staged(rig, body, poses) as stage:
+        rest = skinned.points()
         skin = bendcheck.Skin(body, rest, np.array(counts), np.array(corners))
         for pose in poses:
             stage.take(pose)
-            posed_in[pose.name] = stage.points()
+            posed_in[pose.name] = skinned.points()
             moves_in[pose.name] = stage.moves()
             cells += skin.measure(pose, posed_in[pose.name], moves_in[pose.name])
     if max(float(np.abs(posed - rest).max()) for posed in posed_in.values()) < STILL_CM:
