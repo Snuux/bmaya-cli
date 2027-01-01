@@ -127,6 +127,30 @@ def name_candidates(fit: dict[str, Any], target_mesh: Mesh, base: str) -> None:
         place["centre"] = np.round(_wrapscene.to_world(centre[None], base)[0], 4).tolist()
 
 
+def in_scene_units(summary: dict[str, Any], length: float) -> None:
+    """The lengths of `folds` and `passage` as they are in the scene, where 1 in BASE's object
+    space is `length`."""
+
+    def told(value: float) -> float:
+        return float(f"{value * length:.3g}")
+
+    unit = cmds.currentUnit(query=True, linear=True)
+    if "folds" in summary:
+        folds = summary["folds"]
+        summary["folds"] = {
+            **folds,
+            "width": told(folds["width"]),
+            "polygon": told(folds["polygon"]),
+            "unit": unit,
+        }
+    if "passage" in summary:
+        passage = summary["passage"]
+        passage |= {name: told(passage[name]) for name in ("step", "lacking")}
+        for name in ("used", "wanted"):
+            passage[name]["width"] = told(passage[name]["width"])
+        passage["unit"] = unit
+
+
 def index_ends(found: re.Match[str]) -> tuple[int, int]:
     first, last = found.groups()
     return int(first), int(last or first)
@@ -217,6 +241,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
 
     summary = result.summary()
     name_candidates(summary["fit"], target_mesh, base)
+    in_scene_units(summary, _wrapscene.scene_length(base))
     if onto is not None:
         summary["onto"] = {"vertices": int(onto.sum())}
     if symmetry:
@@ -355,6 +380,20 @@ def matches_unsized(end_size: float, scale: float) -> bool:
     return abs(end_size / scale - 1.0) < 0.5 * abs(end_size - 1.0)
 
 
+def passage_told(passage: dict[str, Any]) -> str:
+    """What a passage that came out without a kink may still have cost, or ""."""
+    if not passage:
+        return ""
+    unit, used, wanted = passage["unit"], passage["used"], passage["wanted"]
+    if used["width"] < wanted["width"]:
+        return (
+            f"TARGET stands up to {passage['step']:g} {unit} off the held border. The skin beside "
+            f"it goes over in {used['width']:g} {unit} (feather {used['feather']:g}), a smooth way "
+            f"takes {wanted['width']:g} {unit} ({wanted['feather']:g}): a ridge may show there. "
+        )
+    return ""
+
+
 def next_step(summary: dict[str, Any], drawn: bool) -> str:
     said = ""
     if summary.get("fused"):
@@ -371,16 +410,11 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
             "before the wrap. "
         )
     if summary["ok"]:
-        room = summary.get("passage", {})
-        if room.get("lacking"):
-            said += (
-                f"TARGET stands up to {room['step']:g} off the held border, and the skin beside it "
-                "goes over in a wide passage that does not lie on TARGET: when a feature is in it, "
-                "name a wider part. "
-            )
+        passage = passage_told(summary.get("passage", {}))
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
-        return f"{said}No problems found. {look}{store}"
+        other = "other " if passage else ""
+        return f"{said}{passage}No {other}problems found. {look}{store}"
     kinds = [fix["kind"] for fix in summary["fixes"]]
     look = "red dots on the sheet" if drawn else "-o FILE draws them"
     return (

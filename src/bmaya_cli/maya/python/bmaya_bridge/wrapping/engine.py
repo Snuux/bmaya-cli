@@ -274,7 +274,7 @@ def _measured(
     if masks is not None and masks.free is not None:
         free |= masks.free
     pulled = ~free & (laid.held == 0)
-    more = {"held": laid.held, "stepped": laid.passage is not None, "evened": evened}
+    more = {"held": laid.held, "passage": laid.passage, "evened": evened}
     return free, measure(base, laid.points, surface, marks, pulled, **more)
 
 

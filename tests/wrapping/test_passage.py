@@ -7,6 +7,7 @@ from bmaya_bridge.wrapping.align import Similarity
 from bmaya_bridge.wrapping.asked import Masks
 from bmaya_bridge.wrapping.engine import Result, run
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins, vertex_normals
+from bmaya_bridge.wrapping.passage import kinks
 from bmaya_bridge.wrapping.surface import Surface
 
 from wrapping.bulge import ball
@@ -71,7 +72,15 @@ def test_a_passage_named_too_narrow_is_a_problem() -> None:
     assert "passage" in kinds(found)
     passage = found.summary()["passage"]
     assert 0.09 < passage["step"] < 0.12
-    assert passage["width"] > 5 * passage["step"]
+    assert passage["used"]["feather"] == 1.0
+    assert passage["wanted"]["width"] > 5 * passage["step"]
+
+
+def test_a_ledge_is_a_problem_though_it_turns_little_at_any_edge() -> None:
+    found = wrapped(ragged(0.0), feather=0.1)
+
+    assert not kinks(BASE, found.held, found.points).any()
+    assert "passage" in kinds(found)
 
 
 def test_a_small_set_beside_a_step_asks_to_be_wider() -> None:

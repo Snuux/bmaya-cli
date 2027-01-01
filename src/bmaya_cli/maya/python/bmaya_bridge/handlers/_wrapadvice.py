@@ -43,8 +43,9 @@ ADVICE = {
         "shell, or cut TARGET into the same parts first."
     ),
     "passage": (
-        "The skin between the held part and TARGET has a kink: TARGET stands up to {step:g} off "
-        "the border there, and a smooth way over is {way:g} wide. {room} Points do not help."
+        "The skin between the held part and TARGET has a kink or a ledge: TARGET stands up to "
+        "{step:g} {unit} off the border there, a smooth way over is {wanted:g} {unit} wide, and "
+        "this one got {used:g}. {room} Points do not help."
     ),
     "coarse": (
         "TARGET has relief smaller than the polygons of BASE there: the vertices lie on it, the "
@@ -52,7 +53,7 @@ ADVICE = {
         "copy of TARGET."
     ),
     "folds": (
-        "TARGET's folds are {width:g} wide there, from ridge to ridge, and BASE's polygons "
+        "TARGET's folds are {width:g} {unit} wide there, from ridge to ridge, and BASE's polygons "
         "{polygon:g} across them. Points do not help, nor against the other problems, "
         "which come from the folds: cut the polygons of BASE across the folds {times} times "
         "finer (in a copy: "
@@ -140,6 +141,11 @@ def fixes(
     if "passage" in kinds:
         kinds -= {"coarse", "uncovered", *(["flipped"] if any(beside) else [])}
 
+    sizes = dict(folds)
+    if passage:
+        wanted, used = passage["wanted"]["width"], passage["used"]["width"]
+        sizes |= {"step": passage["step"], "wanted": wanted, "used": used}
+        sizes["unit"] = passage["unit"]
     out = []
     for kind in sorted(kinds, key=list(ADVICE).index):
         worst = next(problem for problem in problems if problem["kind"] == kind)
@@ -164,9 +170,7 @@ def fixes(
             turned=_turned(shows, pair, pin),
             beside=FEATURE if shows else "Some of it lies beside its place on the sheet",
             room=_room(passage, feather) if kind == "passage" else "",
-            step=passage.get("step", 0.0),
-            way=passage.get("width", 0.0),
-            **folds,
+            **sizes,
         )
         if do not in [other["do"] for other in out]:
             out.append({"kind": kind, "do": do})
@@ -184,12 +188,13 @@ def _turned(shows: str, pair: str, pin: str) -> str:
     )
 
 
-def _room(passage: dict[str, float], feather: bool) -> str:
+def _room(passage: dict[str, Any], feather: bool) -> str:
     """What to change for a passage as wide as it has to be."""
-    wider = f"make that part about {passage['lacking']:g} wider all around (--region, --hold)"
+    lacking = f"{passage['lacking']:g} {passage['unit']}"
+    wider = f"make that part about {lacking} wider all around (--region, --hold)"
     if feather:
         room = f", and {wider}" if passage["lacking"] else ""
-        return f"Leave --feather out, or give it {passage['feather']:g} and more{room}."
+        return f"Leave --feather out, or give it {passage['wanted']['feather']:g} and more{room}."
     if passage["lacking"]:
         return f"The part that is wrapped has no room for it: {wider}."
     return "Put the border of the held part where TARGET comes nearer to BASE."
