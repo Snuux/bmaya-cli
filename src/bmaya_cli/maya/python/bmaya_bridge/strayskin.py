@@ -18,7 +18,7 @@ from bmaya_bridge.bodyroles import SIDES, Body
 from bmaya_bridge.sections import joined
 
 # The finished skins of four bodies show two vertices over these limits at most.
-HELD = 0.1
+HELD = 0.2
 """Skin with this much of its weight on such joints is told."""
 ASIDE = 1.5
 """They are this many times farther from it than its own bone."""

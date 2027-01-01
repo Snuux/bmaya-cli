@@ -78,7 +78,7 @@ def test_a_neighbour_and_what_a_skirt_hangs_on_are_fine(joint: str, near: str) -
 
 def test_a_little_weight_and_a_few_vertices_are_let_go() -> None:
     hip = skin_near("thigh_l")
-    assert told(given("hand_l", 0.08, hip[:COUNT])) == []
+    assert told(given("hand_l", 0.15, hip[:COUNT])) == []
     assert told(given("hand_l", 0.5, hip[:2])) == []
 
 

@@ -301,7 +301,7 @@ def changes_words(way: str, count: int, within: int) -> tuple[str, str]:
 def draw_footer(board: BoneBoard, against: str, cut: list[int | str]) -> None:
     baseline = HEIGHT - 20
     text = (
-        "Usual is what the skins of three bodies made by hand come to. "
+        "Usual is what good rigs made by hand come to. "
         "The advice is about the bones with dark names."
     )
     if against:
