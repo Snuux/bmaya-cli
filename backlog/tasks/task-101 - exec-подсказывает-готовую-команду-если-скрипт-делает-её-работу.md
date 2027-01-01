@@ -1,12 +1,15 @@
 ---
 id: TASK-101
 title: exec подсказывает готовую команду, если скрипт делает её работу
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-24T10:21:17Z'
-updated_date: '2027-01-01T11:32:32Z'
+updated_date: '2027-01-01T12:31:07Z'
 field_updated_at:
-  content: '2027-01-01T11:32:32.630Z'
+  content: '2027-01-01T12:31:07.468Z'
+  status: '2027-01-01T12:31:07.468Z'
+  assignee: '2027-01-01T12:31:07.468Z'
 labels:
   - guide
 milestone: m-8
@@ -16,6 +19,10 @@ ordinal: 300
 workflow_history:
   - at: '2027-01-01T11:31:57Z'
     status: To Do
+  - at: '2027-01-01T12:31:07Z'
+    from: To Do
+    status: Done
+    checked: {ac: [1, 2, 3, 4]}
 ---
 
 ## Description
@@ -26,11 +33,17 @@ workflow_history:
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 После скрипта, который открывает сцену через cmds.file с force, exec называет bmaya file open
-- [ ] #2 После скрипта, который сам пишет веса, exec называет подходящую команду skin
-- [ ] #3 Так же подсказаны камера перед shot и развёртка
-- [ ] #4 Подсказка не чаще раза за сессию на каждый вид и не меняет вывод и код выхода
+- [x] #1 После скрипта, который открывает сцену через cmds.file с force, exec называет bmaya file open
+- [x] #2 После скрипта, который сам пишет веса, exec называет подходящую команду skin
+- [x] #3 Так же подсказаны камера перед shot и развёртка
+- [x] #4 Подсказка не чаще раза за сессию на каждый вид и не меняет вывод и код выхода
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Прочитать код скрипта разбором, без запуска. 2. Одна строка note в stderr после удачного exec, раз за сессию Maya на вид. 3. Тесты на все виды и на молчание.
+<!-- SECTION:PLAN:END -->
 
 ## Comments
 
@@ -43,3 +56,9 @@ created: 2026-12-31T10:26:05Z
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+После удачного exec, который сам открыл сцену, написал веса, развернул UV или поставил камеру, в stderr идёт одна строка note с готовой командой. Каждый вид один раз за сессию Maya; вывод и код выхода прежние. PR 87. Проверено: pytest 2104, ruff. Заодно тест экспорта больше не зависит от папки на диске.
+<!-- SECTION:FINAL_SUMMARY:END -->

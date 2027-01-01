@@ -1,12 +1,15 @@
 ---
 id: TASK-100
 title: Находить места, где части одной сетки входят друг в друга
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude'
 created_date: '2026-12-31T18:12:51Z'
-updated_date: '2027-01-01T11:32:32Z'
+updated_date: '2027-01-01T12:31:34Z'
 field_updated_at:
-  content: '2027-01-01T11:32:32.267Z'
+  content: '2027-01-01T12:31:34.000Z'
+  status: '2027-01-01T12:31:33.999Z'
+  assignee: '2027-01-01T12:31:33.999Z'
 labels: []
 dependencies: []
 priority: high
@@ -14,6 +17,9 @@ ordinal: 200
 workflow_history:
   - at: '2027-01-01T11:31:55Z'
     status: To Do
+  - at: '2027-01-01T12:31:33Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -29,3 +35,9 @@ workflow_history:
 - [ ] #3 Части, которые только касаются, не названы
 - [ ] #4 Ответ говорит, что делать дальше
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Ключ у audit, который находит вошедшие друг в друга части одной сетки в позе из --with. 2. Место, глубина, что делать дальше. 3. Касание не называть, подмышки и веки проверить на ложные места.
+<!-- SECTION:PLAN:END -->
