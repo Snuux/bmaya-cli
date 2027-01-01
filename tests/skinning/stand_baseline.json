@@ -15,7 +15,7 @@
    "far": 33.61,
    "side": 3.143,
    "torn": 6.756,
-   "poke": 38.13
+   "poke": 13.43
   },
   "bind": {
    "fingers": 1.626,
@@ -32,7 +32,7 @@
    "far": 6.102,
    "side": 0.0,
    "torn": 1.836,
-   "poke": 46.47,
+   "poke": 3.257,
    "seconds": 15.44
   },
   "voxel": {
@@ -50,7 +50,7 @@
    "far": 0.6572,
    "side": 0.0,
    "torn": 6.797,
-   "poke": 67.13
+   "poke": 33.6
   },
   "helpers": {
    "fingers": 1.626,
@@ -67,7 +67,7 @@
    "far": 6.102,
    "side": 0.0,
    "torn": 1.836,
-   "poke": 46.47
+   "poke": 3.098
   }
  },
  "dense": {
@@ -135,6 +135,60 @@
    "far": 2.659,
    "side": 0.0,
    "torn": 0.3874
+  }
+ },
+ "dressed": {
+  "closest": {
+   "fingers": 2.828,
+   "wrist": 1.448,
+   "elbow": 2.864,
+   "shoulder": 2.758,
+   "ankle": 32.2,
+   "knee": 31.92,
+   "hip": 3.453,
+   "neck": 5.626,
+   "spine": 7.81,
+   "loss": 22.4,
+   "mixed": 0.0,
+   "far": 57.46,
+   "side": 13.06,
+   "torn": 35.25,
+   "poke": 39.78
+  },
+  "bind": {
+   "fingers": 1.49,
+   "wrist": 0.8474,
+   "elbow": 1.129,
+   "shoulder": 1.604,
+   "ankle": 0.7818,
+   "knee": 0.846,
+   "hip": 1.219,
+   "neck": 0.9344,
+   "spine": 0.7707,
+   "loss": 9.761,
+   "mixed": 0.0,
+   "far": 3.946,
+   "side": 0.0,
+   "torn": 1.907,
+   "poke": 1.485,
+   "seconds": 7.887
+  },
+  "helpers": {
+   "fingers": 1.49,
+   "wrist": 0.7415,
+   "elbow": 1.067,
+   "shoulder": 1.617,
+   "ankle": 0.7818,
+   "knee": 0.8019,
+   "hip": 1.219,
+   "neck": 0.9344,
+   "spine": 0.7707,
+   "loss": 6.323,
+   "mixed": 0.0,
+   "far": 3.908,
+   "side": 0.0,
+   "torn": 1.907,
+   "poke": 1.485
   }
  },
  "hands": {

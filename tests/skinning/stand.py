@@ -78,7 +78,7 @@ WORSE_FLOOR = {
     "far": 1.0,
     "side": 0.5,
     "torn": 0.3,
-    "poke": 10.0,
+    "poke": 3.5,
 }
 """And at least by this much, so a change nobody can see is not reported."""
 COLUMNS = (*WORSE_FLOOR, "seconds")
