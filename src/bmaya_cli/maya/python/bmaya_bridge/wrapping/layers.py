@@ -130,12 +130,10 @@ def set_behind(net: Net, points: Points, lone: Mask) -> Points:
     return out
 
 
-def spoiled_side(net: Net, points: Points, target: Surface) -> Mask:
-    """Where the side that the target has nothing for came through the other one, doubled or
-    halved the thickness of the cloth, or turned over: a fold tighter than the cloth is thick."""
-    pairs = through(net)
+def spoiled_side(net: Net, points: Points, lone: Mask, pairs: Index) -> Mask:
+    """Where the `lone` side, which the target has nothing for, came through the other one, doubled
+    or halved the thickness of the cloth, or turned over: a fold tighter than the cloth is thick."""
     spoiled = np.zeros(len(points), dtype=bool)
-    lone = lone_side(net, points, target, pairs)
     if not lone.any():
         return spoiled
     pairs = np.concatenate([pairs, pairs[:, ::-1]])

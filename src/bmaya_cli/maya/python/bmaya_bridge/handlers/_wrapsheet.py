@@ -202,10 +202,13 @@ def condition(
         {"name": "spoiled", "color": hex_color(SPOILED_COLOR)},
     ]
     if quality.asked > ASKED:
-        times = f"TARGET is {quality.asked:.1f} times longer one way all over: not counted"
+        times = f"all faces share a stretch of {quality.asked:.1f} times: not painted"
         legend.append({"name": times, "color": ""})
     if off.any():
-        legend.append({"name": f"{far} {unit} off TARGET", "color": hex_color(OFF_COLOR)})
+        name = f"off TARGET, full color over {far} {unit}"
+        legend.append({"name": name, "color": hex_color(OFF_COLOR)})
+    if quality.inner.any():
+        legend.append({"name": "inner side: TARGET has none, not counted", "color": ""})
     if result.held.any():
         legend.append({"name": "held", "color": hex_color(HELD_COLOR)})
     return paint, legend
