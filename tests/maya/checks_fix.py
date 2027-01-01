@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import body_sample
@@ -335,6 +337,25 @@ def check_the_advised_command_helps() -> str:
     return ", ".join(said)
 
 
+def check_the_guide_runs() -> str:
+    """Every --fix and --fold of the guide's table by place, word for word but for joint names."""
+    build(body_sample.body())
+    guide = (Path(cli.__file__).parent / "guide" / "skin.md").read_text(encoding="utf-8")
+    table = guide.partition("## By place")[2].partition("\n## ")[0]
+    ran = []
+    for line in re.findall(r"`(--(?:fix|fold) [^`]+)`", table):
+        for guided, ours in (("calf", "shin"), ("spine_03", "chest"), ("neck_01", "neck")):
+            line = line.replace(guided, ours)
+        args = cli.build_parser().parse_args(["skin", "body", *shlex.split(line)])
+        if args.fold:
+            call("fold_skin", name="body", joint=args.fold, width=args.width)
+        else:
+            call("fix_skin", name="body", zone=args.fix, bones=args.bones)
+        ran.append(line)
+    assert len(ran) >= 10, ran
+    return f"{len(ran)} commands of the guide run"
+
+
 def trouble(found: dict[str, Any], place: str, issue: str) -> dict[str, Any] | None:
     rows = found["worst"]["items"]
     named = [row for row in rows if place in (row["place"], row.get("also"))]
@@ -351,4 +372,5 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("fix as advised", check_the_advised_command_helps),
     ("fix other skins", check_other_skins_and_units),
     ("fix errors", check_errors),
+    ("fix guide", check_the_guide_runs),
 ]

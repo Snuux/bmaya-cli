@@ -200,6 +200,8 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 | `joints` | `roles`: how many joints were recognised. `by_shape`: those found by the build of the limb, not by name. `missing`: roles nobody fills. `no_role`: joints that move skin and were left alone. `follow_others`: helpers the scene moves by itself. `stuck`: joints that did not reach their pose. |
 | `places` | A row per part of the body, the worst first, with the worst value of each measure over all poses (for `volume`, the worst against what is usual in that pose). `twist` is the score of the worst roll. With `--against`, `was` has the old numbers. `also` is the other side when it is about as bad. |
 | `worst` | Each trouble at its worst pose: `n` (its number, also on the sheet), `spot` (the side of the joint), `usual`, `score`, `verts`, `bones`, `advice` (what to do, in words) and `fix` (the command, where one helps), both only for what is worse than usual; with `--against` also `was`, the old value in the same pose. `--limit` sets how many (default 5). |
+| `degrees` | Beside a `pose` that turns a joint by an angle its name does not tell: `forearm_roll_in` is 80. The sheet writes it after the name. |
+| `helpers` | What weights alone do not hold and which [helper joints](#helper-joints) do; without twist joints in the forearms also how thin the wrists get when a hand turns over farther than the poses do. No such field: none are needed. |
 | `next` | The command to run now. |
 
 | Measure | Trouble | What it is |
@@ -221,7 +223,9 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 | `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`; none when it is only a little thin |
 | `thin` elsewhere, wrists and ankles too when little is missing | A shape for this pose; when it is very thin, bind anew | `--shape` of a shoulder with the arm behind, a hip with the leg to the side, a wrist bent up, an ankle with the foot down; `--bind` when very thin |
 | `thin` elbow or knee that is only a little thin | A helper joint that takes half of the bend | `--helpers elbow` or `knee`, where it has none yet |
-| `twist` that loses volume | A twist joint that takes part of the turn | `--helpers twist`, for a wrist or shoulder that has none yet; none where much of the skin there is held from afar: it would crease |
+| `twist` that loses volume | A twist joint that takes part of the turn; mend the weights first where much of the skin there is held from afar: it would crease | `--helpers twist`, for a wrist or shoulder that has none yet |
+| Any of these between the thighs | No `--fix` mends it: a shape, or leave it. `--shape hip_l=leg_side` takes some of a bulge there on some bodies | none |
+| A tear, a crease or a bulge of fingers, the spine or over the neck that no zone mends | What to paint, by hand | none |
 
 A `fix` is there only where it made such a trouble smaller on real bodies; between the thighs, over the neck and along the spine a zone moves the damage instead of mending it. For the other poses `--shape` can be tried: it helps some skins there and refuses when it would do harm. `--fix` tells whether another pose got worse, and `bmaya undo` takes it back. `--bind` gives the whole mesh new weights but for [hand work](#hand-work). In a skin bmaya did not make (`by_hand: null`) it cannot tell hand work, and those weights go too: ask first. `next` says which of the two it is. It names the weights first, helper joints after them, shapes last.
 
@@ -237,6 +241,8 @@ A `fix` is there only where it made such a trouble smaller on real bodies; betwe
 | `at_rest` | Vertices that are through at the bind pose already. They are not in `worst`: move that cloth out first. |
 | `watched` | How many vertices of the body lie under the cloth, and of the cloth over the skin. |
 | `next` | Shallow places lie too close: delete the skin that is always covered, or move the cloth out before the skin. The move helps where the skin swells; in a crease cloth that stands farther off only folds deeper. Deep ones have weights that do not match the body: `--copy-from BODY` again, or `--fix vtx:...` with the vertices at hand, and `--free` when they were painted by hand. |
+
+`-o over.png` draws up to four of these places, the deepest first: the whole figure and the place close by, from the side that shows it best, the clothes in dark clay and the skin that came through in color by its depth. With nothing through it draws the deepest poses.
 
 In a game the skin that clothes always cover is usually deleted; that mends every place at once.
 
@@ -404,8 +410,9 @@ bmaya skin body --helpers off                # takes them out again
 | `elbow`, `knee` | A joint in the place of the elbow that follows half of its bend. It shares the skin on the outer side; the fold inside stays with the two bones. |
 | `hip`, `shoulder` | The same for the thigh and the upper arm: the buttock and the outer hip, the back of the shoulder. Only when you name them: they gain little, and the crease can get sharper. |
 | `twist` | Two joints along each forearm, upper arm and thigh that share out the roll. |
+| `wrist` | Of these the ones along the forearms alone. |
 
-Without a kind you get `elbow`, `knee` and `twist`. Each helper is a joint more on every character in the game, so `--bend` says which ones a body needs (`helpers` in its reply), and nothing is added until you ask.
+Any of them takes a side: `elbow_l`, `wrist_r`. Without a kind you get `elbow`, `knee` and `twist`. Each helper is a joint more on every character in the game, so `--bend` says which ones a body needs (`helpers` in its reply), and nothing is added until you ask.
 
 What `bmaya skin body --helpers` keeps of the volume, on a built body and on a game character, both bound with `--bind`:
 
@@ -414,6 +421,15 @@ What `bmaya skin body --helpers` keeps of the volume, on a built body and on a g
 | Elbow at 140 degrees | 83 → 91 % | 79 → 83 % |
 | Knee at 140 degrees | 85 → 94 % | 75 → 81 % |
 | Forearm rolled by 80 degrees | 81 → 100 % | 72 → 99 % |
+
+**Hands that turn over.** `--bend` rolls a hand by 80 degrees, as far as it gets against the forearm by itself. In a game the whole turn often lands on the wrist joint. A skin without twist joints is wrung there: what is left of the thickness of the wrist at its narrowest, on the same two bodies:
+
+| Roll | 80° | 120° | 150° | 180° |
+|---|---|---|---|---|
+| Without twist joints | 77 % | 52 % | 30 % | 11–15 % |
+| With them | 95 % | 88 % | 82 % | 75 % |
+
+The score cannot tell this, because no pose of the hand-made skins goes so far; `helpers` in the reply of `--bend` says it for your body. `--helpers wrist` is enough for it.
 
 **They follow by themselves.** Core Maya nodes read where the bones are and turn the helper, so it works under controls, IK, constraints and keys, and there is nothing to key. The roll is read from a quaternion, not from an Euler angle, so it does not jump anywhere between half a turn one way and half a turn the other, however the wrist is bent. Bones that stretch carry their helpers along. No plug-in is needed.
 
