@@ -4,8 +4,9 @@ import os
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -64,6 +65,14 @@ class SessionError(Exception):
 
 class MayaStarting(SessionError):
     """Maya was started and is not up yet; the same command works a little later."""
+
+
+@contextmanager
+def launching() -> Iterator[None]:
+    try:
+        yield
+    except LaunchError as exc:
+        raise SessionError(str(exc), logged=exc.logged) from exc
 
 
 def bmaya_home() -> Path:
@@ -223,7 +232,8 @@ class SessionManager:
                 logged="starting Maya is not set up",
             )
         label = self.label or default_client_label()
-        launch = self._launch(lambda: self.launcher.start_own(label))
+        with launching():
+            launch = self.launcher.start_own(label)
         session = self._await(launch, wait, START_LATER)[0]
         self.current = session.id
         self._remember()
@@ -235,16 +245,16 @@ class SessionManager:
                 self._no_session_message(),
                 logged="no Maya is running",
             )
-        launch = self._launch(self.launcher.start)
+        with launching(), self.launcher.alone():
+            # The Maya of another command may have come up, and its launch ended, since this
+            # one looked.
+            sessions = self.discover()
+            if sessions:
+                return sessions
+            launch = self.launcher.start()
         sessions = self._await(launch, self.launch_wait, COMMAND_LATER)
         self.autostarted = sessions[0]
         return sessions
-
-    def _launch(self, start: Callable[[], Launch]) -> Launch:
-        try:
-            return start()
-        except LaunchError as exc:
-            raise SessionError(str(exc), logged=exc.logged) from exc
 
     def _await(self, launch: Launch, wait: float, later: str) -> list[Session]:
         assert self.launcher is not None
@@ -256,10 +266,9 @@ class SessionManager:
                 return started
             if not launch.alive():
                 self.launcher.release(launch)
-                where = f" Its output is in {launch.log}." if launch.log else ""
                 raise SessionError(
                     f"Maya ({launch.describe()}) was started but exited before the bridge came "
-                    f"up.{where} Run `bmaya doctor`.",
+                    f"up. Its output is in {launch.log}. Run `bmaya doctor`.",
                     logged="Maya exited before the bridge came up",
                 )
             time.sleep(LAUNCH_POLL)
@@ -269,11 +278,7 @@ class SessionManager:
         """The Maya of this launch, by the token it was started with: not by the launched pid,
         `maya` is a wrapper script on some systems, and not any new one, another caller's
         `bmaya start` may come up meanwhile."""
-        sessions = self.discover()
-        if not launch.token:
-            # Joined before the lock named its launch. No Maya ran then, so any will do.
-            return sessions
-        return [session for session in sessions if session.launch == launch.token]
+        return [session for session in self.discover() if session.launch == launch.token]
 
     def call(self, command: str, params: dict[str, Any]) -> dict[str, Any]:
         return self.call_session(command, params)[1]

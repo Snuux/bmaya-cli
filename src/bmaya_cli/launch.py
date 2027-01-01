@@ -6,11 +6,13 @@ import secrets
 import subprocess
 import sys
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
+from bmaya_cli.filelock import locked
 from bmaya_cli.identity import agent_session
 from bmaya_cli.install import PACKAGED, default_maya_app_dir, installed_version
 from bmaya_cli.processes import pid_alive
@@ -29,9 +31,11 @@ LAUNCH_ENV = "BMAYA_LAUNCH"
 # Tells a Maya with a window which `bmaya start --gui` started it: PID:AGENT:CLIENT, the pid of
 # this process. bmaya_bridge.ownership reads it and compares the pid with its parent's.
 LAUNCHED_BY_ENV = "BMAYA_LAUNCHED_BY"
-LOCK_SECONDS = 180.0
+LOCK_SECONDS = 30.0
+SLOW_SECONDS = 180.0
 STUCK_SECONDS = 3600.0
-LOCK_NAME = "launch.json"
+LOCK_NAME = "launch.lock"
+RECORD_NAME = "launch.json"
 LOGS_KEPT = 30
 LAUNCH_LOG = re.compile(r"^launch-\d{8}-\d{6}(-[0-9a-f]+)?\.log$")
 LAUNCHED_PID = re.compile(r"^bmaya started this Maya as pid (\d+)$", re.MULTILINE)
@@ -62,16 +66,14 @@ class MayaInstall:
 class Launch:
     pid: int
     mode: str
-    log: Path | None = None
-    token: str = ""
+    log: Path
+    token: str
 
     def alive(self) -> bool:
-        return self.pid <= 0 or pid_alive(self.pid)
+        return pid_alive(self.pid)
 
     def describe(self) -> str:
-        if self.pid > 0:
-            return f"{self.mode}, pid {self.pid}"
-        return self.mode
+        return f"{self.mode}, pid {self.pid}"
 
 
 def executable(name: str) -> str:
@@ -151,77 +153,76 @@ class Launcher:
         self._maya_app_dir = maya_app_dir
 
     @property
-    def lock_path(self) -> Path:
-        return self.home / LOCK_NAME
+    def record_path(self) -> Path:
+        return self.home / RECORD_NAME
+
+    @contextmanager
+    def alone(self) -> Iterator[None]:
+        """One command at a time decides whether a Maya has to be started, and writes the record
+        of a launch or drops it."""
+        self.home.mkdir(parents=True, exist_ok=True)
+        try:
+            with locked(self.home / LOCK_NAME, LOCK_SECONDS):
+                yield
+        except TimeoutError as exc:
+            raise LaunchError(
+                f"Another bmaya command has been starting Maya for {LOCK_SECONDS:g} seconds and "
+                "is not done. Run the command again in about 15 seconds.",
+                logged="another command is starting Maya",
+            ) from exc
 
     def start(self) -> Launch:
-        """A Maya for commands that found none: a launch under way is joined, not doubled."""
+        """A Maya for commands that found none: a launch under way is joined, not doubled.
+        Call it inside `alone()`, after a look at the running ones made in there too."""
         pending = self.pending()
         if pending is not None:
             return pending
-        command = self.command()
-        self.home.mkdir(parents=True, exist_ok=True)
-        try:
-            lock = os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            return self.pending() or Launch(0, self.mode)
-        try:
-            launch = self.spawn(command)
-        except LaunchError:
-            os.close(lock)
-            self.clear()
-            raise
-        with os.fdopen(lock, "w", encoding="utf-8") as handle:
-            record = {
-                "pid": launch.pid,
-                "mode": launch.mode,
-                "log": str(launch.log),
-                "token": launch.token,
-            }
-            json.dump(record, handle)
+        launch = self.spawn(self.command())
+        record = {
+            "pid": launch.pid,
+            "mode": launch.mode,
+            "log": str(launch.log),
+            "token": launch.token,
+        }
+        self.record_path.write_text(json.dumps(record), encoding="utf-8")
         return launch
 
     def start_own(self, client: str) -> Launch:
-        """One more Maya, for `bmaya start` of this client. It joins no launch and takes no
-        lock, so two calls at once start two."""
-        # Called only for its refusal next to a Maya that hangs while starting.
-        self.pending()
+        """One more Maya, for `bmaya start` of this client. It joins no launch and leaves no
+        record, so two calls at once start two."""
+        with self.alone():
+            # Called only for its refusal next to a Maya that hangs while starting.
+            self.pending()
         launched_by = f"{os.getpid()}:{agent_session()}:{client}" if self.mode == GUI else ""
         return self.spawn(self.command(), launched_by)
 
     def release(self, launch: Launch) -> None:
-        """Drops the lock once `launch` is over, unless the lock is another launch's."""
-        locked = self.locked()
-        if locked is not None and locked.token == launch.token:
-            self.clear()
+        """Drops the record once `launch` is over, unless it is another launch's."""
+        # A record left behind is dropped by the next `pending`.
+        with suppress(LaunchError), self.alone():
+            recorded = self.recorded()
+            if recorded is not None and recorded.token == launch.token:
+                self.clear()
 
-    def locked(self) -> Launch | None:
+    def recorded(self) -> Launch | None:
         try:
-            data = json.loads(self.lock_path.read_text(encoding="utf-8"))
+            data = json.loads(self.record_path.read_text(encoding="utf-8"))
             log = Path(str(data["log"]))
             return Launch(int(data["pid"]), str(data["mode"]), log, str(data["token"]))
-        except FileNotFoundError:
-            return None
         except (OSError, ValueError, KeyError, TypeError):
-            # Another command created the lock a moment ago and has not written it yet.
-            return Launch(0, self.mode)
+            return None
 
     def pending(self) -> Launch | None:
-        try:
-            age = time.time() - self.lock_path.stat().st_mtime
-        except OSError:
-            return None
-        launch = self.locked()
+        launch = self.recorded()
         if launch is None:
             return None
-        if not launch.alive() or age > (LOCK_SECONDS if launch.pid <= 0 else STUCK_SECONDS):
+        age = time.time() - self.record_path.stat().st_mtime
+        # A Maya that came up has its record still when the command that started it gave up
+        # waiting.
+        if not launch.alive() or age > STUCK_SECONDS or self.came_up(launch):
             self.clear()
             return None
-        if self.came_up(launch):
-            # The command that started it gave up waiting before it could clear the lock.
-            self.clear()
-            return None
-        if age > LOCK_SECONDS:
+        if age > SLOW_SECONDS:
             # Starting another Maya next to one that hangs, say on a license dialog, helps nobody.
             raise LaunchError(
                 f"Maya ({launch.describe()}) was started {int(age // 60)} minutes ago and is "
@@ -232,19 +233,19 @@ class Launcher:
         return launch
 
     def came_up(self, launch: Launch) -> bool:
-        sessions = self.home / "sessions"
-        if (sessions / f"{launch.pid}.json").is_file():
-            return True
-        # Where `maya` is a wrapper script, the session belongs to another pid.
-        try:
-            locked = self.lock_path.stat().st_mtime
-            return any(entry.stat().st_mtime >= locked for entry in sessions.glob("*.json"))
-        except OSError:
-            return False
+        """By the token: where `maya` is a wrapper script, the session belongs to another pid."""
+        for entry in (self.home / "sessions").glob("*.json"):
+            try:
+                session = json.loads(entry.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if session.get("launch") == launch.token:
+                return True
+        return False
 
     def clear(self) -> None:
         try:
-            self.lock_path.unlink()
+            self.record_path.unlink()
         except OSError:
             pass
 

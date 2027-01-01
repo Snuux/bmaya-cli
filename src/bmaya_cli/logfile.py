@@ -3,17 +3,15 @@
 import contextlib
 import json
 import os
-import sys
-import time
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+
+from bmaya_cli.filelock import locked
 
 KEPT = 2000
 # Trimming rewrites the file, so it waits until this many lines have piled up over KEPT.
 SLACK = 200
 LOCK_SECONDS = 1.0
-LOCK_POLL = 0.01
 
 
 def append(target: Path, record: dict[str, Any]) -> None:
@@ -22,7 +20,7 @@ def append(target: Path, record: dict[str, Any]) -> None:
     # A log that cannot be written must not change what the command says or how it exits.
     with contextlib.suppress(OSError, ValueError):
         target.parent.mkdir(parents=True, exist_ok=True)
-        with _locked(target.with_suffix(".lock")):
+        with locked(target.with_suffix(".lock"), LOCK_SECONDS):
             _append(target, line.encode("utf-8", errors="replace"))
 
 
@@ -39,34 +37,3 @@ def _append(target: Path, line: bytes) -> None:
     trimmed = target.with_suffix(".tmp")
     trimmed.write_bytes(b"".join(lines[-KEPT:]))
     os.replace(trimmed, target)
-
-
-@contextlib.contextmanager
-def _locked(lock: Path) -> Iterator[None]:
-    """One writer at a time; the system drops the lock of a process that dies."""
-    with open(lock, "a+b") as handle:
-        deadline = time.monotonic() + LOCK_SECONDS
-        while True:
-            try:
-                _lock(handle.fileno(), True)
-                break
-            except OSError:
-                if time.monotonic() >= deadline:
-                    raise
-                time.sleep(LOCK_POLL)
-        try:
-            yield
-        finally:
-            _lock(handle.fileno(), False)
-
-
-def _lock(descriptor: int, take: bool) -> None:
-    if sys.platform == "win32":
-        import msvcrt
-
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_NBLCK if take else msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB if take else fcntl.LOCK_UN)

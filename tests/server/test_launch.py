@@ -3,6 +3,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import IO
 
@@ -102,7 +103,7 @@ def test_headless_launch_runs_the_bridge_in_mayapy(
             "bmaya_bridge.headless",
         ]
     ]
-    assert json.loads(launcher.lock_path.read_text(encoding="utf-8"))["pid"] == os.getpid()
+    assert json.loads(launcher.record_path.read_text(encoding="utf-8"))["pid"] == os.getpid()
 
 
 def test_second_launch_waits_for_the_first(
@@ -117,7 +118,7 @@ def test_second_launch_waits_for_the_first(
     assert len(spawned) == 1
 
 
-def test_lock_of_a_dead_launch_is_ignored(
+def test_record_of_a_dead_launch_is_ignored(
     tmp_path: Path,
     no_override: None,
     spawned: list[list[str]],
@@ -138,13 +139,13 @@ def test_maya_that_hangs_while_starting_is_not_started_twice(
     make_install(tmp_path / "apps", "Maya2027")
     launcher = Launcher(tmp_path / "home", search_roots=[tmp_path / "apps"])
     launcher.start()
-    old = time.time() - launch.LOCK_SECONDS - 120
-    os.utime(launcher.lock_path, (old, old))
+    old = time.time() - launch.SLOW_SECONDS - 120
+    os.utime(launcher.record_path, (old, old))
     with pytest.raises(LaunchError, match="started 5 minutes ago .* has not come up"):
         launcher.start()
     assert len(spawned) == 1
     older = time.time() - launch.STUCK_SECONDS - 1
-    os.utime(launcher.lock_path, (older, older))
+    os.utime(launcher.record_path, (older, older))
     launcher.start()
     assert len(spawned) == 2
 
@@ -189,7 +190,7 @@ def test_launch_without_an_install_explains(tmp_path: Path, no_override: None) -
     launcher = Launcher(tmp_path / "home", search_roots=[tmp_path])
     with pytest.raises(LaunchError, match=launch.MAYA_ENV):
         launcher.start()
-    assert not launcher.lock_path.exists()
+    assert not launcher.record_path.exists()
 
 
 def test_gui_launch_needs_the_installed_module(
@@ -221,21 +222,41 @@ def test_start_can_open_a_scene(
     assert spawned[1] == [str(bin_dir / launch.executable("maya")), "-file", "C:/a.ma"]
 
 
-def test_lock_is_dropped_once_the_started_maya_registered(
-    tmp_path: Path, no_override: None, spawned: list[list[str]]
+def test_record_is_dropped_once_the_started_maya_registered(
+    tmp_path: Path, no_override: None, spawned: list[list[str]], make_bridge: BridgeFactory
 ) -> None:
     make_install(tmp_path / "apps", "Maya2027")
     launcher = Launcher(tmp_path / "home", search_roots=[tmp_path / "apps"])
     started = launcher.start()
-    sessions = tmp_path / "home" / "sessions"
-    sessions.mkdir()
-    (sessions / f"{started.pid}.json").write_text("{}", encoding="utf-8")
-    old = time.time() - launch.LOCK_SECONDS - 120
-    os.utime(launcher.lock_path, (old, old))
+    make_bridge().write_registry(tmp_path / "home", 555, launch=started.token)
+    old = time.time() - launch.SLOW_SECONDS - 120
+    os.utime(launcher.record_path, (old, old))
     assert launcher.pending() is None
-    assert not launcher.lock_path.exists()
+    assert not launcher.record_path.exists()
     launcher.start()
     assert len(spawned) == 2
+
+
+def test_one_command_at_a_time_decides_about_a_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(launch, "LOCK_SECONDS", 0.0)
+    first = Launcher(tmp_path / "home")
+    second = Launcher(tmp_path / "home")
+    with first.alone(), pytest.raises(LaunchError, match="Another bmaya command"), second.alone():
+        pass
+    with second.alone():
+        pass
+
+
+def test_launch_under_way_is_not_taken_for_another_maya_that_came_up(
+    tmp_path: Path, no_override: None, spawned: list[list[str]], make_bridge: BridgeFactory
+) -> None:
+    make_install(tmp_path / "apps", "Maya2027")
+    launcher = Launcher(tmp_path / "home", search_roots=[tmp_path / "apps"])
+    started = launcher.start()
+    make_bridge().write_registry(tmp_path / "home", 999, launch="an0ther")
+    assert launcher.pending() == started
 
 
 class FakeLauncher:
@@ -248,6 +269,9 @@ class FakeLauncher:
         self.released = 0
         self.bridge: FakeBridge | None = None
         self.home: Path | None = None
+
+    def alone(self) -> AbstractContextManager[None]:
+        return nullcontext()
 
     def start(self) -> Launch:
         return self.launched(self.token)
@@ -343,16 +367,6 @@ def test_start_adds_a_maya_next_to_a_running_one_and_makes_it_current(
     assert later.call("get_scene_info", {}) == {"who": "new"}
 
 
-def test_launch_joined_before_its_lock_was_written_takes_the_maya_that_comes_up(
-    home: Path, make_bridge: BridgeFactory
-) -> None:
-    launcher = FakeLauncher()
-    launcher.token = ""
-    launcher.bridge = make_bridge()
-    launcher.home = home
-    assert manager_with(home, launcher).resolve().id == "555"
-
-
 class FakeMayas:
     """Stands in for `spawn_detached`: every launch brings a bridge up, the first one last."""
 
@@ -418,7 +432,29 @@ def test_two_commands_at_once_share_the_maya_one_of_them_started(mayas: FakeMaya
 
     assert len(mayas.commands) == 1
     assert first.result().id == second.result().id
-    assert not Launcher(mayas.home).lock_path.exists()
+    assert not Launcher(mayas.home).record_path.exists()
+
+
+@pytest.mark.parametrize("released", [True, False])
+def test_command_that_looked_too_early_takes_the_maya_that_came_up_since(
+    mayas: FakeMayas, monkeypatch: pytest.MonkeyPatch, released: bool
+) -> None:
+    late = mayas.manager()
+    look = late.discover
+    first: list[Session] = []
+
+    def look_then_fall_behind() -> list[Session]:
+        seen = look()
+        if not first:
+            first.append(mayas.command())
+        return seen
+
+    monkeypatch.setattr(late, "discover", look_then_fall_behind)
+    if not released:
+        monkeypatch.setattr(Launcher, "release", lambda self, launch: None)
+
+    assert late.resolve().id == first[0].id
+    assert len(mayas.commands) == 1
 
 
 def test_command_leaves_alone_the_maya_that_a_start_brings_up_first(mayas: FakeMayas) -> None:
@@ -431,7 +467,7 @@ def test_command_leaves_alone_the_maya_that_a_start_brings_up_first(mayas: FakeM
     assert len(mayas.commands) == 2
     assert started.scene == "C:/a.ma"
     assert resolved.result().scene == ""
-    assert not Launcher(mayas.home).lock_path.exists()
+    assert not Launcher(mayas.home).record_path.exists()
 
 
 def test_start_that_takes_too_long_asks_to_check_later(home: Path) -> None:
