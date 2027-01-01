@@ -40,6 +40,7 @@ from bmaya_bridge.wrapping.partplace import onto_its_own
 from bmaya_bridge.wrapping.passage import Passage, bridged, onto
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
+from bmaya_bridge.wrapping.seats import Opening, Seats, joined, on_holes, on_unseen
 from bmaya_bridge.wrapping.still import (
     HOLE_SKIN,
     POCKET,
@@ -102,13 +103,6 @@ PAIRED = 0.99
 """A base is symmetric when at least this share of its vertices have a twin: teeth and tongues
 are seldom modeled alike."""
 
-SEAT_STEPS = 8
-SEAT_SLOPE = 0.2
-SEAT_MET = 0.01
-"""The place where a line meets the target is looked for in so many steps, each to the plane of
-the closest place; a plane that runs along the line within 12 degrees is not stepped to. The
-line has met the target when the place found lies within a hundredth of the way gone."""
-
 Tick = Callable[[str, float, Points], None]
 
 
@@ -133,14 +127,6 @@ class _Lying:
     """How hard it is held in place, against the shape of the net; 0 on every other vertex."""
     move: Values
     """How far that mark goes."""
-
-
-@dataclass(frozen=True)
-class _Seats:
-    """Vertices with the place on the target each is held to."""
-
-    vertices: Index
-    places: Points
 
 
 @dataclass(frozen=True)
@@ -478,8 +464,10 @@ def _solve(
         rim = np.zeros(len(x), dtype=bool)
         for _, hole, _ in alone():
             rim[hole] = True
+        rim &= ~skin
         return Pulls(net, part, job.pulled & ~rim, movable, still, borders, job.unsampled | rim)
 
+    skin = np.zeros(len(rest), dtype=bool)
     pulls = part_at(rest)
     weight = np.where(job.pulled, cells.mass, 0.0)
     whole = max(weight.sum(), 1e-30)
@@ -492,7 +480,7 @@ def _solve(
         nodes.append(count)
     levels = [*nodes, *[0] * FREE_LEVELS]
 
-    def descend(steps: range, x: Points, seats: _Seats | None = None) -> Points:
+    def descend(steps: range, x: Points, seats: Seats | None = None) -> Points:
         for level in steps:
             count = levels[level]
             share = level / max(len(levels) - 1, 1)
@@ -525,8 +513,17 @@ def _solve(
         stayed = np.linalg.norm(x - rest, axis=1) < STAYED * lying.move
         firm = np.where((lying.firm > 0) & stayed, FIXED, lying.firm)
         job = replace(job, lying=_Lying(firm, lying.move))
-    lone = [(border, skin) for border, rim, skin in alone() if job.unseen[rim].any()]
-    seats = _seats(x, lone, target)
+    lone = [(border, around) for border, rim, around in alone() if job.unseen[rim].any()]
+    seats = on_unseen(x, lone, target)
+    openings = [
+        Opening(border, rim)
+        for border, rim, _ in alone()
+        if len(rim) and not job.unsampled[rim].any()
+    ]
+    if met := on_holes(rest, x, openings, target):
+        seats, skin = joined(seats, met[0]), met[1]
+        weight[met[0].vertices] = cells.mass[met[0].vertices] / whole
+        pulls = part_at(x)
     x = descend(range(len(nodes), len(levels)), x, seats)
     if crushed := borders.crushed(net, x):
         past = np.zeros(len(x), dtype=bool)
@@ -547,35 +544,6 @@ def _solve(
         x = _alike(net, x, job.twins)
     x[job.keep] = (rest + job.onto)[job.keep]
     return x, job.pulled & ~pulls.pulled
-
-
-def _seats(x: Points, holes: list[tuple[Index, Index]], target: Surface) -> _Seats | None:
-    """Where the skin around each of these holes, eyes the target does not show, comes to lie
-    once every vertex is free: where the line through the vertex along the axis of its hole meets
-    the target. Seen along that axis the lids keep the form the control nodes gave them.
-
-    Left to the closest places, lids that lie in a socket spread over the bulge of a shut eye and
-    slid into the hollows around it: an eye stood 10 degrees aslant, its inner corner beside the
-    nose. A vertex whose line misses the target is left to its closest place.
-    """
-    vertices, places = [np.empty(0, dtype=np.int64)], [np.empty((0, 3))]
-    for border, skin in holes:
-        corners = np.unique(border[:, :2])
-        axis = np.linalg.svd(x[corners] - x[corners].mean(axis=0), full_matrices=False)[2][2]
-        at = x[skin].copy()
-        for _ in range(SEAT_STEPS):
-            hits = target.closest(at)
-            normals = target.normals[hits.triangles]
-            off = np.einsum("ij,ij->i", hits.points - at, normals)
-            slope = normals @ axis
-            steep = np.abs(slope) > SEAT_SLOPE
-            at[steep] += (off[steep] / slope[steep])[:, None] * axis
-        met = target.closest(at).distances <= SEAT_MET * np.linalg.norm(at - x[skin], axis=1)
-        vertices.append(skin[met])
-        places.append(at[met])
-    if len(vertices) == 1:
-        return None
-    return _Seats(np.concatenate(vertices), np.concatenate(places))
 
 
 def _between(job: _Job, cells: Cells, borders: Borders, weight: Values, x: Points) -> Points:
@@ -610,7 +578,7 @@ def _round(
     strength: float,
     reach: float,
     basis: sp.csr_matrix | None,
-    seats: _Seats | None,
+    seats: Seats | None,
     x: Points,
 ) -> Points:
     """Find the closest points once, then let the net settle between them."""
@@ -618,6 +586,7 @@ def _round(
     if seats is not None:
         front.to[seats.vertices] = seats.places
         front.across[seats.vertices] = 1.0
+        sure[seats.vertices[seats.firm]] = 1.0
     front_weight = sp.diags(strength * weight * sure)
     back_weight = min(strength, BACK_MOST) * pulls.sample_share
     firm = sp.diags(weight * job.lying.firm)

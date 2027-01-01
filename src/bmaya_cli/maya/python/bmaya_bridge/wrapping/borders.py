@@ -86,7 +86,7 @@ def hems(surface: Surface) -> list[Index]:
     ends = _narrow(surface, sides[side], beyond) & _backs(surface, owner[side], beyond)
     strips = [one for one in _chains(sides[side[ends]], n) if _closed(one)]
     over = [np.unique(beyond[ends][np.isin(sides[side[ends], 0], one[:, :2])]) for one in strips]
-    length = _lengths([surface.mesh.points[one] for one in strips]) if strips else np.empty(0)
+    length = lengths([surface.mesh.points[one] for one in strips]) if strips else np.empty(0)
     outer = []
     for a, one in enumerate(strips):
         facing = [b for b, other in enumerate(strips) if np.isin(other[:, :2], over[a]).any()]
@@ -256,8 +256,8 @@ class Borders:
                 # the border would shut: each looks from where it is once its border is put over
                 # the other
                 mine, theirs = x[self._mine[a]], self._theirs[b]
-                grown = _lengths([theirs])[0] / max(_lengths([mine])[0], 1e-30)
-                from_ = _middle(theirs) + grown * (from_ - _middle(mine))
+                grown = lengths([theirs])[0] / max(lengths([mine])[0], 1e-30)
+                from_ = middle(theirs) + grown * (from_ - middle(mine))
             seen.append(from_)
         led = self._lead(x, ids_of, seen)
         for vertices, places in self._turns:
@@ -302,7 +302,7 @@ def partly_moved(borders: list[Index], points: Points, lies: Mask, target: Surfa
         rim = points[hanging[a]]
         places, _ = _closest(rim[:, 0], theirs[b])
         away = np.linalg.norm(places - rim[:, 0], axis=1)
-        edge = _lengths([rim])[0] / len(rim)
+        edge = lengths([rim])[0] / len(rim)
         if away.max() > edge:
             out.append(hanging[a])
     return out
@@ -312,7 +312,7 @@ def pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[
     """Which border of `mine` is which of `theirs`, each given as the places of its edges."""
     if not mine or not theirs:
         return []
-    long, their_long = _lengths(mine), _lengths(theirs)
+    long, their_long = lengths(mine), lengths(theirs)
     longer = np.maximum(long[:, None], their_long)
     cost = np.full(longer.shape, FAR)
     for a, b in np.argwhere(longer <= ALIKE * np.minimum(long[:, None], their_long)):
@@ -329,12 +329,12 @@ def pairs(mine: list[Points], theirs: list[Points], near: float = NEAR) -> list[
     return [(int(a), int(b)) for a, b in np.stack([rows, columns], axis=1)[found]]
 
 
-def _lengths(borders: list[Points]) -> NDArray[np.float64]:
+def lengths(borders: list[Points]) -> NDArray[np.float64]:
     """Of every border, given as the places of its edges (m, 3, 3)."""
     return np.array([np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1).sum() for rim in borders])
 
 
-def _middle(rim: Points) -> Points:
+def middle(rim: Points) -> Points:
     """Of a border given as the places of its edges, each edge by its length."""
     long = np.linalg.norm(rim[:, 1] - rim[:, 0], axis=1)
     return np.asarray(long @ (0.5 * (rim[:, 0] + rim[:, 1])) / max(long.sum(), 1e-30))
