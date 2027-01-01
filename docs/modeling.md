@@ -159,6 +159,28 @@ When a command handles an issue, the reply has `next`: one entry per kind of fix
 
 `locked_normals`, `uvs_outside_01`, `flipped_uv_faces` and `color_sets` are reported but are not issues: tiling textures, custom normals and mirrored UV shells are normal on game assets.
 
+### Parts inside each other
+
+A fist can look right in every picture while a fingertip sits in the palm. `bmaya audit --inside` finds it:
+
+```
+bmaya audit body --inside --with index_01_l.rz=80 --with index_02_l.rz=90
+```
+
+Each mesh is held against itself: a finger in the palm, an arm in the ribs, a lip in a lip, clothes that are part of the mesh. For a shirt that is a mesh of its own use `bmaya skin SHIRT --bend --over BODY`. The mesh's entry gets `inside`:
+
+| Field | Meaning |
+|---|---|
+| `worst` | The deepest place of every two parts, the deepest first. `parts`: the joints that move the two sides, on a mesh without a skin its pieces. `depth`: how far it is to the surface it went under. `vertex` and `at`: the deepest vertex and its place. `under` and `out`: the vertex and the place on the other part where it would be out again. `verts`: vertices that are inside. |
+| `crease` | In a row: the fold of a bend, where a knee or an elbow goes into itself. |
+| `whole` | In a row: a piece of its own that is inside all over. |
+| `at_least` | In a row: cloth goes through cloth and nothing shows how far, so the depth may be more. |
+| `at_rest` | What was inside before the pose. It is not counted in `ok`. |
+| `ok` | The pose brought nothing in. On a mesh without a deformer: no surface goes through itself; pieces stuck into each other are listed, since they are often meant. |
+| `touch` | Less deep than this counts as a touch and is not named: 1 mm on a person. |
+
+`next` gives the `bmaya views --section` call that shows the deepest place cut open, and the joints to turn less. Open pieces (cloth, hair cards) have no inside: it is told where they go through something, not what lies under them. 40,000 vertices take 4 to 8 seconds, 150,000 about half a minute.
+
 `bmaya diff NAME --mark` remembers a mesh. After an edit, `bmaya diff NAME` gives the counts, size, surface area and volume before and after. When the topology is the same it adds `moved`, `max_move`, `mean_move` and `moved_box`, the box around the vertices that moved. `--against OTHER` compares two meshes as they are. A mark belongs to one client and lives in that Maya until it stops.
 
 `-o moved.png` (with `--views` and `--size` as in `views`) draws the mesh with each vertex colored by how far it moved: blue for not at all, through green and yellow, to red for the longest move. The colors follow the square root of each move's share of `max_move`, so small moves still show beside a big one; the legend gives the moves at 1/25, 1/4 and all of `max_move`, in scene units. When the picture cannot be drawn in time, the numbers come back with a `note`.

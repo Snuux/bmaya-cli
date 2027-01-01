@@ -10,7 +10,9 @@ from maya import cmds
 
 from bmaya_bridge import clients, meshcheck, uvcheck
 from bmaya_bridge.errors import BridgeError
+from bmaya_bridge.handlers import _inside
 from bmaya_bridge.handlers._common import (
+    bool_param,
     cm_per_unit,
     dag_path,
     display_name,
@@ -669,13 +671,24 @@ def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:
     meshes, source = target_meshes(text_param(params, "names"))
     axis = parse_axis(text_param(params, "symmetry"), "--symmetry")
     deadline = time.perf_counter() + AUDIT_SECONDS
+    inside = bool_param(params, "inside")
     audited = []
     fixes = []
+    advice = []
+    places = 0
     for shape in meshes[:MAX_MESHES]:
         if audited and time.perf_counter() > deadline:
             break
         entry = audit_one(shape, axis)
         audited.append(entry)
+        if inside and entry["tris"]:
+            name = name_alone(shape)
+            found = _inside.check(shape, name, is_deformed(shape), params.get("state") or {})
+            entry["inside"] = found.row
+            entry["issues"] = found.issues + entry["issues"]
+            places += found.places
+            if found.next:
+                advice.append(found.next)
         if entry["issues"]:
             fixes.extend(fixes_of(shape, entry["issues"]))
     result: dict[str, Any] = {
@@ -689,6 +702,10 @@ def audit_mesh(params: dict[str, Any]) -> dict[str, Any]:
             "with_issues": sum(1 for entry in audited if entry["issues"]),
         },
     }
+    if inside:
+        result["inside"] = {"places": places, "meshes": len(audited)}
     if fixes:
-        result["next"] = next_step(fixes)
+        advice.append(next_step(fixes))
+    if advice:
+        result["next"] = "; ".join(filter(None, advice))
     return result
