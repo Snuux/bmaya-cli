@@ -1017,15 +1017,17 @@ def skin_bend(args: argparse.Namespace, name: str, editing: bool) -> int:
     if args.size and not args.output:
         raise usage("--size goes with -o.", f"bmaya skin {name} --bend -o bends.png --size 2880")
     if args.over:
-        if args.save or args.against or args.output or args.poses:
+        if args.save or args.against or args.poses:
             raise usage(
-                "--over does not go with --save, --against, --poses and -o.",
+                "--over does not go with --save, --against and --poses; with -o it draws the "
+                "poses where the body comes through.",
                 f"bmaya skin {name} --bend --over {args.over}",
             )
         if not args.names:
             raise usage("--over needs the clothes named.", "bmaya skin shirt --bend --over body")
         params = {"name": name, "over": args.over, "role": args.role, "limit": args.limit}
-        return forward(args, "check_clothes", params)
+        params |= {"image": bool(args.output), "max_size": args.size}
+        return forward_image(args, "check_clothes", params)
     if args.poses and not args.output:
         raise usage(
             "--poses says what the sheet shows and goes with -o; all poses are measured anyway.",

@@ -26,11 +26,12 @@ RAMP = np.array([color_at(each / 255.0) for each in range(256)], dtype=np.float6
 
 class Painted(NamedTuple):
     """A mesh in centimeters. `shares` are the values at its points as shares of the largest one,
-    None for plain clay."""
+    None for plain clay. A `tone` under 1 makes it darker than the other meshes."""
 
     points: np.ndarray
     triangles: np.ndarray
     shares: np.ndarray | None = None
+    tone: float = 1.0
 
 
 def draw(meshes: list[Painted], view: View, size: int, scale: int) -> softrender.Canvas:
@@ -47,6 +48,8 @@ def draw(meshes: list[Painted], view: View, size: int, scale: int) -> softrender
     normals = [surfacegap.point_normals(surfacegap.Mesh(*mesh[:2])) for mesh in meshes]
     turned = _pixels.by_triangle(normals, corners)[kept][shown] @ _pixels.rotation(view)
     values = np.concatenate([corner_values(mesh) for mesh in meshes])[kept][shown]
+    dark = np.concatenate([np.full(len(mesh.triangles), mesh.tone) for mesh in meshes])
+    dark = dark[kept][shown]
 
     canvas = _pixels.nearest(spots, size)
     covered = _pixels.covered(canvas)
@@ -59,7 +62,7 @@ def draw(meshes: list[Painted], view: View, size: int, scale: int) -> softrender
         root = np.sqrt(np.clip(np.where(plain, 0.0, share), 0.0, 1.0))
         color = RAMP[np.rint(root * 255.0).astype(np.int64)]
         color[plain] = _clay.CLAY
-        tones[seen.pixels] = color * light[:, None]
+        tones[seen.pixels] = color * (light * dark[seen.triangles])[:, None]
     np.frombuffer(canvas.pixels, dtype=np.uint32)[covered] = _pixels.packed(tones[covered])
     _finish.finish(canvas, view, scale)
     return canvas

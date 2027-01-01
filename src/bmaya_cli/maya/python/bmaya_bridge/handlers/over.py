@@ -12,8 +12,9 @@ from maya import cmds
 
 from bmaya_bridge import bendcheck, bodyposes, bodyroles
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bend, _keep, _scipy
+from bmaya_bridge.handlers import _bend, _keep, _oversheet, _scipy
 from bmaya_bridge.handlers._common import (
+    bool_param,
     cm_per_unit,
     dag_path,
     display_name,
@@ -70,7 +71,7 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
     poses = bodyposes.poses_of(body)
     if not poses:
         raise _bend.no_limbs()
-    seen: dict[str, Pose] = {}
+    seen: dict[str, _oversheet.Posed] = {}
     with _bend.staged(rig, body, poses, body_cluster, body_shape) as stage:
         worn = _bend.Stage(rig, body, cluster, shape)
         skin_points, cloth_points = stage.points(), worn.points()
@@ -85,13 +86,18 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
             )
         for pose in poses:
             stage.take(pose)
-            seen[pose.name] = clothes.look(stage.points(), worn.points())
+            points = stage.points(), worn.points()
+            seen[pose.name] = _oversheet.Posed(*points, clothes.look(*points))
 
     skin = split_skin(body, body_shape, skin_points)
-    came = [row for pose, found in seen.items() for row in rows_of(skin, clothes, pose, found)]
+    came = [
+        row for pose, posed in seen.items() for row in rows_of(skin, clothes, pose, posed.found)
+    ]
     worst = worst_places(skin, clothes, came)
     at_rest = sum(map(len, clothes.at_rest))
-    folded = {pose: sum(int(part.hidden.sum()) for part in found) for pose, found in seen.items()}
+    folded = {
+        pose: sum(int(part.hidden.sum()) for part in posed.found) for pose, posed in seen.items()
+    }
     result: dict[str, Any] = {
         "name": name,
         "over": over,
@@ -100,7 +106,7 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
         "next": next_step(
             name, over, worst, at_rest, SHALLOW * clothes.size, _keep.read(cluster, shape).held
         ),
-        "worst": listing(worst, limit),
+        "worst": listing(list(map(_bend.with_degrees, worst)), limit),
         "watched": {
             "body": len(clothes.skin_under.verts),
             "cloth": len(clothes.cloth_over.verts),
@@ -121,6 +127,9 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
         )
     if body.missing:
         result["missing"] = body.missing
+    if bool_param(params, "image"):
+        longest = int_param(params, "max_size", 1920, 400, 4000)
+        result.update(_oversheet.draw(body, clothes, seen, spots_of(clothes, came, worst), longest))
     result["seconds"] = rnd(time.perf_counter() - started, 1)
     return result
 
@@ -173,6 +182,19 @@ def worst_places(skin: bendcheck.Skin, clothes: Clothes, came: list[Came]) -> li
             row["also_in"] = listing([other.pose for other in own[1:]], WORST_SHOWN)
         out.append(row)
     return sorted(out, key=lambda row: (-row["depth"], row["place"]))
+
+
+def spots_of(
+    clothes: Clothes, came: list[Came], worst: list[dict[str, Any]]
+) -> list[_oversheet.Spot]:
+    """The rows of `worst` for the picture, with what lies under the cloth that sank."""
+    rows = {(row.place, row.pose): row for row in came}
+    out = []
+    for told in worst:
+        row = rows[told["place"], told["pose"]]
+        verts = row.body or clothes.skin_by(np.array(row.cloth)).tolist()
+        out.append(_oversheet.Spot(row.place, row.pose, row.depth, np.array(verts)))
+    return out
 
 
 def some(verts: list[int]) -> dict[str, Any]:
