@@ -71,6 +71,7 @@ def test_unknown_command_is_rejected() -> None:
         (["model"], "hint: `model` is a page of the manual: `bmaya guide model`."),
         (["shot", "--style", "wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
         (["shot", "--style=wire"], "hint: styles are drawn by `bmaya views NAME --style STYLE`"),
+        (["diff", "a", "b"], "hint: two meshes: `bmaya diff A --against B`"),
         (["shot", "--fitt=crate"], "hint: did you mean `--fit`?"),
         (["views", "new", "old", "--compare"], "`bmaya views new --compare old`."),
         (["views", "new", "--compare"], "`bmaya views NAME --compare OTHER`."),
