@@ -897,9 +897,22 @@ def build_parser() -> argparse.ArgumentParser:
         "With no names it audits the selection, or every mesh when nothing is selected.\n\n"
         "--symmetry checks that every vertex has a twin mirrored across the plane through\n"
         "the mesh's pivot, and lists a few vertices that have none.\n\n"
+        "--inside finds parts of one mesh that have gone into each other: a fingertip in the\n"
+        "palm, an arm in the ribs, a lip in a lip, a shirt under the skin. Pictures hide it.\n"
+        "Hold the pose with --with or --at. `inside.worst` of a mesh has the deepest place of\n"
+        "every two parts: `parts` (joints, or pieces of the mesh), `depth`, the deepest\n"
+        "`vertex`, `at` and `out`, where it is and the nearest place where it would be out\n"
+        "again. `crease` marks the fold of a bend. What was inside before the pose stands apart\n"
+        "in `at_rest`; parts that only touch (1 mm on a person, `touch`) are not named. Each\n"
+        "mesh is held against itself only: `skin SHIRT --bend --over BODY` is for two.\n\n"
         "The reply's `next` names the command for each issue that has one, like\n"
         "`bmaya cleanup NAME`.",
-        examples("bmaya audit", "bmaya audit barrel_geo crate", "bmaya audit hero --symmetry x"),
+        examples(
+            "bmaya audit",
+            "bmaya audit barrel_geo crate",
+            "bmaya audit hero --symmetry x",
+            "bmaya audit body --inside --with index_01_l.rz=80 --with index_02_l.rz=90",
+        ),
     )
     audit.add_argument("names", nargs="*", help="mesh or group names")
     audit.add_argument(
@@ -907,6 +920,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="",
         choices=("x", "y", "z"),
         help="check mirror symmetry across this world axis",
+    )
+    audit.add_argument(
+        "--inside",
+        action="store_true",
+        help="find parts of a mesh that have gone into each other, in the pose --with holds",
     )
 
     diff = add(

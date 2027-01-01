@@ -60,7 +60,7 @@ for side, sign in (("l", 1), ("r", -1)):
 
 A foot roll: under the foot control a group at the heel, under it one at the ball, under that an empty group at the ankle. The point constraint of the IK handle and the orient constraint of the foot go to the ankle group instead of the control; `roll` below 0 turns the heel group, above 0 the ball group. The toe keeps its own control, so it stays on the ground. Find the old constraint by `cmds.nodeType(node) == "pointConstraint"`: `listRelatives(type="pointConstraint")` gives the pole vector's too, and without that one the knee flips.
 
-Then look at both ends on both sides: `bmaya views BODY --row "" --row "hand_l_ctrl.fist=10 hand_r_ctrl.fist=10" --fit hand_l,hand_r -o fist.png`, and test the limbs with the attribute held: `bmaya rig ROOT --limits --with hand_l_ctrl.fist=10`.
+Then look at both ends on both sides: `bmaya views BODY --row "" --row "hand_l_ctrl.fist=10 hand_r_ctrl.fist=10" --fit hand_l,hand_r -o fist.png`, and test the limbs with the attribute held: `bmaya rig ROOT --limits --with hand_l_ctrl.fist=10`. A fingertip inside the palm does not show in a picture: `bmaya audit BODY --inside --with hand_l_ctrl.fist=10` names it, and `next` the joint to turn less. The same goes for every hand or arm you pose.
 
 ## Before you hand a rig over
 

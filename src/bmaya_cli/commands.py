@@ -222,6 +222,8 @@ def check_echoes(command: str, params: dict[str, Any], result: dict[str, Any]) -
         missing.append("-o FILE.mp4")
     if command == "get_motion" and params["against"] and "against" not in result:
         missing.append("--against")
+    if command == "audit_mesh" and params["inside"] and "inside" not in result:
+        missing.append("--inside")
     if command == "diff_mesh" and result.get("topology_changed") and "--zone" in missing:
         missing.remove("--zone")
     if missing:
@@ -550,7 +552,11 @@ def cmd_lod(args: argparse.Namespace) -> int:
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
-    params = {"names": ",".join(args.names), "symmetry": args.symmetry}
+    params = {
+        "names": ",".join(args.names),
+        "symmetry": args.symmetry,
+        "inside": args.inside,
+    }
     return forward(args, "audit_mesh", params)
 
 
