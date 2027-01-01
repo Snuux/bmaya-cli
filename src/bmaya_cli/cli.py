@@ -2398,7 +2398,7 @@ def build_parser() -> argparse.ArgumentParser:
         "around it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
         "The faces keep their shape as far as TARGET allows: a part that grows a lot (a belly, a\n"
         "chest) gets bigger faces, not longer ones. An open border of BASE (a neck cut, a hem)\n"
-        "goes onto the border of TARGET that matches it.\n\n"
+        "goes onto the border of TARGET that matches it, corner onto corner, also in folds.\n\n"
         "A symmetric BASE on a symmetric TARGET comes out symmetric by itself. --symmetry asks\n"
         "for it on any TARGET: left and right change as one;\n"
         "BASE and the masks must be symmetric about BASE's own X axis (BASE to within a\n"
