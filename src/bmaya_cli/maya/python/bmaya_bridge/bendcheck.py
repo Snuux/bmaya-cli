@@ -50,7 +50,7 @@ ROOT = 1.25
 """An arm is this many times thicker at the shoulder than in its middle, a thigh at the hip."""
 ROLLED = {"wrist": ("forearm", "hand"), "shoulder": ("arm", "forearm")}
 """The bone that a roll wrings at a place, from joint to joint."""
-BANDS = (0.08, 0.15, 0.3)
+BANDS = (0.02, 0.08, 0.15, 0.3)
 """Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
 enough vertices, for on a coarse mesh a ring stands aslant."""
 FEWEST_IN_BAND = 6
@@ -545,14 +545,20 @@ def narrowest(
     """The share of its thickness that a limb keeps at its narrowest ring. `height` is along the
     limb, `before` and `after` are the distances from the bone; None where no ring holds enough
     vertices."""
-    bands = np.array(BANDS) * radius
-    shares = []
-    for middle in np.arange(height.min(initial=0.0), height.max(initial=0.0), bands[0]):
-        gaps = abs(height - middle)
-        ring = next((gaps < band for band in bands if (gaps < band).sum() >= FEWEST_IN_BAND), None)
-        if ring is not None and before[ring].sum() > 0.0:
-            shares.append(float(after[ring].sum() / before[ring].sum()))
-    return min(shares, default=None)
+    order = np.argsort(height)
+    height = height[order]
+    sums = [np.append(0.0, np.cumsum(away[order])) for away in (before, after)]
+    kept = np.full(len(height), np.inf)
+    left = np.ones(len(height), dtype=bool)
+    for band in np.array(BANDS) * radius:
+        start = np.searchsorted(height, height - band, "left")
+        end = np.searchsorted(height, height + band, "right")
+        was, now = (each[end] - each[start] for each in sums)
+        ring = left & (end - start >= FEWEST_IN_BAND) & (was > 0.0)
+        kept[ring] = now[ring] / was[ring]
+        left &= ~ring
+    lowest = float(kept.min(initial=np.inf))
+    return lowest if np.isfinite(lowest) else None
 
 
 def first_of(edges: np.ndarray) -> list[int]:

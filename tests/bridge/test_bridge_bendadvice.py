@@ -131,10 +131,11 @@ def test_a_hand_that_holds_the_hip_asks_for_a_new_bind() -> None:
     assert advice.flags(1.0) == "--bind"
 
 
-def test_a_flat_elbow_gets_a_half_joint() -> None:
-    advice, score = advised(body_sample.thin_elbow(BODY), "elbow_l", "volume", "elbow_140")
-    assert score > 1.2 and advice.text() == "Let a helper joint take half of the bend"
-    assert advice.flags(1.0) == "--helpers elbow"
+def test_a_flat_elbow_is_narrowed_before_it_gets_a_half_joint() -> None:
+    advice, _ = advised(body_sample.thin_elbow(BODY), "elbow_l", "volume", "elbow_140")
+    assert advice.flags(1.0) == "--fold elbow_l --width 1,1"
+    advice, score = advised(BODY, "elbow_l", "volume", "elbow_140")
+    assert score > 1.2 and advice.flags(1.0) == "--helpers elbow"
 
 
 @pytest.mark.parametrize(
@@ -146,7 +147,8 @@ def test_a_flat_elbow_gets_a_half_joint() -> None:
         ("wrist_l", "wrist_up", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.4, "fold"),
-        ("knee_l", "knee_140", 1.4, "half"),
+        ("knee_l", "knee_140", 4.4, "half"),
+        ("knee_l", "knee_140", 5.1, "fold"),
         ("hip_l", "leg_front", 1.4, ""),
         ("hip_l", "leg_side", 1.4, "shape"),
         ("hip_l", "leg_side", 0.9, ""),

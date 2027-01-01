@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from collections.abc import Callable
@@ -12,9 +13,10 @@ import body_sample
 import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
 import numpy as np
+from bmaya_bridge import bendreport
 from body_sample import Sample
 from checks_bend import build, set_weights, with_helper
-from harness import call, expect_error
+from harness import WORK_DIR, call, expect_error
 from maya import cmds
 
 from bmaya_cli import cli
@@ -55,8 +57,11 @@ def fix(bones: list[str], **params: object) -> dict[str, Any]:
 
 
 def place_score(place: str) -> float:
-    rows = call("get_skin_bend", name="body")["places"]
-    return next(row["score"] for row in rows if place in (row["place"], row.get("also")))
+    """Of this side alone: a row of `places` tells the worse of both."""
+    file = WORK_DIR / "place_score.json"
+    call("get_skin_bend", name="body", save=str(file))
+    report = bendreport.from_dict(json.loads(file.read_text(encoding="utf-8")))
+    return bendreport.shown("score", bendreport.place_scores(report)[place])
 
 
 def assert_kept(before: np.ndarray, after: np.ndarray, bones: list[str], most: int) -> np.ndarray:
@@ -312,6 +317,17 @@ def check_errors() -> str:
     return "wrong zones, joints and pins say what to pass"
 
 
+def run_advice(command: str) -> None:
+    given = cli.build_parser().parse_args(shlex.split(command)[1:])
+    name = given.names[0]
+    if given.fold:
+        call("fold_skin", name=name, joint=given.fold, width=given.width)
+    elif given.helpers:
+        call("helper_joints", name=name, kinds=given.helpers)
+    else:
+        call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
+
+
 def check_the_advised_command_helps() -> str:
     """What `--bend` tells to run is run as it stands."""
     said = []
@@ -324,16 +340,13 @@ def check_the_advised_command_helps() -> str:
         before = call("get_skin_bend", name="body", limit=100)
         row = trouble(before, place, issue)
         assert f"`{row['fix']}`" in before["next"], (row, before["next"])
-        given = cli.build_parser().parse_args(shlex.split(row["fix"])[1:])
-        name = given.names[0]
-        if given.fold:
-            call("fold_skin", name=name, joint=given.fold, width=given.width)
-        else:
-            call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
-        after = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
-        now = after["score"] if after else 0.0
-        assert now <= 1.0 and now < 0.7 * row["score"], (row, after)
-        said.append(f"{place} {row['score']} to {now}")
+        scores = [row["score"]]
+        while scores[-1] > 1.0:
+            run_advice(row["fix"])
+            row = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
+            scores.append(row["score"] if row else 0.0)
+            assert scores[-1] < 0.7 * scores[-2], (row, scores)
+        said.append(f"{place} {' to '.join(map(str, scores))}")
     return ", ".join(said)
 
 

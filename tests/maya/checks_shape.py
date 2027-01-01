@@ -201,7 +201,7 @@ def check_shape_over_helper_joints() -> str:
     moved = np.linalg.norm(bent(136) - before_shape(136), axis=1).max()
     assert abs(moved - found["max_move"]) < 0.05 * found["max_move"], (moved, found["max_move"])
 
-    elbow = shape("elbow_l=elbow_140")
+    elbow = shape("elbow_l=elbow_90")
     assert_kept_poses(elbow)
     gaps = elbow["in_pose"]["from_elastic"]
     assert gaps["now"] < gaps["was"], elbow["in_pose"]

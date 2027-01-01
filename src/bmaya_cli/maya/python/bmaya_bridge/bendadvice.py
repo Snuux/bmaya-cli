@@ -26,6 +26,10 @@ SPREAD = 0.25
 """With so much of the skin round a zone held from afar too, `--fix` has nothing good to take."""
 FOLDED = 1.2
 """The same for a wrist or an ankle after `--fold` with WIDTH."""
+COLLAPSED = 5.0
+"""An elbow or a knee past this score is blended half and half far up both bones. A helper there
+folds it sharply, so the passage is narrowed first; the worst bends of finished skins and of
+`--bind` come to 4.3."""
 WIDTH = "1,1"
 USUAL = 1.0
 """A joint more in the game is worth it only for what is worse than on hand-made skins."""
@@ -323,6 +327,8 @@ def cause_of(
             bone, _ = TWISTED.get(part, ("", 0.0))
             return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
         if part in DEEP:
+            if score > COLLAPSED:
+                return "wide bend"
             if score > USUAL and place in missing:
                 return "thin bend"
         elif part in BENDS:
