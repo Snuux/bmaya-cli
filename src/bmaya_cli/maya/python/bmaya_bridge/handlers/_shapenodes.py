@@ -79,6 +79,12 @@ def made_shapes(shape: str) -> list[Made]:
     return found
 
 
+def shapes_to_carry(body: str, clothes: str) -> bool:
+    """Whether a pose shape pushes the skin of `body` out and the clothes over it lack it."""
+    worn = {name for node, _ in blend_shapes(clothes, clothes) for _, name in targets_of(node)}
+    return any(made.name not in worn for made in made_shapes(body))
+
+
 def offsets_of(made: Made, count: int) -> np.ndarray:
     return np.array(read_deltas(made.node, made.index, count, made.geometry))
 

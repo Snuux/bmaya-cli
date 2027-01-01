@@ -231,6 +231,23 @@ def check_clothes_over() -> str:
     )
 
 
+def check_clothes_take_the_shapes() -> str:
+    points, left = dress()
+    call("shape_skin", name="body", shape="knee_l=knee_140")
+    carry = "bmaya transfer body suit --follow"
+    sewn = call("edit_skin", name=SUIT, copy_from="body")
+    assert carry in sewn["next"], sewn
+    knee = left & (np.abs(points[:, 1] - 45.0) < 5.0)
+    spoil(sewn["bound"], points, knee, "thigh_l")
+    bare = over()
+    assert not bare["ok"] and carry in bare["next"], bare
+
+    call("transfer_shapes", name="body", to=SUIT, follow=True)
+    dressed = over()
+    assert not dressed["ok"] and carry not in dressed["next"], dressed
+    return "named while the clothes lack the shape of the knee"
+
+
 def check_clothes_in_one_mesh() -> str:
     sample = body_sample.body()
     build(sample)
@@ -255,4 +272,5 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("clothes_replay", check_clothes_replay),
     ("check_clothes", check_clothes_over),
     ("bind_clothes", check_clothes_in_one_mesh),
+    ("clothes take shapes", check_clothes_take_the_shapes),
 ]

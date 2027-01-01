@@ -12,7 +12,7 @@ from maya import cmds
 
 from bmaya_bridge import bendcheck, bodyposes, bodyroles
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _bend, _keep, _oversheet, _scipy
+from bmaya_bridge.handlers import _bend, _keep, _oversheet, _scipy, _shapenodes
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -103,7 +103,9 @@ def check_clothes(params: dict[str, Any]) -> dict[str, Any]:
         "over": over,
         "ok": not worst,
         "issues": issues_of(over, name, worst, at_rest),
-        "next": next_step(
+        "next": carry_shapes(name, over)
+        if worst and _shapenodes.shapes_to_carry(body_shape, shape)
+        else next_step(
             name, over, worst, at_rest, SHALLOW * clothes.size, _keep.read(cluster, shape).held
         ),
         "worst": listing(list(map(_bend.with_degrees, worst)), limit),
@@ -215,6 +217,13 @@ def issues_of(over: str, name: str, worst: list[dict[str, Any]], at_rest: int) -
             f"{at_rest} vertices are through at rest already; `worst` leaves them out (`at_rest`)."
         )
     return out
+
+
+def carry_shapes(name: str, over: str) -> str:
+    return (
+        f"{over} has shapes for its poses and {name} has not: `bmaya transfer {over} {name} "
+        "--follow` gives them to it, driven by those of the body. Then run this again."
+    )
 
 
 def next_step(
