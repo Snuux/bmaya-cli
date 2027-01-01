@@ -1615,7 +1615,8 @@ def build_parser() -> argparse.ArgumentParser:
         "                     lists them all\n"
         "  --over BODY        the mesh is clothes: where BODY comes through them in these\n"
         "                     poses. `worst` has the place, pose, depth and the vertices of\n"
-        "                     both; what is through at rest is counted apart (`at_rest`)\n\n"
+        "                     both; what is through at rest is counted apart (`at_rest`).\n"
+        "                     -o draws body and clothes in those poses, whole and close by\n\n"
         "--fix ZONE gives a bad place new weights, which go on smoothly from the skin round\n"
         "it. You say which joints may pull it; no other gets weight there, and nothing\n"
         "outside the zone changes. The reply compares the extreme poses before and after\n"
@@ -1681,7 +1682,9 @@ def build_parser() -> argparse.ArgumentParser:
         "                     arm and thigh that share out the roll. Without a word these\n"
         "                     three. hip, shoulder: only when named, they gain little and can\n"
         "                     sharpen the crease. A bend that keeps all of its volume gets\n"
-        "                     none (`skipped`). --bend says which kinds a body needs\n"
+        "                     none (`skipped`). --bend says which kinds a body needs.\n"
+        "                     wrist: the twist joints of the forearms alone, for hands that\n"
+        "                     turn over. elbow_l, wrist_r: one side alone\n"
         "  --helpers off      takes them out; the skin gets back the weights it had",
         examples(
             "bmaya skin",
@@ -1697,6 +1700,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body_new --copy-from body --prune --max 4",
             "bmaya skin jacket --copy-from body --hard vtx:812,1040",
             "bmaya skin jacket --bend --over body",
+            "bmaya skin jacket --bend --over body -o over.png",
             "bmaya skin body --mirror +x",
             "bmaya skin hand_r --rebind               # this pose is the bind pose now",
             "bmaya skin body shirt --rebind --keep-shape",
@@ -1714,6 +1718,7 @@ def build_parser() -> argparse.ArgumentParser:
             "bmaya skin body_new --replay body       # the steps and hand work of body",
             "bmaya skin body --helpers",
             "bmaya skin body --helpers twist",
+            "bmaya skin body --helpers wrist          # hands that turn over",
             "bmaya skin body --helpers off",
         ),
     )
@@ -1825,7 +1830,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         default="",
         metavar="FILE",
-        help="with --bend: a sheet of the worst troubles; with --check: the worst joint",
+        help="with --bend: a sheet of the worst troubles, with --over where the body comes "
+        "through; with --check: the worst joint",
     )
     skin.add_argument(
         "--size",
@@ -1840,7 +1846,7 @@ def build_parser() -> argparse.ArgumentParser:
         const="elbow,knee,twist",
         default="",
         metavar="KINDS",
-        help="add joints for elbow, knee, twist (without a word), hip, shoulder, or off",
+        help="add joints for elbow, knee, twist (without a word), wrist, hip, shoulder, or off",
     )
     skin.add_argument(
         "--fix", default="", metavar="ZONE", help="new weights for a place: shoulder_l:under"

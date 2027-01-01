@@ -6,27 +6,27 @@
 2. **Bind** in the rest pose: `bmaya skin body --bind hips`. Not `cmds.skinCluster`: it gives skin to the closest bone, so a hand at the hip takes the hip along.
 3. **Look at the extreme poses.** `bmaya skin body --bend --save before.json -o bends.png` takes about 30 poses and puts the scene back. Open the picture: the poses that hurt most, or, when nothing is over 1.5, the deepest ones. `--poses fist,leg_front` with `-o` draws the poses you name, up to 4: do not pose the joints yourself. Score 1 is usual for skins made by hand: up to 1.5 leave a place alone, 2 is seen in the game.
 4. **Mend the worst place** over 1.5 with the `fix` of its row; a row with `also` is on both sides, add `--mirror x`. A `fix` with `--bind` gives the whole mesh new weights but for hand work, so take it first. Read `poses.verdict`: at WORSE, `bmaya undo` and take the next row. One place at a time, then `bmaya skin body --bend --against before.json -o bends.png` again. Stop when nothing is over 1.5. One side good and the other not: `--mirror +x --max 4` copies the good half. What is left after a pass over the rows is not the weights: steps 5 and 6.
-5. **Helper joints** when the weights are done and `--bend` names kinds in `helpers`: `bmaya skin body --helpers elbow,knee,twist`. Each is a joint more in the game, so ask first. Compare `bends.png` before and after: a better number can look worse; `--helpers off` takes them out.
+5. **Helper joints** when the weights are done. Two questions. Do the hands turn over in the game (gestures, weapons, climbing)? Then `bmaya skin body --helpers wrist`, even when every score is fine: `--bend` rolls a hand by 80 degrees only, and past that a wrist without twist joints wrings thin like a cloth. Is an elbow, a knee or a rolled limb still flat with good weights? `helpers` in the reply of `--bend` names the kinds; no such field: none is needed for the poses. All at once: `--helpers elbow,knee,twist`. Each is a joint more in the game, so ask first. Compare `bends.png` before and after: a better number can look worse; `--helpers off` takes them out.
 6. **Shapes** for a form that is wrong in one pose, last, when the weights and the joints are done: `bmaya skin body --shape elbow_l --mirror x` makes a blend shape that comes in with the bend and is zero at rest; `hip_l=squat` or `knee_l=110` names the pose, else it takes the worst one. A refusal says what stands in the way: too few edge loops (step 1) or torn skin (step 4). Look at it with `bmaya skin body --bend --poses elbow_140 -o bends.png`; `bmaya undo` takes it back. When weights or helpers change later, `bmaya skin body` calls it `stale`: the same call makes it anew.
-7. **Clothes** when the body is done: `bmaya skin shirt --copy-from body`, then `bmaya skin shirt --bend --over body`: where the body comes through. Clothes in one mesh with the whole body are bound with it.
+7. **Clothes** when the body is done: `bmaya skin shirt --copy-from body`, then `bmaya skin shirt --bend --over body -o over.png`: where the body comes through, drawn in those poses. Clothes in one mesh with the whole body are bound with it.
 8. **Hand over.** `bmaya diff body` against the mark of step 1 must say `moved: 0`: the shape at rest is as it was. `bmaya skin body` must have no `issues` (influences, sums, vertices without weight). Save the scene: the skin keeps its `steps` in it, and hand work is told apart later. Tell the user what is still over 1.5 and what they painted that you kept.
 
 A skin that came to you goes the same way without step 2. Begin with `bmaya skin body`: `by_hand` says whether an artist painted it. `--mend` refuses joints that a mesh hangs on already, and says how to go on.
 
 ## By place
 
-Joint names here are examples. The options go after `bmaya skin body`; `--fix PLACE:SIDE` without `--bones` lists who holds the skin there.
+Joint names here are examples. The options go after `bmaya skin body`. `--fix` needs `--bones`: the joints of the place, twist joints too when there are any. Without it the command changes nothing and lists who holds the skin there.
 
 | Place | Who holds it | Usual fault | What mends it |
 |---|---|---|---|
-| shoulder | clavicle and upper arm, half each over the joint | the arm holds the top alone: a dent or a step when it goes up | `--fix shoulder_l:over`, or `front`, `back` |
+| shoulder | clavicle and upper arm, half each over the joint | the arm holds the top alone: a dent or a step when it goes up | `--fix shoulder_l:over --bones clavicle_l,upperarm_l`, or `front`, `back` |
 | armpit | clavicle and chest together more than the arm | a web or a spike from arm to ribs with the arm up | `--fix shoulder_l:under --bones upperarm_l,clavicle_l,spine_03` |
 | elbow | its two bones, half each on the joint | thin when it folds: the passage is too wide | `--fold elbow_l --width 1,1` |
-| wrist | forearm and hand, no finger | a crease, skin wrung by a roll | `--fix wrist_l:inner`, the side the reply names; thin: `--fold` |
-| hip, groin | pelvis two thirds in front and behind; between the legs both thighs alike | a sharp crease in front; a thigh pulls the belly or the other leg | `--fix hip_l:front`; between the legs `--fix hip_l:inner+hip_r:inner` |
+| wrist | forearm and hand, no finger | a crease, skin wrung by a roll | `--fix wrist_l:inner --bones lowerarm_l,hand_l`, the side the reply names; thin: `--fold wrist_l --width 1,1`; wrung: `--helpers wrist` |
+| hip, groin | pelvis two thirds in front and behind; between the legs both thighs alike | a sharp crease in front; a thigh pulls the belly or the other leg | `--fix hip_l:front --bones pelvis,thigh_l`; the inner sides `--fix hip_l:inner+hip_r:inner --bones pelvis,thigh_l,thigh_r`. A bulge `under` with the leg at the side: no `--fix` mends it, `--shape hip_l=leg_side` may, else leave it |
 | knee | its two bones, half each on the joint | the other thigh pulls the inner side; thin | `--fix knee_l:inner --bones thigh_l,calf_l`; `--fold knee_l --width 1,1` |
-| foot | shin to the ankle, foot with the heel, toe from the ball on | a tear in front with the foot down: the passage is too narrow | `--fix ankle_l:front` |
-| neck | the head alone above the jaw; at the base the chest with a little clavicle | the neck holds the skull: the nape swells with the head back | the `fix` of the reply (`vtx:... --bones head`); the base: `--fix neck:front` |
+| foot | shin to the ankle, foot with the heel, toe from the ball on | a tear in front with the foot down: the passage is too narrow | `--fix ankle_l:front --bones calf_l,foot_l` |
+| neck | the head alone above the jaw; at the base the chest with a little clavicle | the neck holds the skull: the nape swells with the head back | the `fix` of the reply (`vtx:... --bones head`); the base: `--fix neck:front --bones spine_03,neck_01` |
 | fingers | each finger its own bones; the palm the hand | a neighbour pulls: the fist swells | the `fix` of the reply (`vtx:... --bones` its own) |
 | trunk | spine and pelvis, nothing of an arm | an arm at rest beside it takes it along | `--bind` |
 
@@ -35,11 +35,11 @@ Joint names here are examples. The options go after `bmaya skin body`; `--fix PL
 | You see | It is | Do |
 |---|---|---|
 | skin moves with a bone that is not its own | weights | `--fix` with the right `--bones`; in many places at once `--bind` |
-| a tear or a step between the two bones of a joint | weights, passage too narrow | `--fix PLACE:SIDE` |
+| a tear or a step between the two bones of a joint | weights, passage too narrow | `--fix PLACE:SIDE --bones` the two |
 | an elbow, knee, wrist or ankle gets thin | weights, passage too wide | `--fold PLACE --width 1,1` |
 | it is still flat past 90 degrees | a helper joint that takes half the bend | step 5 |
 | a deep bend creases or cuts into itself | a shape for that pose | step 6 |
-| the forearm, arm or thigh wrings when it rolls | twist joints | step 5 |
+| the wrist, arm or thigh wrings when it rolls | twist joints | step 5 |
 | hip or shoulder flat in one pose, a kneecap or a muscle of wrong form, two poses that want opposite weights | a shape for that pose | step 6 |
 | the limb slides sideways in every pose | the joint | step 1 |
 
@@ -48,7 +48,7 @@ Joint names here are examples. The options go after `bmaya skin body`; `--fix PL
 - `--bind`: `outside` joints have no flesh round them, `helpers` stand on or along another joint, `ends` are tips; these get no weight and that is right. `idle` joints should have got some: look at them. `--skip weapon_r,eye_l` keeps joints inside the body from taking flesh, `--max 8` allows more influences than 4. On a skinned mesh it makes all weights anew but for hand work; leave ROOT out there.
 - `--fix ZONE --bones A,B --grow 6`: you say which joints may pull, it carries the weights in from the skin round the zone. So that skin must be good and the zone must cover the damage, not much more. Zones are places, `vtx:0:20,45`, `selection`, `near:JOINT:RADIUS`, joined with `+`. `--mirror x` does the other side too, `--pin` keeps vertices. It gives no volume back: that is `--fold`, `--bind` or `--helpers`.
 - `--fold knee_l --width 1.2,0.8`: how far the passage reaches up and down, in radii of the limb. Thin or bulging: narrower. Crease or tear: wider. `--inside` is the side that folds in, `--shift 0.3` moves the middle down. Without numbers it tells the passage of now.
-- `--helpers`: `elbow` and `knee` take half of the bend and share the skin on its outer side; `twist` puts two joints along each forearm, upper arm and thigh. `hip` and `shoulder` only when named: they gain little and can sharpen the crease, and they do not mend a groin that is bound badly. Orient the skeleton first. They follow by themselves, with controls, IK or keys: do not key them, an export bakes them. `--helpers off` gives the skin its weights back, but for what was painted since.
+- `--helpers`: `elbow` and `knee` take half of the bend and share the skin on its outer side; `twist` puts two joints along each forearm, upper arm and thigh, `wrist` only along the forearms; `elbow_l` or `wrist_r` is one side alone. `hip` and `shoulder` only when named: they gain little and can sharpen the crease, and they do not mend a groin that is bound badly. Orient the skeleton first. They follow by themselves, with controls, IK or keys: do not key them, an export bakes them. `--helpers off` gives the skin its weights back, but for what was painted since.
 - `--copy-from body` on clothes takes the skin that is near and looks the same way, so a trouser leg takes none of the other leg; where the cloth stands off the weights go on along it. Buttons and buckles move as one: `hard` lists them, `--hard vtx:812,1040` names them by a vertex each, `--hard none`, `--hard all` for armour.
 - `--bend --over body`: `worst` has the place, pose, depth and vertices of both meshes. What is through `at_rest` push out first. Then `next` says whether the cloth lies too close or its weights are off. Skin that clothes always cover is best deleted in the game copy of the body.
 - `--bend`: `n` in `worst` is the number on the picture. A joint in `joints.missing` is named by hand: `--role hand_l=joint15`. `within_usual` counts changes that do not matter.
