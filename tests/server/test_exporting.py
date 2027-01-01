@@ -123,7 +123,9 @@ def test_an_older_bridge_and_an_unreadable_file_still_report(
     code, out, _ = export(
         home, make_bridge, capsys, exporter("crate.fbx", None), str(tmp_path / "c.fbx")
     )
-    assert code == 0 and out["issues"]["total"] == 0
+    assert code == 0
+    # The crate names a texture that is on disk only where the fixtures were made.
+    assert all("textures not found" in issue for issue in out["issues"]["items"])
     assert out["written"]["items"][0]["meshes"] == 1
     code, out, _ = export(
         home, make_bridge, capsys, exporter("crate_ascii.fbx", WALKER), str(tmp_path / "t.fbx")
