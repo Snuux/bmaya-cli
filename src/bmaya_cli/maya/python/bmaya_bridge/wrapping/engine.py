@@ -25,6 +25,7 @@ from bmaya_bridge.wrapping.partplace import placed
 from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.surface import Surface, prepare_target, without_specks
+from bmaya_bridge.wrapping.tied import Tied, tied
 from bmaya_bridge.wrapping.turnups import outer
 
 SHOWN = 8
@@ -199,6 +200,10 @@ def run(
     if marks is not None:
         moved = placement.fit.transform.apply(marks.targets)
         marks = Marks(marks.corners, marks.weights, moved)
+    seams = tied(base, placement.target, marks)
+    if seams is not None:
+        base, marks = seams.net, seams.marks(marks)
+        lines, masks = seams.lines(lines), seams.masks(masks)
 
     def shown(mesh: Mesh) -> Surface:
         return Surface(mesh) if morph else outer(Surface(mesh))
@@ -231,7 +236,8 @@ def run(
         extra["held_vertices"] = int((laid.held == 1).sum())
         extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
     seconds = time.perf_counter() - started
-    return Result(laid.points, placement, quality, seconds, extra, laid.held)
+    result = Result(laid.points, placement, quality, seconds, extra, laid.held)
+    return result if seams is None else _opened(result, seams)
 
 
 def _measured(
@@ -245,6 +251,27 @@ def _measured(
         free |= masks.free
     pulled = ~free & (laid.held == 0)
     return free, measure(base, laid.points, surface, marks, pulled)
+
+
+def _opened(result: Result, seams: Tied) -> Result:
+    """`result` for the base as it was given, its seams two borders again at one place."""
+    quality = result.quality
+    whole = replace(
+        quality,
+        problems=seams.named(quality.problems),
+        distances=quality.distances[seams.into],
+        spoiled=quality.spoiled[seams.into],
+        inner=quality.inner[seams.into],
+    )
+    extra = dict(result.extra)
+    extra["tied_vertices"] = len(seams.into) - len(seams.first)
+    if "riding" in extra:
+        rows = [
+            {**row, "vertex": int(seams.first[row["vertex"]])} for row in extra["riding"]["parts"]
+        ]
+        extra["riding"] = {**extra["riding"], "parts": rows}
+    points, held = result.points[seams.into], result.held[seams.into]
+    return replace(result, points=points, quality=whole, extra=extra, held=held)
 
 
 def grown_together(masks: Masks, between: Index, fingers: Index, count: int) -> Masks:
