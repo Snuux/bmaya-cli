@@ -33,6 +33,9 @@ MOVED = 1e-3
 END_SIZE, END_TURN = 0.03, 5.0
 """A cut end that came out bigger or smaller by this share, or turned by so many degrees, says that
 the height was no measure of the size."""
+RESIZED, ON_IT = 0.01, 0.01
+"""A target sized by more than this share was changed; a vertex of BASE lies on it when it is this
+near, in diagonals of BASE."""
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 INDICES = re.compile(r"\[(-?\d+)(?::(-?\d+))?\]$")
 
@@ -281,7 +284,8 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     where = _wrapadvice.stands(summary, pair + placing(params))
     end_held = masks is not None and masks.keep is not None and holds_ends(base_mesh, masks.keep)
     head = any(kind_of(name) == "face" for name in [*summary.get("found", []), *pairs.base])
-    doubt = place_doubt(summary["fit"], pair, end_held, head)
+    stood = not placing(params) and stood_there(base_mesh, target_mesh, result)
+    doubt = place_doubt(summary["fit"], pair, end_held, head, stood)
     summary["hint"] = f"{doubt}{next_step(summary, image)} {where}".rstrip()
     try:
         if image:
@@ -351,9 +355,26 @@ def holds_ends(base: Mesh, keep: NDArray[np.bool_]) -> bool:
     return bool(ends.any() and keep[ends].mean() > 0.5)
 
 
-def place_doubt(fit: dict[str, Any], pair: str, end_held: bool = False, head: bool = False) -> str:
+def stood_there(base: Mesh, target: Mesh, result: Result) -> bool:
+    """Whether the target was made bigger or smaller though it stood right already: as much of the
+    base lay on it in the scene as where it was brought."""
+    from bmaya_bridge.wrapping.surface import Surface
+
+    if abs(result.placement.fit.transform.scale - 1.0) < RESIZED:
+        return False
+    near = ON_IT * base.diagonal
+    before, after = (
+        float((Surface(mesh).closest(base.points).distances < near).mean())
+        for mesh in (target, result.placement.target)
+    )
+    return before >= max(after, 0.5)
+
+
+def place_doubt(
+    fit: dict[str, Any], pair: str, end_held: bool = False, head: bool = False, stood: bool = False
+) -> str:
     """What to do when the target could as well lie another way, or "". Necks lean differently from
-    `head` to head, so their turn says nothing."""
+    `head` to head, so their turn says nothing. `stood` says that it was sized for nothing."""
     places = fit.get("candidates", [])
     if places:
         return (
@@ -361,6 +382,11 @@ def place_doubt(fit: dict[str, Any], pair: str, end_held: bool = False, head: bo
             "world space, the nearest vertex of TARGET, misfit; the first was taken). Say which "
             f"one: --onto with the faces of the right part, or set a point there (bmaya wrap "
             f"{pair} --points). "
+        )
+    if stood:
+        return (
+            f"TARGET stood at BASE already and was sized {fit['scale']:.3g} times to BASE's "
+            "height: --in-place keeps TARGET where it is. "
         )
     if fit["ambiguous_facing"]:
         return "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
