@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
-from bmaya_bridge import bendlayout, bendreport, bendview
+from bmaya_bridge import bendlayout, bendreport, bendview, bodyposes
 from bmaya_bridge.bendadvice import Advice
 from bmaya_bridge.bendlayout import Card, Places
 from bmaya_bridge.bendview import Bone, Close, Figure, Shot, Stage
@@ -198,7 +198,7 @@ def draw_captions(board: Board, area: Rect, drawn: Drawn, lines: list[float]) ->
     """The names of the poses under the bodies, clear of the lines that go up there."""
     _, places = figure_places(area, drawn)
     for figure, place in zip(drawn.figures, places, strict=True):
-        text = figure.stage.pose
+        text = bodyposes.with_degrees(figure.stage.pose)
         half = board.width(text, TITLE_SIZE, True) / 2.0 + 8.0
         x = (place.caption.left + place.caption.right) / 2.0
         for line in lines:

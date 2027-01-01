@@ -12,7 +12,7 @@ from unittest import mock
 
 import body_sample
 import numpy as np
-from bmaya_bridge import bendreport
+from bmaya_bridge import bendreport, bodyposes
 from bmaya_bridge.handlers import _bendstage, _board
 from bmaya_bridge.motionlayout import HEIGHT, WIDTH, fixed
 from checks_bend import bend, build, set_weights
@@ -99,7 +99,14 @@ def check_the_sheet_says_the_same() -> str:
     assert pictured[0] == 1 and set(pictured) <= {row["n"] for row in rows}, pictured
     assert {row["pose"] for row in drawn} <= {row["pose"] for row in rows}, drawn
     bad = sum(row["score"] > bendreport.HOLDS for row in rows)
-    assert any(text.startswith(f"{bad} trouble") for text in texts), (bad, texts[:6])
+    listed = sum(row["score"] > 1.0 for row in rows)
+    badge = next(text for text in texts if "usual" in text and "trouble" in text)
+    assert badge.startswith(f"{listed} trouble"), (listed, badge)
+    assert bad == listed or f"{bad} of them over 1.5" in badge, (bad, badge)
+    turns = [row for row in rows if row["pose"] in bodyposes.TURNS]
+    assert turns and all(row["degrees"] for row in turns), rows
+    listed = [row for row in turns if _bendstage.words(row) in texts]
+    assert listed and all(f"{row['pose']} {row['degrees']}°" in texts for row in listed), listed
     for row in rows:
         assert ("advice" in row) == (row["score"] > 1.0), row
         assert "advice" in row or "fix" not in row, row
