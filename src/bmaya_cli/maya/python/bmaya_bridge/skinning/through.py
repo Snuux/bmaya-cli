@@ -38,8 +38,8 @@ STRAIGHT = 0.5
 """The other surface has to be along the normal, not off to the side past a hem."""
 
 BEHIND = 3.0
-"""Cloth is right behind the skin that came through it, within this many depths: skin that slid out
-past a thick collar has none there."""
+"""By a hem, cloth is right behind the skin that came through it, within this many depths: skin that
+slid out past a thick collar has none there."""
 
 
 class Watched(NamedTuple):
@@ -90,6 +90,10 @@ class Clothes:
         self.whole = cloth.triangles + len(body.points)
         self.hem = on_open_edges(self.cloth)
         self.rim = on_open_edges(self.body)
+        self.by_hem = np.zeros(len(self.cloth.points), bool)
+        if self.hem.any():
+            to_hem = cKDTree(self.cloth.points[self.hem]).query(self.cloth.points)[0]
+            self.by_hem = to_hem < worn.THICK * self.size
 
         self.under = under
         self.skin_under = self.watch_skin()
@@ -143,14 +147,17 @@ class Clothes:
         asked = np.c_[places[verts], far * normals[verts]]
         count = min(PATCH, len(ends))
         patches = tree.query(asked, k=count)[1].reshape(len(verts), count)
-        rest = self.depths(points[verts], patches, other, way)
+        rest, _ = self.depths(points[verts], patches, other, way)
         over = np.isfinite(rest)
         return Watched(verts[over], patches[over], rest[over])
 
-    def depths(self, points: Points, patches: Index, other: Mesh, way: float) -> worn.Values:
-        """How far each point is on the wrong side of its patch, less than 0 on the right one."""
+    def depths(
+        self, points: Points, patches: Index, other: Mesh, way: float
+    ) -> tuple[worn.Values, Index]:
+        """How far each point is on the wrong side of its patch, less than 0 on the right one, and
+        the vertex of the patch nearest to it."""
         if not len(patches):
-            return np.zeros(0)
+            return np.zeros(0), np.zeros(0, np.int64)
         apart = other.points[other.triangles].mean(axis=1)[patches] - points[:, None]
         wide = min(CLOSE, patches.shape[1])
         order = np.einsum("nkx,nkx->nk", apart, apart).argpartition(wide - 1, axis=1)
@@ -169,7 +176,8 @@ class Clothes:
         edge = self.hem if way > 0.0 else self.rim
         past = (shares[nearest] * edge[triangles[nearest]]).sum(axis=1) > 0.99
         aside = np.abs(height) < STRAIGHT * gaps[nearest]
-        return np.where(past | aside, -np.inf, height)
+        vertex = triangles[nearest, shares[nearest].argmax(axis=1)]
+        return np.where(past | aside, -np.inf, height), vertex
 
     def look(self, skin: Points, cloth: Points, news: bool = True) -> Pose:
         """What comes through in a pose; without `news` what was through at rest counts too."""
@@ -188,7 +196,7 @@ class Clothes:
         self, watched: Watched, pair: tuple[Mesh, Mesh], way: float, news: bool, every: Sight
     ) -> Seen:
         own, other = pair
-        deep = self.depths(own.points[watched.verts], watched.patches, other, way)
+        deep, nearest = self.depths(own.points[watched.verts], watched.patches, other, way)
         came = deep > self.least
         if news:
             came &= watched.rest <= self.least
@@ -196,6 +204,7 @@ class Clothes:
         normals = vertex_normals(own)[verts]
         if way > 0.0:
             behind = crossed(other, own.points[verts], -BEHIND * deep[:, None] * normals)
+            behind |= ~self.by_hem[nearest[came]]
             verts, deep, normals = verts[behind], deep[behind], normals[behind]
         if not len(verts):
             return Seen(verts, deep, np.zeros(0, bool))
