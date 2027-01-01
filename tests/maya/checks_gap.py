@@ -104,7 +104,7 @@ def check_place_inside_a_long_face() -> str:
     plank = {"width": 120, "height": 20, "axis": (0, 1, 0), "constructionHistory": False}
     cmds.polyPlane(name="plank", subdivisionsX=1, subdivisionsY=2, **plank)
     cmds.polyPlane(name="dented", subdivisionsX=60, subdivisionsY=10, **plank)
-    middle = "dented.vtx[{}]".format(61 * 3 + 30)
+    middle = f"dented.vtx[{61 * 3 + 30}]"
     cmds.move(0, 2, 0, middle, relative=True)
     found = call("diff_mesh", name="plank", against="dented")
     first = found["worst"]["items"][0]
