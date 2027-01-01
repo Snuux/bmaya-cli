@@ -362,12 +362,14 @@ class _Builder(_Tree):
 
         way = start - at[above]
         way /= np.linalg.norm(way)
-        if self.ends_limb(joint, helpers):
-            way = self.onward(start, way)
         ahead = self.flesh_ahead(start, way)
+        only_marks = not kids and ahead < STUB_LENGTH * self.radius_along(at[above], start)
+        if self.ends_limb(joint, helpers) and not only_marks:
+            way = self.onward(start, way)
+            ahead = self.flesh_ahead(start, way)
         tip = Bone(start, start + ahead * way, True)
         if not kids:
-            return [tip], ahead < STUB_LENGTH * self.radius_along(at[above], start)
+            return [tip], only_marks
         turns = [(at[kid] - start) @ way / np.linalg.norm(at[kid] - start) for kid in kids]
         ends_here = max(turns) < STRAIGHT_ON and not self.passed_by(joint, above, way, helpers)
         radius = float(self.radius_at(start[None])[0])

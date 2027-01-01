@@ -96,6 +96,7 @@ def test_a_joint_at_the_tip_is_an_end_and_one_beside_the_body_is_outside() -> No
     holding = held({**LIMB, "tip": ("lower", (3.9, 0, 0)), "strap": ("upper", (1, 2, 0))})
 
     assert holding.ends == ["tip"]
+    assert held({**LIMB, "tip": ("lower", (3.9, 0.3, 0))}).ends == ["tip"], "beside the middle"
     assert holding.outside == ["strap"]
     assert carried(holding, 1)
 

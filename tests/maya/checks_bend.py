@@ -308,8 +308,7 @@ def check_next_tells_what_a_bind_replaces() -> str:
     assert "--bind` gives every vertex new weights, one painted by hand too" in foreign, foreign
     assert "ask the user" in foreign, foreign
 
-    joints = [name for name in sample.names if cmds.objExists(name)]
-    call("bind_skin", name="body", root=joints[0])
+    call("edit_skin", name="body", prune=0.001)
     painted = [int(vertex) for vertex in np.flatnonzero(waist)]
     set_weights(held, by_hand=True)
     known = bend(save=file)["next"]
