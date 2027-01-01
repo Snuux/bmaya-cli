@@ -6,7 +6,7 @@ import numpy as np
 from bmaya_bridge.skinning.bones import Holding, Skeleton, hold, stood_in, vacancies
 from bmaya_bridge.skinning.volume import Volume
 
-from skinning.test_volume import box, cubes
+from skinning.test_volume import box, cubes, together
 
 LIMB = {
     "upper": ("", (0.3, 0, 0)),
@@ -203,3 +203,19 @@ def test_a_bone_runs_through_an_offset_joint() -> None:
 
     assert found.helpers == ["offset"]
     np.testing.assert_array_equal(found.owner, np.where(owner > 0, owner + 1, owner))
+
+
+def test_a_toe_joint_holds_every_toe_though_the_ankle_points_it_into_the_floor() -> None:
+    toes = [box((4, 0, z), (6, 0.8, z + 0.6)) for z in (0, 1.1, 2.2)]
+    foot = cubes(together(box((0, 0, 0), (4.1, 0.8, 2.8)), *toes))
+    joints = {
+        "calf": ("", (0.3, 4, 1.4)),
+        "ankle": ("calf", (0.5, 0.7, 1.4)),
+        "ball": ("ankle", (3.6, 0.3, 1.4)),
+    }
+
+    holding = hold(skeleton_of(joints), foot)
+
+    for z in (0.3, 1.4, 2.5):
+        tip = np.linalg.norm(foot.at - (5.6, 0.4, z), axis=1).argmin()
+        assert holding.owner[tip] == 2, z

@@ -238,9 +238,10 @@ def advise(
     shares, as `bendcheck.pulls` gives them. `missing` are the places where `--helpers` can put
     a joint (`helperjoints.Helper.place`)."""
     spot = np.array(verts)
-    homes, counts = np.unique(skin.home[spot], return_counts=True)
-    nearest = [skin.segments[index].start for index in homes[np.argsort(-counts)]]
-    owners = list(dict.fromkeys(keeper(skin, weights, joint) for joint in nearest))
+    homes, first, counts = np.unique(skin.home[spot], return_index=True, return_counts=True)
+    order = np.argsort(-counts)
+    nearest = [skin.segments[index].start for index in homes[order]]
+    owners = list(dict.fromkeys(taker(skin, weights, vertex) for vertex in spot[first[order]]))
     # The skin over the ribs is the chest's as much as the clavicle's, however far its bone runs.
     ribs = place.startswith("shoulder") and not limb_of(skin.body, nearest[0])
     far = [

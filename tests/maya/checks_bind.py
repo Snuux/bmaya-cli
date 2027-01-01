@@ -244,6 +244,9 @@ def check_rest_places(
 
 
 def check_bind_idle() -> str:
+    from bmaya_bridge import scipypath
+
+    scipypath.add_scipy(cmds.internalVar(userAppDir=True))
     from bmaya_bridge.handlers.bind import left_out
     from bmaya_bridge.skinning.binding import Bound
     from bmaya_bridge.skinning.bones import Holding, Skeleton
