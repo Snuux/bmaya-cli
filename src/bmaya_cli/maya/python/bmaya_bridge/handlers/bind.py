@@ -17,6 +17,7 @@ from maya import cmds
 from bmaya_bridge import skinweights
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bindcheck, _helperrig, _keep, _scipy, helpers
+from bmaya_bridge.handlers._bend import riders_among
 from bmaya_bridge.handlers._common import (
     dag_path,
     display_name,
@@ -257,6 +258,7 @@ def skeleton_of(
         np.array(parents),
         places_of([world_matrix(joint) for joint in joints]),
         frozenset(index[joint] for joint in skipped),
+        frozenset(index[joint] for joint in riders_among(joints)),
         up_index(),
     )
     size = float(np.ptp(points, axis=0).max())

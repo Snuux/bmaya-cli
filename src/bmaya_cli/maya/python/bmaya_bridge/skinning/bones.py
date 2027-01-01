@@ -42,6 +42,8 @@ class Skeleton:
     at: Points
     skipped: frozenset[int] = frozenset()
     """Joints that shape the bones but hold nothing: their flesh goes to the joint above."""
+    riding: frozenset[int] = frozenset()
+    """Joints that other joints of the skeleton drive."""
     up: int = 1
     """The axis that points up."""
 
@@ -181,6 +183,31 @@ class _Builder(_Tree):
                 return one
         return -1
 
+    def below(self, joint: int) -> list[int]:
+        found = []
+        waiting = list(self.children[joint])
+        while waiting:
+            found.append(waiting.pop())
+            waiting += self.children[found[-1]]
+        return found
+
+    def riding_along(self) -> set[int]:
+        """Half joints with joints of their own, a fold or a kneecap, and all those: they ride on
+        others in the place of a joint that carries the chain on. A driven copy of that chain is
+        not one of them."""
+        riding = self.skeleton.riding
+        found: set[int] = set()
+        for joint in sorted(riding):
+            under = self.below(joint)
+            for twin in range(len(self.children)):
+                if twin in riding or twin in under or self.apart(joint, twin):
+                    continue
+                chain = [one for one in self.below(twin) if self.apart(twin, one)]
+                copies = any(not self.apart(one, own) for one in chain for own in under)
+                if chain and not copies:
+                    found.update((joint, *under))
+        return found
+
     def leads_on(self, joint: int, helpers: set[int]) -> bool:
         """Whether the joint, or one below it in the same place, is not a helper."""
         return joint not in helpers or any(
@@ -197,8 +224,8 @@ class _Builder(_Tree):
             (not away[j], not self.goes_on(j), not self.children[j], j in skipped, j)
             for j in range(len(at))
         ]
-        order = [entry[-1] for entry in sorted(main)]
-        found: set[int] = set()
+        found = self.riding_along()
+        order = [entry[-1] for entry in sorted(main) if entry[-1] not in found]
         taken: list[int] = []
         for joint in order:
             twin = any(not self.apart(joint, other) for other in taken)

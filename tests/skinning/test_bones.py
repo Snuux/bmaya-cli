@@ -23,13 +23,14 @@ def held(joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = 
 
 
 def skeleton_of(
-    joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = ""
+    joints: dict[str, tuple[str, tuple[float, float, float]]], skip: str = "", riding: str = ""
 ) -> Skeleton:
     names = list(joints)
     parents = [names.index(parent) if parent else -1 for parent, _ in joints.values()]
     at = np.array([place for _, place in joints.values()], float)
     skipped = frozenset(names.index(name) for name in skip.split(",") if name)
-    return Skeleton(names, np.array(parents), at, skipped)
+    driven = frozenset(names.index(name) for name in riding.split(",") if name)
+    return Skeleton(names, np.array(parents), at, skipped, driven)
 
 
 def carried(holding: Holding, joint: int) -> int:
@@ -59,6 +60,29 @@ def test_joints_on_another_joint_or_along_its_bone_hold_nothing() -> None:
     assert holding.helpers == ["half", "twist", "twin"]
     assert all(carried(holding, joint) == 0 for joint in (1, 3, 4))
     assert all(carried(holding, joint) for joint in (0, 2, 5))
+
+
+def test_a_half_joint_with_joints_of_its_own_leaves_the_bone_to_the_chain() -> None:
+    helped = {
+        **LIMB,
+        "hand": ("lower", (3.2, 0, 0)),
+        "half": ("upper", (2, 0, 0)),
+        "fold": ("half", (2.1, 0.3, 0)),
+        "cap": ("half", (2, -0.3, 0)),
+    }
+    holding = hold(skeleton_of(helped, riding="half,cap"), body())
+
+    assert holding.helpers == ["half", "fold", "cap"]
+    plain = held({**LIMB, "hand": ("lower", (3.2, 0, 0))})
+    np.testing.assert_array_equal(holding.owner, plain.owner)
+
+
+def test_a_driven_copy_of_a_chain_is_no_helper_joint() -> None:
+    chain = {**LIMB, "hand": ("lower", (3.2, 0, 0))}
+    copied = {**chain, "copy": ("upper", (2, 0, 0)), "copy_hand": ("copy", (3.2, 0, 0))}
+    skeleton = skeleton_of(copied, skip="lower,hand", riding="copy,copy_hand")
+
+    assert carried(hold(skeleton, body()), 3)
 
 
 def test_a_joint_at_the_tip_is_an_end_and_one_beside_the_body_is_outside() -> None:

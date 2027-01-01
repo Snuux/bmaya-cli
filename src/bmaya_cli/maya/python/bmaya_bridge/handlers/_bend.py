@@ -108,6 +108,11 @@ def rides(joint: str, skeleton: set[str]) -> bool:
     return False
 
 
+def riders_among(joints: list[str]) -> set[str]:
+    skeleton = set(joints)
+    return {joint for joint in joints if rides(joint, skeleton)}
+
+
 def read_rig(cluster: str) -> Rig:
     bound = {path: pre.inverse() for path, _, pre in bind_pre_matrices(cluster)}
     parents: dict[str, str] = {}
@@ -119,13 +124,12 @@ def read_rig(cluster: str) -> Rig:
 
     paths = sorted(parents, key=lambda path: (path.count("|"), path))
     index_of = {path: index for index, path in enumerate(paths)}
-    skeleton = set(paths)
     return Rig(
         paths,
         [index_of.get(parents[path], -1) for path in paths],
         [rest[path] for path in paths],
         [path in bound for path in paths],
-        {path for path in paths if rides(path, skeleton)},
+        riders_among(paths),
     )
 
 
