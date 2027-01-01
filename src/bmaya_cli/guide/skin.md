@@ -3,7 +3,7 @@
 "Skin this body" is these steps in this order. Each ends with a look; one that finds nothing costs one call.
 
 1. **Check the mesh and the skeleton.** `bmaya diff body --mark` first, for step 8. `bmaya skin body --check hips -o joints.png`: joints outside or beside their limb, too few edge loops at a bend, reversed faces. `--check hips --mend` moves all those joints to their places; for the rest `next` has the command. No weights make up for a joint in the wrong place, and `--bend` does not see it.
-2. **Bind** in the rest pose: `bmaya skin body --bind hips`. Not `cmds.skinCluster`: it gives skin to the closest bone, so a hand at the hip takes the hip along.
+2. **Bind** in the rest pose: `bmaya skin body --bind hips`. Not `cmds.skinCluster`: it gives skin to the closest bone, so a hand at the hip takes the hip along. The fold of elbows, knees and fingers stays out of itself up to about 90 degrees.
 3. **Look at the extreme poses.** `bmaya skin body --bend --save before.json -o bends.png` takes about 30 poses and puts the scene back. Open the picture: the poses that hurt most, or, when nothing is over 1.5, the deepest ones. `--poses fist,leg_front` with `-o` draws the poses you name, up to 4: do not pose the joints yourself. Score 1 is usual for skins made by hand: up to 1.5 leave a place alone, 2 is seen in the game.
 4. **Mend the worst place** over 1.5 with the `fix` of its row; a row with `also` is on both sides, add `--mirror x`. A `fix` with `--bind` gives the whole mesh new weights but for hand work, so take it first. Read `poses.verdict`: at WORSE, `bmaya undo` and take the next row. One place at a time, then `bmaya skin body --bend --against before.json -o bends.png` again. Stop when nothing is over 1.5. One side good and the other not: `--mirror +x --max 4` copies the good half. What is left after a pass over the rows is not the weights: steps 5 and 6.
 5. **Helper joints** when the weights are done. Two questions. Do the hands turn over in the game (gestures, weapons, climbing)? Then `bmaya skin body --helpers wrist`, even when every score is fine: `--bend` rolls a hand by 80 degrees only, and past that a wrist without twist joints wrings thin like a cloth. Is an elbow, a knee or a rolled limb still flat with good weights? `helpers` in the reply of `--bend` names the kinds; no such field: none is needed for the poses. All at once: `--helpers elbow,knee,twist`. Each is a joint more in the game, so ask first. Compare `bends.png` before and after: a better number can look worse; `--helpers off` takes them out.
@@ -21,10 +21,10 @@ Joint names here are examples. The options go after `bmaya skin body`. `--fix` n
 |---|---|---|---|
 | shoulder | clavicle and upper arm, half each over the joint | the arm holds the top alone: a dent or a step when it goes up | `--fix shoulder_l:over --bones clavicle_l,upperarm_l`, or `front`, `back` |
 | armpit | clavicle and chest together more than the arm | a web or a spike from arm to ribs with the arm up | `--fix shoulder_l:under --bones upperarm_l,clavicle_l,spine_03` |
-| elbow | its two bones, half each on the joint | thin when it folds: the passage is too wide | `--fold elbow_l --width 1,1` |
+| elbow | its two bones, half each on the joint | thin when it folds: the passage is too wide | `--fold elbow_l --width 1,1 --inside 1.6,1.6` |
 | wrist | forearm and hand, no finger | a crease, skin wrung by a roll | `--fix wrist_l:inner --bones lowerarm_l,hand_l`, the side the reply names; thin: `--fold wrist_l --width 1,1`; wrung: `--helpers wrist` |
 | hip, groin | pelvis two thirds in front and behind; between the legs both thighs alike | a sharp crease in front; a thigh pulls the belly or the other leg | `--fix hip_l:front --bones pelvis,thigh_l`; the inner sides `--fix hip_l:inner+hip_r:inner --bones pelvis,thigh_l,thigh_r`. A bulge `under` with the leg at the side: no `--fix` mends it, `--shape hip_l=leg_side` may, else leave it |
-| knee | its two bones, half each on the joint | the other thigh pulls the inner side; thin | `--fix knee_l:inner --bones thigh_l,calf_l`; `--fold knee_l --width 1,1` |
+| knee | its two bones, half each on the joint | the other thigh pulls the inner side; thin | `--fix knee_l:inner --bones thigh_l,calf_l`; `--fold knee_l --width 1,1 --inside 1.6,1.6` |
 | foot | shin to the ankle, foot with the heel, toe from the ball on | a tear in front with the foot down: the passage is too narrow | `--fix ankle_l:front --bones calf_l,foot_l` |
 | neck | the head alone above the jaw; at the base the chest with a little clavicle | the neck holds the skull: the nape swells with the head back | the `fix` of the reply (`vtx:... --bones head`); the base: `--fix neck:front --bones spine_03,neck_01` |
 | fingers | each finger its own bones; the palm the hand | a neighbour pulls: the fist swells | the `fix` of the reply (`vtx:... --bones` its own) |
@@ -36,7 +36,7 @@ Joint names here are examples. The options go after `bmaya skin body`. `--fix` n
 |---|---|---|
 | skin moves with a bone that is not its own | weights | `--fix` with the right `--bones`; in many places at once `--bind` |
 | a tear or a step between the two bones of a joint | weights, passage too narrow | `--fix PLACE:SIDE --bones` the two |
-| an elbow, knee, wrist or ankle gets thin | weights, passage too wide | `--fold PLACE --width 1,1` |
+| an elbow, knee, wrist or ankle gets thin | weights, passage too wide | `--fold PLACE --width 1,1`, for an elbow or a knee with `--inside 1.6,1.6`, or its fold goes into itself |
 | it is still flat past 90 degrees | a helper joint that takes half the bend | step 5 |
 | a deep bend creases or cuts into itself | a shape for that pose | step 6 |
 | the wrist, arm or thigh wrings when it rolls | twist joints | step 5 |

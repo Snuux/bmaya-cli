@@ -12,7 +12,8 @@ from scipy.spatial import cKDTree
 
 from bmaya_bridge.helperjoints import limited
 from bmaya_bridge.skinning.bones import Holding, Skeleton, held_values, hold
-from bmaya_bridge.skinning.passages import widened
+from bmaya_bridge.skinning.folds import opened
+from bmaya_bridge.skinning.passages import arms, body_of, widened
 from bmaya_bridge.skinning.soften import net_of, soften
 from bmaya_bridge.skinning.volume import Index, Mask, Values, Volume
 from bmaya_bridge.wrapping.mesh import Mesh, adjacency
@@ -44,7 +45,10 @@ def bind(mesh: Mesh, skeleton: Skeleton, most: int) -> Bound:
     radius = weights @ holding.radius
     net = net_of(volume.skin)
     soft = soften(volume.skin, net, weights.argmax(1), skeleton.parents, skeleton.at, radius)
-    soft = widened(volume.skin.points, net.edge, skeleton, soft, weights, radius)
+    body, order = body_of(skeleton)
+    turning = arms(body, order)
+    soft = widened(volume.skin.points, net.edge, skeleton, turning, soft, weights, radius)
+    soft = opened(volume.skin, body, order, soft, most)
     return Bound(limited(soft, most)[volume.welded], np.flatnonzero(~found[volume.welded]), holding)
 
 
