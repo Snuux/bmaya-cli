@@ -116,6 +116,20 @@ def test_client_flag_works_on_either_side_of_the_command(
     assert (home / "clients" / "codex-7.json").is_file()
 
 
+def test_object_sends_one_name_as_before_and_several_as_a_list(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("get_object_info"))
+
+    def sent(*argv: str) -> object:
+        return run(capsys, "object", *argv)[1]["got"]
+
+    assert sent("crate", "--limit", "5") == {"name": "crate"}
+    assert sent("crate,barrel", "lid") == {"names": ["crate", "barrel", "lid"], "limit": 0}
+    assert sent("wall_*", "-n", "5") == {"names": ["wall_*"], "limit": 5}
+    assert sent("wall_?") == {"names": ["wall_?"], "limit": 0}
+
+
 def test_simple_commands_map_their_arguments(
     home: Path, make_bridge: BridgeFactory, capsys: Output
 ) -> None:

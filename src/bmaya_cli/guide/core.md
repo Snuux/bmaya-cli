@@ -35,13 +35,13 @@ Use these, do not write the same in `bmaya exec`.
 | read a model file without Maya | `inspect FILE.fbx` | export |
 | what changed since the scene was saved | `file status` | |
 | new, open, save, import a scene (not `cmds.file`) | `file new\|open\|save\|import [PATH]` | |
-| size, bounding box, counts, keys of one node; what drives it | `object NAME` | |
+| size, box, counts, visibility, keys, drivers of nodes | `object NAME...` | look |
 | which Mayas run, what changed in yours | `status` | sessions |
 | several Mayas or several agents | `sessions`, `use`, `start`, `stop` | sessions |
 
 ## Working loop
 
-1. `bmaya scene`: unit, up axis, fps, nodes (`--query NAME`, `--type joint`). `bmaya object NAME` for one node.
+1. `bmaya scene`: unit, up axis, fps, nodes (`--query NAME`, `--type joint`). `bmaya object NAME...` for nodes.
 2. Act: a dedicated command if the table above has one, otherwise `bmaya exec`.
 3. Check in numbers and in pictures: `bmaya audit NAME`, `bmaya views NAME -o views.png`, `bmaya shot -o shot.png`. Open the PNG: you cannot see the scene any other way.
 4. `bmaya undo` takes back your last step.

@@ -8,21 +8,15 @@ from maya import cmds, mel
 
 from bmaya_bridge import clients, colorspace, dialogs, lifecycle
 from bmaya_bridge.errors import BridgeError, stop_dialog
-from bmaya_bridge.handlers import _drivers, _gltf, _material, _offscreen, status
+from bmaya_bridge.handlers import _gltf, _material, _offscreen, status
 from bmaya_bridge.handlers._common import (
-    anim_curves,
     bool_param,
     display_name,
     display_type,
-    frame,
     int_param,
     is_default_camera,
-    key_times,
     listing,
-    resolve,
-    rnd,
     rnd_list,
-    shapes_of,
     text_param,
     time_info,
 )
@@ -30,14 +24,10 @@ from bmaya_bridge.handlers._timeline import bookmark_clips
 from bmaya_bridge.ownership import LaunchedWindow
 
 SELECTION_LIMIT = 20
-CHILDREN_LIMIT = 20
 SET_NODES_LIMIT = 5
 SET_KINDS = {"f": "faces", "vtx": "vertices", "e": "edges"}
-HISTORY_LIMIT = 15
-ANIM_LIMIT = 40
 MAX_UNDO_STEPS = 50
 MAX_UI_ENTRIES = 200
-HISTORY_NOISE = {"groupId", "groupParts", "tweak"}
 ASSIGNED_LIMIT = 20
 CHANGE_KINDS = ("added", "deleted", "renamed", "changed")
 
@@ -226,130 +216,6 @@ def set_entry(name: str) -> dict[str, Any]:
         entry["of"] = (kinds.pop() or "objects") if len(kinds) == 1 else "mixed"
         entry["on"] = listing(list(nodes), SET_NODES_LIMIT)
     return entry
-
-
-def transform_info(path: str) -> dict[str, Any]:
-    info: dict[str, Any] = {
-        "t": rnd_list(cmds.xform(path, query=True, worldSpace=True, translation=True)),
-        "r": rnd_list(cmds.xform(path, query=True, worldSpace=True, rotation=True)),
-        "s": rnd_list(cmds.xform(path, query=True, worldSpace=True, scale=True)),
-    }
-    try:
-        bbox = cmds.exactWorldBoundingBox(path)
-    except RuntimeError:
-        bbox = []
-    if bbox and bbox[0] <= bbox[3]:
-        info["bbox"] = rnd_list(bbox)
-        info["size"] = rnd_list(bbox[axis + 3] - bbox[axis] for axis in range(3))
-    info["pivot"] = rnd_list(cmds.xform(path, query=True, worldSpace=True, rotatePivot=True))
-    info["visible"] = bool(cmds.getAttr(path + ".visibility"))
-
-    parents = cmds.listRelatives(path, parent=True, fullPath=True) or []
-    if parents:
-        info["parent"] = display_name(parents[0])
-    children = cmds.listRelatives(path, children=True, type="transform", fullPath=True) or []
-    if children:
-        names = [display_name(child) for child in children]
-        info["children"] = listing(names, CHILDREN_LIMIT)
-    return info
-
-
-def material_names(shape: str) -> list[str]:
-    engines = cmds.listConnections(shape, type="shadingEngine") or []
-    materials = []
-    for engine in dict.fromkeys(engines):
-        shaders = cmds.listConnections(engine + ".surfaceShader") or [engine]
-        for shader in shaders:
-            if shader not in materials:
-                materials.append(shader)
-    return materials
-
-
-def mesh_info(shape: str) -> dict[str, Any]:
-    counts = cmds.polyEvaluate(shape, vertex=True, edge=True, face=True, triangle=True)
-    info: dict[str, Any] = {
-        "shape": display_name(shape),
-        "verts": counts["vertex"],
-        "edges": counts["edge"],
-        "faces": counts["face"],
-        "tris": counts["triangle"],
-        "uv_sets": cmds.polyUVSet(shape, query=True, allUVSets=True) or [],
-    }
-    color_sets = cmds.polyColorSet(shape, query=True, allColorSets=True) or []
-    if color_sets:
-        info["color_sets"] = color_sets
-    info["materials"] = material_names(shape)
-
-    history = cmds.listHistory(shape, pruneDagObjects=True) or []
-    types = [cmds.nodeType(node) for node in history]
-    types = [t for t in types if t not in HISTORY_NOISE]
-    if types:
-        info["history"] = listing(types, HISTORY_LIMIT)
-    skins = cmds.ls(history, type="skinCluster") or []
-    if skins:
-        influences = cmds.skinCluster(skins[0], query=True, influence=True) or []
-        info["skin"] = {"name": skins[0], "influences": len(influences)}
-    return info
-
-
-def joint_info(path: str) -> dict[str, Any]:
-    descendants = cmds.listRelatives(path, allDescendents=True, type="joint") or []
-    return {
-        "orient": rnd_list(cmds.getAttr(path + ".jointOrient")[0]),
-        "radius": rnd(cmds.getAttr(path + ".radius")),
-        "child_joints": len(descendants),
-    }
-
-
-def anim_info(node: str) -> dict[str, Any] | None:
-    entries = []
-    for attr, curve in anim_curves(node):
-        times = key_times(curve)
-        entry: dict[str, Any] = {"attr": attr, "keys": len(times)}
-        if times:
-            entry["range"] = [frame(min(times)), frame(max(times))]
-        entries.append(entry)
-    if not entries:
-        return None
-    return listing(entries, ANIM_LIMIT)
-
-
-def get_object_info(params: dict[str, Any]) -> dict[str, Any]:
-    path = resolve(text_param(params, "name"))
-    node_type = cmds.nodeType(path)
-    info: dict[str, Any] = {"name": path, "type": node_type}
-
-    transform = ""
-    shapes: list[str] = []
-    if cmds.objectType(path, isAType="transform"):
-        transform = path
-        shapes = shapes_of(path)
-        if shapes:
-            info["shape_type"] = cmds.nodeType(shapes[0])
-    elif cmds.objectType(path, isAType="shape"):
-        shapes = [path]
-        parents = cmds.listRelatives(path, parent=True, fullPath=True) or []
-        transform = parents[0] if parents else ""
-
-    if transform:
-        info.update(transform_info(transform))
-    meshes = [shape for shape in shapes if cmds.nodeType(shape) == "mesh"]
-    if meshes:
-        info["mesh"] = mesh_info(meshes[0])
-    if node_type == "joint":
-        info["joint"] = joint_info(path)
-
-    anim = anim_info(transform or path)
-    if anim:
-        info["anim"] = anim
-    drivers = _drivers.driven_attributes(transform or path)
-    if drivers:
-        info["drivers"] = drivers
-    if meshes:
-        stack = _drivers.deformers(meshes[0])
-        if stack:
-            info["deformers"] = stack
-    return info
 
 
 def require_path(path: str, action: str) -> str:

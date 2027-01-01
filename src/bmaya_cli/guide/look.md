@@ -16,6 +16,10 @@ bmaya shot --at 14 --camera side -o f14.png
 
 Use these instead of posing in `exec` and setting the values back. A value set with `exec` on a keyed channel lasts only until the frame is set again, and `shot`, `views --frames`, `motion` and `playblast` set it: the picture then shows the keyed pose, not yours. A channel that something other than keys drives (a constraint, a driven key, a node network) is refused: set what drives it (`bmaya object NAME` names it).
 
+## Many nodes
+
+`bmaya object A B "wall_*"` gives a line per node in `nodes`, so do not loop over them in `exec`: `verts` and `tris` of the meshes in or under it (`meshes` when more than one), `bbox` as lowest and highest x y z, `visible: false` (its own `visibility`) and `hidden_by` (a parent, a display layer, a drawing override, its shape). Neither field: it is drawn. Names that match nothing are in `missing`; `--limit` (50) with `shown` and `total`. One node, named or matched, gives the full reply.
+
 ## Several states on one sheet
 
 `bmaya views NAME --row "" --row "thigh_l.rx=90" --row "thigh_l.rx=90 knee_l.rz=120"` draws a row of views per state (values separated by spaces, `""` is the scene as it is), all framed alike so they compare. `--frames 0,14,22` or `--clip NAME` gives a row per frame instead. Never duplicate posed meshes or glue shots together yourself.

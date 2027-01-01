@@ -449,21 +449,34 @@ def build_parser() -> argparse.ArgumentParser:
     obj = add(
         "object",
         "cmd_object",
-        "describe one node: transform, bbox, mesh counts, materials, keys",
-        "Prints the world transform, bounding box, shape, vertex and triangle counts, UV sets,\n"
-        "materials, construction history and animated attributes of one node.\n\n"
+        "describe nodes: transform, bbox, mesh counts, materials, keys",
+        "One node: the world transform, bounding box, shape, vertex and triangle counts, UV\n"
+        "sets, materials, construction history and animated attributes.\n\n"
         "`drivers` lists what sets its attributes besides its own keys: a constraint and its\n"
         "targets, a driven key and the attribute driving it, a direct connection, or a network\n"
         "of utility nodes with the node types it passes and the attributes it reads. A mesh\n"
         "adds `deformers` in the order they run, with each blend shape target's weight and\n"
-        "what drives it. Read it before setting a value something else controls.",
+        "what drives it. Read it before setting a value something else controls.\n\n"
+        "Several names, names with commas, or a wildcard (* and ?, quoted) give a short entry\n"
+        "per node in `nodes` instead, so no `exec` loop is needed: name, type, `verts` and\n"
+        "`tris` of the meshes in or under it (`meshes` says how many when more than one) and\n"
+        "`bbox` (lowest x y z, highest x y z, world, scene unit). `visible: false` means its\n"
+        "own `visibility` is off; `hidden_by` that a parent, a display layer, a drawing\n"
+        "override or its shape hides it. Neither field: it is drawn. A wildcard that matches\n"
+        "one node gives the full reply; names that match nothing are in `missing`. A wildcard\n"
+        "does not reach into namespaces: write 'ns:*'.",
         examples(
             "bmaya object crate",
             'bmaya object "|props|crate"   # a full path when names clash',
             "bmaya object body             # its deformers, blend shapes and their drivers",
+            'bmaya object crate barrel "wall_*"    # a line of counts, box, visibility each',
+            'bmaya object "*_geo" --limit 200',
         ),
     )
-    obj.add_argument("name", help="node name or full DAG path")
+    obj.add_argument("names", nargs="+", metavar="name", help="node names, paths or wildcards")
+    obj.add_argument(
+        "-n", "--limit", type=int, default=0, help="most entries of several nodes (default 50)"
+    )
 
     execute = add(
         "exec",
