@@ -193,6 +193,28 @@ def test_chosen_session_is_remembered_by_the_next_process(
         other.resolve()
 
 
+def test_dying_maya_that_drops_a_ping_is_not_called_running(
+    manager: SessionManager, home: Path, make_bridge: BridgeFactory
+) -> None:
+    bridge = make_bridge()
+    dropped: list[str] = []
+
+    def drop_and_end(params: dict[str, Any]) -> dict[str, Any]:
+        dropped.append("ping")
+        bridge.stop()
+        return DROP
+
+    def crash(params: dict[str, Any]) -> dict[str, Any]:
+        bridge.handlers["ping"] = drop_and_end
+        return DROP
+
+    bridge.handlers["execute_maya_code"] = crash
+    bridge.write_registry(home, 4321)
+    with pytest.raises(SessionError, match="exited or crashed"):
+        manager.call("execute_maya_code", {"code": "boom()"})
+    assert dropped == ["ping"]
+
+
 def test_session_flag_wins_for_one_command_only(home: Path, make_bridge: BridgeFactory) -> None:
     first = make_bridge({"get_scene_info": lambda params: {"who": "a"}})
     second = make_bridge({"get_scene_info": lambda params: {"who": "b"}})

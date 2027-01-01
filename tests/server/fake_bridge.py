@@ -152,7 +152,7 @@ class FakeBridge:
 
     def _answer(self, request: dict[str, Any]) -> dict[str, Any] | None:
         command = request["command"]
-        if command == "ping":
+        if command == "ping" and "ping" not in self.handlers:
             result = {
                 "pid": 0,
                 "maya_version": self.maya_version,
