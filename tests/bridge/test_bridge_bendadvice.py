@@ -134,19 +134,19 @@ def test_a_hand_that_holds_the_hip_asks_for_a_new_bind() -> None:
 def test_a_flat_elbow_gets_a_narrower_bend() -> None:
     advice, score = advised(body_sample.thin_elbow(BODY), "elbow_l", "volume", "elbow_140")
     assert score > 1.2 and advice.text() == "Narrow this bend"
-    assert advice.flags(1.0) == "--fold elbow_l --width 1,1"
+    assert advice.flags(1.0) == "--fold elbow_l --width 1,1 --inside 1.6,1.6"
 
 
 @pytest.mark.parametrize(
     ("place", "pose", "score", "mend"),
     [
-        ("elbow_l", "elbow_140", 1.1, "half"),
+        ("elbow_l", "elbow_140", 1.5, "half"),
         ("elbow_l", "elbow_140", 0.9, ""),
         ("wrist_l", "wrist_down", 1.1, ""),
         ("wrist_l", "wrist_up", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.4, "fold"),
-        ("knee_l", "knee_140", 1.4, "fold"),
+        ("knee_l", "knee_140", 1.8, "fold"),
         ("hip_l", "leg_front", 1.4, ""),
         ("hip_l", "leg_side", 1.4, "shape"),
         ("hip_l", "leg_side", 0.9, ""),

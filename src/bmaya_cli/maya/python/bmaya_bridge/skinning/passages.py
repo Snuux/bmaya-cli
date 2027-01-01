@@ -33,12 +33,19 @@ the whole of the wide passage."""
 
 
 def widened(
-    points: Points, edge: Values, skeleton: Skeleton, soft: Values, wide: Values, radius: Values
+    points: Points,
+    edge: Values,
+    skeleton: Skeleton,
+    turning: dict[str, int],
+    soft: Values,
+    wide: Values,
+    radius: Values,
 ) -> Values:
     """The softened weights with some of the volume's laid over both shoulders and wrists. Only
-    joints on the way through a joint count there: a hand on the hip takes nothing of the leg."""
+    joints on the way through a joint count there: a hand on the hip takes nothing of the leg.
+    `turning` are the `arms` of the skeleton."""
     under = under_each(skeleton.parents)
-    for role, joint in arms(skeleton).items():
+    for role, joint in turning.items():
         away = points - skeleton.at[joint]
         far = np.linalg.norm(away, axis=1)
         limb = radius[far.argmin()]
@@ -57,8 +64,8 @@ def widened(
     return soft
 
 
-def arms(skeleton: Skeleton) -> dict[str, int]:
-    """The joints the arms and the hands turn on, by role; none for a skeleton without arms."""
+def body_of(skeleton: Skeleton) -> tuple[bodyroles.Body, list[int]]:
+    """The roles of the joints, and the number in the skeleton of each joint of the body."""
     order = from_the_root(skeleton.parents)
     place = {joint: number for number, joint in enumerate(order)}
     joints = [
@@ -71,9 +78,13 @@ def arms(skeleton: Skeleton) -> dict[str, int]:
         )
         for joint in order
     ]
-    roles = bodyroles.find_body(joints, skeleton.up).roles
+    return bodyroles.find_body(joints, skeleton.up), order
+
+
+def arms(body: bodyroles.Body, order: list[int]) -> dict[str, int]:
+    """The joints the arms and the hands turn on, by role; none for a skeleton without arms."""
     wanted = [f"{part}_{side}" for part in ("arm", "hand") for side in bodyroles.SIDES]
-    return {role: order[roles[role]] for role in wanted if role in roles}
+    return {role: order[body.roles[role]] for role in wanted if role in body.roles}
 
 
 def from_the_root(parents: Index) -> list[int]:

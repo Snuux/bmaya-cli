@@ -12,6 +12,7 @@ import numpy as np
 from bmaya_bridge.bendcheck import Skin, verts_at
 from bmaya_bridge.bodyposes import ROLLS
 from bmaya_bridge.bodyroles import SIDES, Body
+from bmaya_bridge.foldwidth import INSIDE
 
 BEYOND = 1.2
 """A bone this many radii of the limb away from where the skin belongs has no business there. The
@@ -25,8 +26,10 @@ FLAT = 1.7
 SPREAD = 0.25
 """With so much of the skin round a zone held from afar too, `--fix` has nothing good to take."""
 FOLDED = 1.2
-"""The same for an elbow, a knee, a wrist or an ankle after `--fold` with WIDTH."""
+"""The same for a wrist or an ankle after `--fold` with WIDTH."""
 WIDTH = "1,1"
+DEEP_WIDTH = f"{WIDTH} --inside {INSIDE:g},{INSIDE:g}"
+"""For an elbow or a knee: as narrow inside too, the fold goes into itself."""
 USUAL = 1.0
 """A joint more in the game is worth it only for what is worse than on hand-made skins."""
 GROWN = (2.0, 3.0)
@@ -267,7 +270,8 @@ def advise(
         near = round_zone(skin, zone, grow)
         holders = holders_in(skin, weights, near, limb_of_place(place))
     elif rule.mend == "fold":
-        return Advice(rule.words, bones, command=f"--fold {place} --width {WIDTH}")
+        width = DEEP_WIDTH if place.partition("_")[0] in DEEP else WIDTH
+        return Advice(rule.words, bones, command=f"--fold {place} --width {width}")
     elif rule.mend == "half":
         return Advice(rule.words, bones, command=f"--helpers {place.partition('_')[0]}")
     elif rule.mend == "shape":
@@ -321,7 +325,7 @@ def cause_of(
             bone, _ = TWISTED.get(part, ("", 0.0))
             return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
         if part in BENDS:
-            if score > FOLDED:
+            if score > (FLAT if part in DEEP else FOLDED):
                 return "wide bend"
             helps = score > USUAL and part in DEEP and place in missing
             if helps:

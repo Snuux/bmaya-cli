@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from bmaya_bridge.skinning.bones import Skeleton
-from bmaya_bridge.skinning.passages import PULLED, arms, widened
+from bmaya_bridge.skinning.passages import PULLED, arms, body_of, widened
 
 from skinning.figure import skeleton
 
@@ -20,6 +20,10 @@ def z_up(figure: Skeleton) -> Skeleton:
     return Skeleton(figure.names, figure.parents, figure.at[:, AXES], up=2)
 
 
+def turning(figure: Skeleton) -> dict[str, int]:
+    return arms(*body_of(figure))
+
+
 def taken(
     spot: tuple[float, float, float], joint: str, edge: float, figure: Skeleton | None = None
 ) -> float:
@@ -32,7 +36,9 @@ def taken(
     soft[:, root] = 1
     wide[:, own] = 1
     full = np.full(2, edge * LIMB)
-    return float(widened(points, full, figure, soft, wide, np.full(2, LIMB))[1, own])
+    return float(
+        widened(points, full, figure, turning(figure), soft, wide, np.full(2, LIMB))[1, own]
+    )
 
 
 def test_the_top_of_a_shoulder_is_widened_as_far_as_the_mesh_is_coarse() -> None:
@@ -60,7 +66,7 @@ def test_a_hand_on_the_hip_takes_nothing_of_the_leg() -> None:
     wide[0, [hand, hips, leg]] = 0.4, 0.1, 0.5
 
     spot, size = figure.at[[hand]], np.full(1, LIMB)
-    found = widened(spot, size, figure, soft, wide, size)[0]
+    found = widened(spot, size, figure, turning(figure), soft, wide, size)[0]
     assert found[leg] == 0
     assert found[hips] == pytest.approx(PULLED * 0.2)
     assert found.sum() == pytest.approx(1)
@@ -69,7 +75,7 @@ def test_a_hand_on_the_hip_takes_nothing_of_the_leg() -> None:
 def test_up_is_the_axis_of_the_scene() -> None:
     turned = z_up(skeleton(0.0))
 
-    assert list(arms(turned)) == ["arm_l", "arm_r", "hand_l", "hand_r"]
+    assert list(turning(turned)) == ["arm_l", "arm_r", "hand_l", "hand_r"]
     assert taken((0, 0, 1), "arm_l", 0.8, turned) == pytest.approx(1)
     assert taken((0, 0, -1), "arm_l", 0.8, turned) == pytest.approx(PULLED)
 
@@ -83,8 +89,8 @@ def test_a_parent_may_be_listed_after_its_child() -> None:
         figure.at[::-1],
     )
 
-    assert arms(back) == {role: last - joint for role, joint in arms(figure).items()}
+    assert turning(back) == {role: last - joint for role, joint in turning(figure).items()}
 
 
 def test_a_skeleton_without_arms_is_left_alone() -> None:
-    assert arms(Skeleton(["upper", "lower"], np.array([-1, 0]), np.eye(3)[:2])) == {}
+    assert turning(Skeleton(["upper", "lower"], np.array([-1, 0]), np.eye(3)[:2])) == {}
