@@ -42,6 +42,8 @@ LATE_STEP = 40.0
 RECENT_CLIENT_SECONDS = 600.0
 KILL_RECORD_WAIT = 0.5
 KILL_RECORD_POLL = 0.05
+DYING_SECONDS = 2.0
+DYING_POLL = 0.05
 # A path of only these characters needs no quotes in any shell.
 PLAIN_PATH = re.compile(r"[\w./:~+-]+")
 COMMAND_LATER = "Run the command again in about 15 seconds; `bmaya sessions` shows when it is up."
@@ -552,21 +554,13 @@ class SessionManager:
         last = self._last_command.get(session.id, "unknown")
         logger.warning("session %s failed during %s: %s", session.id, last, error)
         path = self.sessions_dir / f"{session.id}.json"
-        probe = self._ping_client(session.port, session.token)
-        try:
-            probe.request("ping")
-        except BridgeConnectionError as ping_error:
-            if ping_error.refused:
-                self._prune(path, session.id)
-                logger.warning("session %s is lost", session.id)
-                self._await_ending(session.id)
-                message = self._lost_message(session.id)
-                self.forget(session.id)
-                return SessionError(message)
-        except BridgeCommandError:
-            pass
-        finally:
-            probe.close()
+        if self._is_gone(session):
+            self._prune(path, session.id)
+            logger.warning("session %s is lost", session.id)
+            self._await_ending(session.id)
+            message = self._lost_message(session.id)
+            self.forget(session.id)
+            return SessionError(message)
         if error.timed_out:
             kill = ""
             if last == "stop" and session.headless:
@@ -585,6 +579,26 @@ class SessionManager:
             f"The connection to Maya session {session.id} broke during {last}, but Maya is "
             "still running. The command may or may not have run; inspect the scene, then retry."
         )
+
+    def _is_gone(self, session: Session) -> bool:
+        """A process that is dying still takes connections for a moment and drops them, so a
+        ping that broke is sent again until the bridge answers or nobody is there."""
+        deadline = time.monotonic() + DYING_SECONDS
+        while True:
+            probe = self._ping_client(session.port, session.token)
+            try:
+                probe.request("ping")
+                return False
+            except BridgeConnectionError as exc:
+                if exc.refused:
+                    return True
+                if exc.timed_out or time.monotonic() >= deadline:
+                    return False
+            except BridgeCommandError:
+                return False
+            finally:
+                probe.close()
+            time.sleep(DYING_POLL)
 
     def _no_session_message(self) -> str:
         return (
