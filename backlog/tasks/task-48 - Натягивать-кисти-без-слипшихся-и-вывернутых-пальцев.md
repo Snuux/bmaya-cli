@@ -4,16 +4,17 @@ title: Натягивать кисти без слипшихся и выверн
 status: To Do
 assignee: []
 created_date: '2026-12-24T19:06:22Z'
-updated_date: '2026-12-31T21:45:49Z'
+updated_date: '2027-01-01T02:50:16Z'
 field_updated_at:
   status: '2026-12-28T12:25:04.980Z'
-  content: '2026-12-31T21:45:49.788Z'
+  content: '2027-01-01T02:50:16.738Z'
 labels:
   - wrap
 milestone: m-5
 dependencies:
   - TASK-46
   - TASK-58
+  - TASK-47
 decisions:
   - decision-2
 priority: medium
@@ -64,4 +65,6 @@ workflow_history:
 28.12.2026, разбор доски: с 25–26 декабря задачу никто не ведёт, поэтому она снова в To Do. Осталось по критерию 1: hand_fist, hand_pressed и hand_mitten чуть не проходят порог, числа в заметке выше.
 
 Стенд после вливания: hand_pressed проходит, pair_hand нет (#1 открыт).
+
+01.01.2027: все построенные кисти, в том числе кулак и варежка, проходят. Не проходит только pair_hand: сама кисть верна, вдоль предплечья скользит срез. Ждёт ответа на вопрос в TASK-47.
 <!-- SECTION:NOTES:END -->
