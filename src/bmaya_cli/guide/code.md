@@ -77,6 +77,10 @@ cmds.parent(copies, "columns", relative=True)
 PY
 ```
 
+## Ready commands
+
+A script that opens a scene with force, writes skin weights, unwraps UVs or places a camera gets one `note:` line on stderr with the command for that work, once per kind in a Maya session. The script has run as written.
+
 ## Earlier calls
 
 The journal keeps the code of every `bmaya exec`: `bmaya logs --session PID --code 1` prints the latest one whole (2 the one before), even when its file is gone.

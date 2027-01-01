@@ -150,6 +150,7 @@ class SessionManager:
         self.current = state.current
         self._last_used = state.last_used
         self._last_command = state.last_command
+        self._told = state.told
         self._clients: dict[str, BridgeClient] = {}
         self._lock = threading.Lock()
 
@@ -184,6 +185,7 @@ class SessionManager:
         if self._last_used == session_id:
             self._last_used = None
         self._last_command.pop(session_id, None)
+        self._told.pop(session_id, None)
         self._remember()
 
     def resolve(self) -> Session:
@@ -451,7 +453,8 @@ class SessionManager:
 
     def _remember(self) -> None:
         if self._store is not None:
-            self._store.save(ClientState(self.current, self._last_used, self._last_command))
+            state = ClientState(self.current, self._last_used, self._last_command, self._told)
+            self._store.save(state)
 
     def read_entries(self) -> list[tuple[Path, dict[str, Any]]]:
         entries: list[tuple[Path, dict[str, Any]]] = []

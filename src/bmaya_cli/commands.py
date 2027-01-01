@@ -12,6 +12,7 @@ from typing import Any
 from bmaya_cli import __version__, pngtext
 from bmaya_cli.client import BridgeCommandError, BridgeConnectionError
 from bmaya_cli.contents import ModelFileError
+from bmaya_cli.exechints import hints
 from bmaya_cli.execkinds import kinds
 from bmaya_cli.identity import client_label, sanitize
 from bmaya_cli.launch import GUI, HEADLESS, OFF, Launcher, autostart_mode
@@ -349,7 +350,20 @@ def read_code(args: argparse.Namespace) -> str:
 def cmd_exec(args: argparse.Namespace) -> int:
     code = read_code(args)
     args.uses += [f"exec: {kind}" for kind in kinds(code)]
-    return forward(args, "execute_maya_code", {"code": code})
+    session, result = call_session(args, "execute_maya_code", {"code": code})
+    emit(result)
+    note_ready_command(args, session, code)
+    return EXIT_OK
+
+
+def note_ready_command(args: argparse.Namespace, session: Session, code: str) -> None:
+    """One line on stderr when the script did what a command does, once per kind and Maya."""
+    notes = dict(hints(code))
+    if not notes:
+        return
+    kind = StateStore(bmaya_home(), label_of(args)).tell(session.id, list(notes))
+    if kind is not None:
+        print(f"note: {notes[kind]}", file=sys.stderr)
 
 
 def shot_target(output: str) -> Path:
