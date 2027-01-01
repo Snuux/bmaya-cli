@@ -15,6 +15,7 @@ import numpy as np
 import scipy.linalg as dense
 import scipy.sparse as sp
 import scipy.sparse.linalg as spla
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 from bmaya_bridge.wrapping.align import Similarity, umeyama
@@ -32,6 +33,8 @@ from bmaya_bridge.wrapping.mesh import (
     Index,
     Mesh,
     Points,
+    adjacency,
+    face_areas,
     sample_surface,
     vertex_normals,
 )
@@ -90,6 +93,10 @@ RIM_PULL = 1.0
 """A lid or a lip against its rim on the target, for the pull of the surface on one vertex 1."""
 MARK_SPREAD = 4.0
 """In a morph a mark takes along the skin within so many times its own move."""
+OUTGROWN = 1.25
+"""But not where the changed skin around it grew out of the body: there the mark goes farther than
+this many radii of that patch, a nipple on a big new chest 1.9, lips and lids at most 0.84. Its
+reach would be the whole body, and the belly was drawn up onto the chest like a tent."""
 MARK_FIRM = 1000.0
 """How hard that skin holds on to its place at the end of the reach, against the shape of the net.
 It fades to nothing at the mark. Let go at once, the eyes slid when a mouth was opened."""
@@ -249,7 +256,8 @@ def lay(
     stays = lies & ~rides
     lying = _Lying(np.zeros(n), np.zeros(n))
     if placed is not None:
-        away, move = _led_away(rest.points, placed)
+        taking = ~_outgrown(rest.mesh, ~lies, placed)
+        away, move = _led_away(rest.points, placed, taking)
         led = stays & (away < 1.0)
         stays &= ~led
         lying = _Lying(np.where(led, MARK_FIRM * away**2, 0.0), move)
@@ -330,12 +338,27 @@ def _without_locks(mesh: Mesh, parts: list[Index]) -> Mesh:
     return Mesh(mesh.points, mesh.triangles[~np.isin(mesh.triangles[:, 0], np.concatenate(locks))])
 
 
-def _led_away(points: Points, marks: Marks) -> tuple[Values, Values]:
+def _outgrown(mesh: Mesh, changed: Mask, marks: Marks) -> Mask:
+    """The marks of a morph that go far out with the patch of `changed` skin they sit on."""
+    graph = adjacency(mesh).tocsr()
+    inside = np.flatnonzero(changed)
+    _, label = connected_components(graph[inside][:, inside], directed=False)
+    patch = np.full(len(mesh.points), -1, dtype=np.int64)
+    patch[inside] = label
+    faces = patch[mesh.triangles].max(axis=1)
+    whole = faces >= 0
+    size = np.bincount(faces[whole], face_areas(mesh)[whole], minlength=len(inside) + 1)
+    on = patch[marks.corners[np.arange(len(marks)), marks.weights.argmax(axis=1)]]
+    move = np.linalg.norm(marks.targets - marks.on(mesh.points), axis=1)
+    return np.asarray((on >= 0) & (move > OUTGROWN * np.sqrt(size[on] / np.pi)))
+
+
+def _led_away(points: Points, marks: Marks, taking: Mask) -> tuple[Values, Values]:
     """How far each vertex is from the marks of a morph, 1 at the end of their reach, and the move
-    of the mark it is within the reach of."""
+    of the mark it is within the reach of. Only the marks `taking` skin along have a reach."""
     start = marks.on(points)
     move = np.linalg.norm(marks.targets - start, axis=1)
-    led = np.flatnonzero(move > 0)
+    led = np.flatnonzero((move > 0) & taking)
     if not len(led):
         return np.ones(len(points)), np.zeros(len(points))
     ends = [np.linalg.norm(points[:, None] - at[led], axis=2) for at in (start, marks.targets)]
