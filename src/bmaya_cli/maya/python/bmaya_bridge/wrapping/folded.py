@@ -16,7 +16,7 @@ from scipy.spatial.distance import cdist
 
 from bmaya_bridge.wrapping.asked import Marks
 from bmaya_bridge.wrapping.borders import rims
-from bmaya_bridge.wrapping.corners import corners
+from bmaya_bridge.wrapping.corners import corners, corners_in_folds
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points, vertex_normals
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.passage import laplacian
@@ -36,12 +36,7 @@ class Evened:
         """`width` is that of a fold along the surface, down one wall and up the other."""
         self.target = target
         self.border = rims(Surface(target))
-        self.corners = np.concatenate(
-            [
-                np.empty(0, np.int64),
-                *(corners(r[:, :2], target.points).vertices for r in self.border),
-            ]
-        )
+        self.corners = corners_in_folds(target, self.border, width)
         step = self._spread(target) * (width**2 / (2 * ROUNDS))
         soft = _solved(step, target.points)
         if len(self.corners):

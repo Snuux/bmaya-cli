@@ -13,7 +13,7 @@ from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 
-from bmaya_bridge.wrapping.mesh import Index, Points
+from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 
 SPAN = 0.04
 """A corner is seen in the directions of the border this share of its length to either side."""
@@ -55,6 +55,46 @@ def corners(ends: Index, points: Points) -> Corners:
     beside = np.minimum(apart, length - apart) < span
     sharp = np.flatnonzero((turn > SHARP) & (turn >= np.where(beside, turn, 0.0).max(axis=1)))
     return Corners(loop[sharp], p[sharp], _unit(came[sharp] - goes[sharp]), length)
+
+
+def corners_in_folds(mesh: Mesh, rims: list[Index], width: float) -> Index:
+    """The corner vertices of these borders of a mesh with folds `width` wide along the surface. A
+    hem in folds turns at every ridge, and where it ends cannot be seen by that. The angles of the
+    triangles around a vertex can tell: folds do not change them, a corner leaves the surface half
+    of what the rest of its border has."""
+    at, before, after = (mesh.points[np.roll(mesh.triangles, -k, axis=1)] for k in range(3))
+    one, other = before - at, after - at
+    angle = np.arctan2(
+        np.linalg.norm(np.cross(one, other), axis=2), np.einsum("tki,tki->tk", one, other)
+    )
+    turns = np.pi - np.bincount(mesh.triangles.ravel(), angle.ravel(), len(mesh.points))
+    found = [_most_turned(_loop(rim[:, :2]), mesh.points, turns, width) for rim in rims]
+    return np.concatenate([np.empty(0, np.int64), *found])
+
+
+def _most_turned(loop: Index, points: Points, turns: NDArray[np.float64], width: float) -> Index:
+    """The vertices of `loop` in the middle of a turn that is sharp within `width`."""
+    if not len(loop):
+        return loop
+    p = points[loop]
+    step = np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1)
+    length = float(step.sum())
+    at = np.cumsum(step) - step
+    around = np.concatenate([at - length, at, at + length])
+    gone = np.concatenate([[0.0], np.cumsum(np.tile(turns[loop], 3))])
+    first = np.searchsorted(around, at - width / 2)
+    last = np.searchsorted(around, at + width / 2, side="right")
+    turn = gone[last] - gone[first]
+    left = np.flatnonzero(np.abs(turn) > SHARP)
+    found = []
+    while len(left):
+        most = left[np.abs(turn[left]).argmax()]
+        part = gone[first[most] : last[most] + 1] - gone[first[most]]
+        middle = int(np.argmax(part / turn[most] >= 0.5)) - 1
+        found.append((first[most] + middle) % len(loop))
+        apart = np.abs(at[left] - at[most])
+        left = left[np.minimum(apart, length - apart) >= width]
+    return loop[np.array(sorted(found), dtype=np.int64)]
 
 
 def matched(mine: Corners, theirs: Corners) -> tuple[Index, Points]:

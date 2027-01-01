@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from bmaya_bridge.wrapping.align import Similarity
+from bmaya_bridge.wrapping.corners import corners_in_folds
 from bmaya_bridge.wrapping.engine import run
 from bmaya_bridge.wrapping.folded import Evened
 from bmaya_bridge.wrapping.mesh import Mesh, Points
@@ -47,6 +48,18 @@ def test_a_base_fine_enough_lies_in_deep_pleats(deep: float, per_pleat: int) -> 
     assert said["quality"]["flipped"] == 0, said
     assert said["quality"]["distance_p95"] < 0.1 and said["quality"]["uncovered"] < 1.0, said
     assert {problem["kind"] for problem in said["problems"]} <= {"skewed", "uneven"}, said
+
+
+def test_the_corners_of_a_base_go_to_the_ends_of_a_hem_in_folds() -> None:
+    """Where a hem in folds ends, a ridge beside the corner turns as sharply as the corner."""
+    target, base = folded_target(2.2), flat_base(PLEATS * 12)
+    corners = [0, 24, len(target.points) - 25, len(target.points) - 1]
+    rims = Evened(target, 5.0).border
+
+    assert sorted(corners_in_folds(target, rims, 5.0)) == corners
+    points = run(base, target, transform=Similarity.identity()).points
+    mine = [0, 10, len(points) - 11, len(points) - 1]
+    assert np.abs(points[mine] - target.points[corners]).max() < 0.02
 
 
 def test_a_coarse_base_is_told_how_much_to_cut_and_not_led() -> None:
