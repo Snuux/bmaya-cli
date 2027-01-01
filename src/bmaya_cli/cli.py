@@ -118,10 +118,11 @@ PAGE_COMMANDS = {
     "code": "`bmaya exec` runs Python",
 }
 
-# Options asked of the wrong command.
+# Options asked of the wrong command; "" stands for a word too many.
 ELSEWHERE = {
     ("shot", "--style"): "styles are drawn by `bmaya views NAME --style STYLE`; "
     "`shot` renders the scene as it is, with --light and --camera.",
+    ("diff", ""): "two meshes: `bmaya diff A --against B`.",
 }
 
 # Other names of the styles of `views`, taken as they are.
