@@ -256,11 +256,12 @@ class Bench:
     def coarse(self, names: list[str], least: float) -> str:
         """What is said of bends with few vertices where no edge loop could be added."""
         quads = sum(len(face) == 4 for face in self.faces) >= MOSTLY * len(self.faces)
-        why = "the quads run in none there" if quads else "a scan or a triangulated mesh has none"
+        why = "its edges do not run in rings round the limb" if quads else "it is made of triangles"
         return (
-            f"few vertices to bend at {skeleton.some(names)}: as little as {least:g} "
-            f"row{'' if least == 1 else 's'} across the bend, where {LOOPS_NEEDED} make it round. "
-            f"Weights do not mend such a corner, and there is no edge loop to add: {why}"
+            f"the mesh is too coarse to bend round at {skeleton.some(names)}: only {least:g} "
+            f"row{'' if least == 1 else 's'} of vertices at the joint, {LOOPS_NEEDED} are needed. "
+            "Such a joint bends at a corner, and no weights change that. One cut does not add a "
+            f"row there, for {why}: it takes a new mesh, so tell the user and go on"
         )
 
     def edges_along(self, stand: Stand) -> np.ndarray:
