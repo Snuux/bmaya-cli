@@ -1525,7 +1525,8 @@ def build_parser() -> argparse.ArgumentParser:
         "directions that fail. IK that only goes straight and a limb that stretches evenly\n"
         "(`stretch`) are right. Controls that move the whole body or less than two bones are\n"
         "`skipped`; --controls tests those too, and `limbs` names every limb such a control was\n"
-        "measured on. `untested` names limbs that no tested control took along; with them, or\n"
+        "measured on. `aside` counts helper joints moved a little by a bend, which is meant.\n"
+        "`untested` names limbs that no tested control took along; with them, or\n"
         "with the end of an IK chain that a constraint moves as well, `ok` is false.\n"
         "The scene comes back as it was, keys included.",
         examples(
@@ -1594,9 +1595,11 @@ def build_parser() -> argparse.ArgumentParser:
         "joints. --skip names joints that must hold no flesh (weapon_r,eye_l), --max the\n"
         "influences per vertex (default 4). The result names the joints `outside` the body,\n"
         "the `helpers` that stand on another joint or along its bone, the chain `ends`, the\n"
-        "`idle` ones that got no weight though they should, and the `unreached` vertices,\n"
+        "`face` joints (the skin stays with the head, a separate eyeball follows its eye),\n"
+        "the `idle` ones that got no weight though they should, and the `unreached` vertices,\n"
         "which follow their neighbours. `stand_ins`: the skin has a helper that follows a\n"
-        "joint, not the joint itself, and the helper holds the flesh.\n\n"
+        "joint, not the joint itself, and the helper holds the flesh. `helper_joints`: half\n"
+        "and twist joints, of the rig or made by --helpers, that got their share of the skin.\n\n"
         "Weights go to and from a JSON file of one {joint: weight} object per vertex:\n"
         "  --save FILE       write the mesh's weights\n"
         '  --load FILE       set them from such a list, or from a file whose "weights"\n'
@@ -1723,6 +1726,7 @@ def build_parser() -> argparse.ArgumentParser:
         "                     three. hip, shoulder: only when named, they gain little and can\n"
         "                     sharpen the crease. A bend that keeps all of its volume gets\n"
         "                     none (`skipped`). --bend says which kinds a body needs.\n"
+        "                     finger: half joints on every bend of the fingers, when named.\n"
         "                     wrist: the twist joints of the forearms alone, for hands that\n"
         "                     turn over. elbow_l, wrist_r: one side alone\n"
         "  --helpers off      takes them out; the skin gets back the weights it had",
@@ -1886,7 +1890,7 @@ def build_parser() -> argparse.ArgumentParser:
         const="elbow,knee,twist",
         default="",
         metavar="KINDS",
-        help="add joints for elbow, knee, twist (without a word), wrist, hip, shoulder, or off",
+        help="add joints: elbow, knee, twist (the default), wrist, finger, hip, shoulder; or off",
     )
     skin.add_argument(
         "--fix", default="", metavar="ZONE", help="new weights for a place: shoulder_l:under"
