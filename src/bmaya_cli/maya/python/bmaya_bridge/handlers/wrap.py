@@ -153,6 +153,7 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     load_wrapping()
     from bmaya_bridge.wrapping import engine
     from bmaya_bridge.wrapping.align import Similarity
+    from bmaya_bridge.wrapping.landmarks import kind_of
 
     base, target = base_and_target(params)
     keep = text_param(params, "keep") or "mesh"
@@ -244,10 +245,16 @@ def wrap_mesh(params: dict[str, Any]) -> dict[str, Any]:
     image = bool_param(params, "image")
     if not summary["ok"]:
         summary["fixes"] = _wrapadvice.fixes(
-            summary, pair + placing(params), bool_param(params, "in_place")
+            summary,
+            pair + placing(params),
+            bool_param(params, "in_place"),
+            shows(base_mesh, summary),
+            feather is not None,
         )
     where = _wrapadvice.stands(summary, pair + placing(params))
-    doubt = place_doubt(summary["fit"], pair)
+    end_held = masks is not None and masks.keep is not None and holds_ends(base_mesh, masks.keep)
+    head = any(kind_of(name) == "face" for name in [*summary.get("found", []), *pairs.base])
+    doubt = place_doubt(summary["fit"], pair, end_held, head)
     summary["hint"] = f"{doubt}{next_step(summary, image)} {where}".rstrip()
     try:
         if image:
@@ -299,8 +306,27 @@ def name_marks(problems: list[dict[str, Any]], names: list[str]) -> None:
         problem.pop("mark", None)
 
 
-def place_doubt(fit: dict[str, Any], pair: str) -> str:
-    """What to do when the target could as well lie another way, or ""."""
+def shows(base: Mesh, summary: dict[str, Any]) -> str:
+    """What BASE is, when a problem asks for its places; to read it takes a second."""
+    from bmaya_bridge.wrapping.landmarks import shows as read
+
+    asks = {"loose", "flipped", "skewed", "uneven"}
+    if asks.isdisjoint(problem["kind"] for problem in summary["problems"]):
+        return ""
+    return read(base)
+
+
+def holds_ends(base: Mesh, keep: NDArray[np.bool_]) -> bool:
+    """Whether most of the open borders of BASE are held, so that no end of it has to match."""
+    from bmaya_bridge.wrapping.mesh import on_open_edges
+
+    ends = on_open_edges(base)
+    return bool(ends.any() and keep[ends].mean() > 0.5)
+
+
+def place_doubt(fit: dict[str, Any], pair: str, end_held: bool = False, head: bool = False) -> str:
+    """What to do when the target could as well lie another way, or "". Necks lean differently from
+    `head` to head, so their turn says nothing."""
     places = fit.get("candidates", [])
     if places:
         return (
@@ -311,8 +337,10 @@ def place_doubt(fit: dict[str, Any], pair: str) -> str:
         )
     if fit["ambiguous_facing"]:
         return "Front and back fit alike: if the sheet shows it facing the wrong way, add --flip. "
-    end = fit.get("cut_end")
-    if end and (abs(end["size"] - 1.0) > END_SIZE or end["degrees"] > END_TURN):
+    end = None if end_held else fit.get("cut_end")
+    sized = end and abs(end["size"] - 1.0) > END_SIZE and matches_unsized(end["size"], fit["scale"])
+    turned = end and end["degrees"] > END_TURN and not head
+    if end and (sized or turned):
         return (
             f"TARGET was sized {fit['scale']:.3g} times to BASE's height, and the end it was cut "
             f"off at does not match BASE's: {end['size']:.2f} times its size, {end['degrees']:.0f} "
@@ -320,6 +348,11 @@ def place_doubt(fit: dict[str, Any], pair: str) -> str:
             "pose, wrap with --same-size. "
         )
     return ""
+
+
+def matches_unsized(end_size: float, scale: float) -> bool:
+    """Whether the end would match better had the target kept its own size."""
+    return abs(end_size / scale - 1.0) < 0.5 * abs(end_size - 1.0)
 
 
 def next_step(summary: dict[str, Any], drawn: bool) -> str:
@@ -330,6 +363,13 @@ def next_step(summary: dict[str, Any], drawn: bool) -> str:
             "these fingers keep the base's shape. "
         )
     if summary["ok"]:
+        room = summary.get("passage", {})
+        if room.get("lacking"):
+            fused += (
+                f"TARGET stands up to {room['step']:g} off the held border, and the skin beside it "
+                "goes over in a wide passage that does not lie on TARGET: when a feature is in it, "
+                "name a wider part. "
+            )
         look = "Check the sheet." if drawn else "Look at it before you go on: -o FILE draws it."
         store = "" if "shape" in summary else " --keep shape stores it as a blend shape target."
         return f"{fused}No problems found. {look}{store}"
