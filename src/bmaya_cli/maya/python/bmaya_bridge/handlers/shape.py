@@ -1,7 +1,7 @@
 """`bmaya skin MESH --shape PLACE`: a corrective shape, a blend shape target that comes in as a
 joint bends and gives the skin there back what the bend took from it.
 
-The form it goes to is that of elastic flesh round the joint. The math is in
+The form it goes to is that of elastic flesh round the joint, as full as at rest. The math is in
 `bmaya_bridge.skinning`, which needs scipy; nothing here imports it before `_scipy.load`.
 """
 
@@ -355,7 +355,7 @@ def chooser_of(
             hint="A shape needs a mesh with an inside. Clothes take the shapes of the body under "
             f"them: bmaya transfer BODY {name} --follow",
         )
-    return Chooser(skin, mesh, patch, place, state, goal)
+    return Chooser(skin, patch, place, state, goal)
 
 
 def skeleton_of(subject: Subject, before: _bend.Measured) -> Skeleton:
@@ -403,15 +403,6 @@ def no_better(
             f"{place} in {pose} is as near to the elastic form as a shape gets it without folding "
             "it sharper.",
             hint=f"`bmaya skin {name} --bend` lists the places that bend worst; or {another}",
-        )
-    from bmaya_bridge.skinning.choosing import THROUGH
-
-    if found.measure == THROUGH:
-        return BridgeError(
-            f"No shape makes {place} in {pose} better without harm: the best one puts "
-            f"{found.now:.0f} vertices into other skin, {found.was:.0f} are there now. Nothing "
-            "was changed.",
-            hint=another[0].upper() + another[1:],
         )
     was, now = (bendreport.shown(found.measure, value) for value in (found.was, found.now))
     usual = bendreport.usual(found.measure, found.place, found.pose)
@@ -516,8 +507,6 @@ def told_pose(chooser: Chooser, found: Shape) -> dict[str, Any]:
     radius = chooser.patch.radius * unit_per_cm()
     was_gap, now_gap = (rnd(gap * radius) for gap in found.gap)
     told: dict[str, Any] = {"from_elastic": {"was": was_gap, "now": now_gap}}
-    if any(found.overlap):
-        told["verts_inside"] = dict(zip(("was", "now"), found.overlap, strict=True))
     for measure in bendreport.MEASURES:
         key = (chooser.place, measure, state.pose.name)
         if key in now:

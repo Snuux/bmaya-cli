@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from bmaya_bridge.bendcheck import Skin, verts_at
+from bmaya_bridge.bendcheck import Homes, Skin, verts_at
 from bmaya_bridge.bodyposes import ROLLS
 from bmaya_bridge.bodyroles import SIDES, Body
 
@@ -25,7 +25,11 @@ FLAT = 1.7
 SPREAD = 0.25
 """With so much of the skin round a zone held from afar too, `--fix` has nothing good to take."""
 FOLDED = 1.2
-"""The same for an elbow, a knee, a wrist or an ankle after `--fold` with WIDTH."""
+"""The same for a wrist or an ankle after `--fold` with WIDTH."""
+COLLAPSED = 5.0
+"""An elbow or a knee past this score is blended half and half far up both bones. A helper there
+folds it sharply, so the passage is narrowed first; the worst bends of finished skins and of
+`--bind` come to 4.3."""
 WIDTH = "1,1"
 USUAL = 1.0
 """A joint more in the game is worth it only for what is worse than on hand-made skins."""
@@ -94,11 +98,13 @@ SHAPES = {
     ("hip", "volume"): ("leg_side",),
     ("wrist", "volume"): ("wrist_up",),
     ("ankle", "volume"): ("foot_down",),
+    ("elbow", "volume"): ("elbow_90", "elbow_140"),
+    ("knee", "volume"): ("knee_90", "knee_140"),
     ("elbow", "crease"): ("elbow_90",),
     ("knee", "crease"): ("knee_90",),
 }
-"""The poses where `--shape` made the trouble smaller on every skin it was run on. In deeper bends
-of an elbow or a knee, and with an arm or a leg in front, it did nothing for some, or refused."""
+"""The poses where `--shape` made the trouble smaller on every skin it was run on. With an arm or
+a leg in front it did nothing for some, or refused."""
 WHOLE = ("fingers", "spine")
 """Places without sides, whose skin has no good border to take weights from."""
 
@@ -171,7 +177,7 @@ def beyond(skin: Skin, joint: int, verts: np.ndarray, place: str) -> np.ndarray:
     return np.min(gaps, axis=0) / skin.radius[place]
 
 
-def keeper(skin: Skin, weights: np.ndarray, joint: int) -> int:
+def keeper(skin: Homes, weights: np.ndarray, joint: int) -> int:
     """The joint itself, or the helper under it that holds its skin when it holds none."""
     if weights[:, joint].max() >= HOLDS:
         return joint
@@ -320,12 +326,14 @@ def cause_of(
         if rolled and own:
             bone, _ = TWISTED.get(part, ("", 0.0))
             return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
-        if part in BENDS:
+        if part in DEEP:
+            if score > COLLAPSED:
+                return "wide bend"
+            if score > USUAL and place in missing:
+                return "thin bend"
+        elif part in BENDS:
             if score > FOLDED:
                 return "wide bend"
-            helps = score > USUAL and part in DEEP and place in missing
-            if helps:
-                return "thin bend"
         elif score > FLAT:
             return "flat"
         return "one pose" if shaped else "joint"

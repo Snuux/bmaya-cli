@@ -75,6 +75,7 @@ def test_a_patch_on_one_side_of_a_hip_has_no_volume_to_lose() -> None:
     whole, _ = measured(BODY, set())
     off = BODY.points - whole.centre("hip_l")
     gone = (np.linalg.norm(off, axis=1) < 3.0 * whole.radius["hip_l"]) & (off[:, 0] < 4.0)
+    gone &= BODY.points[:, 0] > 0.0
     owners = np.repeat(np.arange(len(BODY.counts)), BODY.counts)
     kept = np.bincount(owners, gone[np.array(BODY.corners)]) == 0
     patched = BODY._replace(
@@ -85,6 +86,58 @@ def test_a_patch_on_one_side_of_a_hip_has_no_volume_to_lose() -> None:
     assert cells["hip_l", "leg_side"].volume is None
     assert cells["hip_l", "leg_side"].stretch > 1.0
     assert 50.0 < cells["hip_r", "leg_side"].volume < 110.0
+
+
+def test_skin_that_goes_into_itself_is_not_lost() -> None:
+    corners = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)], float)
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    triangles = np.array([part for a, b, c, d in faces for part in ((a, b, c), (a, c, d))])
+    both = bendcheck.Rims(np.vstack([triangles, triangles + 8]), 16)
+    assert both.volume(np.vstack([corners, corners + [0.3, 0.0, 0.0]])) == pytest.approx(2.0)
+
+
+def test_a_roll_shared_along_the_bone_loses_nothing_and_a_wrung_wrist_does() -> None:
+    skin, cells = measured(BODY, {"forearm_roll_in"})
+    assert cells["wrist_l", "forearm_roll_in"].volume < 75.0
+
+    elbow, wrist = (BODY.at[BODY.names.index(name)] for name in ("lowerarm_l", "hand_l"))
+    along = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+    shares = ((BODY.points - elbow) @ along / np.linalg.norm(wrist - elbow)).clip(0.0, 1.0)
+    posed = np.array(
+        [
+            elbow + bodyposes.turned(along, 80.0 * share) @ (point - elbow)
+            for point, share in zip(BODY.points, shares, strict=True)
+        ]
+    )
+    still = np.broadcast_to(np.eye(4), (len(BODY.names), 4, 4))
+    assert skin.wrung("wrist_l", posed, still) == pytest.approx(100.0, abs=0.1)
+
+
+@pytest.mark.parametrize("off", [-0.5, 0.5])
+def test_a_joint_off_the_middle_of_the_limb_keeps_the_scale(off: float) -> None:
+    whole, _ = measured(BODY, set())
+    at = BODY.at.copy()
+    at[BODY.names.index("lowerarm_l"), 2] += off * whole.radius["elbow_l"]
+    skin, _ = measured(BODY._replace(at=at), set())
+    assert skin.size["elbow_l"] == pytest.approx(whole.size["elbow_l"], rel=0.25)
+
+
+def test_a_sleeve_on_an_arm_loses_as_much_as_the_arm() -> None:
+    count = len(BODY.points)
+    skin, bare = measured(BODY, {"elbow_90"})
+    normals = np.zeros_like(BODY.points)
+    for corner in range(3):
+        np.add.at(normals, skin.triangles[:, corner], skin.normals * skin.areas[:, None])
+    normals *= skin.facing / np.linalg.norm(normals, axis=1, keepdims=True).clip(1e-12)
+    dressed = BODY._replace(
+        points=np.vstack([BODY.points, BODY.points + 0.3 * normals]),
+        weights=np.vstack([BODY.weights, BODY.weights]),
+        counts=[*BODY.counts, *BODY.counts],
+        corners=[*BODY.corners, *(corner + count for corner in BODY.corners)],
+    )
+    _, both = measured(dressed, {"elbow_90"})
+    key = ("elbow_l", "elbow_90")
+    assert both[key].volume == pytest.approx(bare[key].volume, abs=3.0)
 
 
 @pytest.mark.parametrize(("turn", "up"), [(BACKWARD, 1), (Z_UP, 2)])

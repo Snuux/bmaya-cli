@@ -41,6 +41,7 @@ from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons  # noqa: E402
 from bmaya_cli.launch import find_maya  # noqa: E402
 from skinning.stand_look import spoiled  # noqa: E402
 from skinning.stand_score import (  # noqa: E402
+    LOST,
     PARTS,
     Case,
     Goal,
@@ -70,8 +71,9 @@ BEHIND = 0.2
 WORSE_SHARE = 0.15
 """How much of the saved number a new one may go over it before it counts as worse."""
 WORSE_FLOOR = {
-    **dict.fromkeys(PARTS, 0.15),
+    **dict.fromkeys((*PARTS, LOST), 0.15),
     "loss": 1.0,
+    "thin": 1.0,
     "away": 2.0,
     "away_max": 5.0,
     "mixed": 3.0,
@@ -373,8 +375,10 @@ def main() -> int:
         for done in as_completed([pool.submit(task, name, files[name]) for name in wanted]):
             outcome = done.result()
             before = saved[baselines[outcome.name]].get(outcome.name, {})
-            if OURS in outcome.scores:
-                outcome.worse = worsened(outcome.scores[OURS].numbers, before.get(OURS, {}))
+            for method in (OURS, HELPED):
+                if method in outcome.scores and method in before:
+                    found = worsened(outcome.scores[method].numbers, before[method])
+                    outcome.worse += [f"{method} {text}" for text in found]
             outcomes.append(outcome)
             print("\n".join(lines(outcome)), flush=True)
 

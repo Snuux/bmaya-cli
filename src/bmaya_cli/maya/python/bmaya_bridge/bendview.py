@@ -360,7 +360,8 @@ def close_up(stage: Stage, row: dict[str, Any], trouble: Trouble) -> Close:
     liked = side_on(stage, place, [middle_of(stage, bone, middle) for bone in pulling], reach)
     alone = whole.only(skin_round(skin, place))
     sight, eye, seen = clearest(whole, alone, trouble, liked)
-    if seen < BURIED:
+    # What a thin limb lost is told by its outline, while its worst skin lies in the fold.
+    if measure_of(row) == "volume" or seen < BURIED:
         every = skin.places[place]
         some = every[:: max(len(every) // SAMPLES, 1)]
         trouble = Trouble(some, np.ones(len(some)))

@@ -97,6 +97,21 @@ def test_a_place_with_a_helper_gets_no_second_one(body: Body) -> None:
     assert len(ours.helpers) == 2
 
 
+def test_a_twist_joint_at_a_bend_leaves_room_for_the_half_joint(body: Body) -> None:
+    elbow = by_place(body, "elbow")["elbow_l"]
+    roll = body.joints[0]._replace(
+        path="|roll",
+        name="lowerarm_twist_01_l",
+        parent=elbow.parent,
+        at=tuple(elbow.at),
+        skins=True,
+        rides=True,
+    )
+    found = helperjoints.plan(body._replace(joints=[*body.joints, roll]), ["elbow"])
+    assert [helper.place for helper in found.helpers] == ["elbow_l", "elbow_r"]
+    assert found.skipped == []
+
+
 @pytest.mark.parametrize(
     ("joint", "word", "number", "name"),
     [

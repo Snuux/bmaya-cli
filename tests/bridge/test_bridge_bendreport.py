@@ -107,11 +107,11 @@ def test_changes_within_usual_are_counted_and_not_listed() -> None:
 def test_a_new_trouble_is_told_before_a_larger_change_that_stays_usual() -> None:
     was = [
         Cell("knee_l", "knee_90", 95.0, 0.0, 0.0, 1.0),
-        Cell("knee_l", "squat", 95.0, 9.0, 0.0, 1.0),
+        Cell("knee_l", "squat", 95.0, 14.0, 0.0, 1.0),
     ]
-    now = [was[0]._replace(bulge=8.0), was[1]._replace(bulge=13.0)]
+    now = [was[0]._replace(bulge=12.0), was[1]._replace(bulge=20.0)]
     (row,) = bendreport.compare(report(was), report(now))["worse"]
-    assert (row["pose"], row["was"], row["now"]) == ("squat", 9, 13)
+    assert (row["pose"], row["was"], row["now"]) == ("squat", 14, 20)
 
 
 def test_both_sides_that_change_alike_share_a_row() -> None:
@@ -130,29 +130,30 @@ def test_a_limb_that_folds_in_a_roll_is_twisted_and_a_swollen_one_is_not() -> No
 @pytest.mark.parametrize(
     ("volume", "crease", "told"),
     [
-        (81.0, 27.5, "no pose got worse"),
-        (90.0, 20.0, "no pose got worse"),
-        (78.5, 27.5, "no pose got worse than hand-made skins are; nearest to it is knee_l"),
-        (60.0, 27.5, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, volume 81 to 60"),
-        (78.5, 80.0, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, crease 28 to 80"),
+        (96.0, 27.5, "no pose got worse"),
+        (98.0, 20.0, "no pose got worse"),
+        (93.0, 27.5, "no pose got worse than hand-made skins are; nearest to it is knee_l"),
+        (60.0, 27.5, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, volume 96 to 60"),
+        (93.0, 80.0, "WORSE in 1 of 1 poses, most of all knee_l in knee_90, crease 28 to 80"),
     ],
 )
 def test_an_edit_that_spoils_a_pose_is_told_from_one_that_stays_usual(
     volume: float, crease: float, told: str
 ) -> None:
     cells = [Cell("knee_l", "knee_90", volume, 11.0, crease, 1.6), *WHOLE.cells[1:]]
-    said = bendreport.verdict(WHOLE, report(cells))
+    was = [WHOLE.cells[0]._replace(volume=96.0), *WHOLE.cells[1:]]
+    said = bendreport.verdict(report(was), report(cells))
     assert said == told or (told != "no pose got worse" and said.startswith(told)), said
 
 
-@pytest.mark.parametrize(("volume", "way"), [(76.0, "BETTER on the whole: "), (55.0, "WORSE in 1")])
+@pytest.mark.parametrize(("volume", "way"), [(91.0, "BETTER on the whole: "), (70.0, "WORSE in 1")])
 def test_a_big_mend_is_worth_a_small_loss_and_not_a_big_one(volume: float, way: str) -> None:
-    creased = report([Cell("knee_l", "knee_90", 81.0, 11.0, 80.0, 1.6)])
+    creased = report([Cell("knee_l", "knee_90", 96.0, 11.0, 80.0, 1.6)])
     mended = report([Cell("knee_l", "knee_90", volume, 11.0, 27.5, 1.6)])
     said = bendreport.verdict(creased, mended)
     assert said.startswith(way), said
     assert ("crease 80 to 28" in said) == way.startswith("BETTER"), said
-    assert f"volume 81 to {volume:.0f}" in said, said
+    assert f"volume 96 to {volume:.0f}" in said, said
 
 
 def test_usual_volume_at_an_angle_lies_between_the_measured_ones() -> None:

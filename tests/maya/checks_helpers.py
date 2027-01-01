@@ -338,13 +338,13 @@ def check_helpers_refused() -> str:
 def check_full_bends_are_skipped() -> str:
     build(body_sample.body())
     limit = helperjoints.FULL
-    helperjoints.FULL = 82.0
+    helperjoints.FULL = 76.5
     try:
         found = help_body()
     finally:
         helperjoints.FULL = limit
-    assert found["skipped"]["items"] == ["knee: full already, 84 % volume"], found
-    assert cmds.objExists("lowerarm_half_l") and not cmds.objExists("shin_half_l")
+    assert found["skipped"]["items"] == ["elbow: full already, 77 % volume"], found
+    assert cmds.objExists("shin_half_l") and not cmds.objExists("lowerarm_half_l")
     return found["skipped"]["items"][0]
 
 

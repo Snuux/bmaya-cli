@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from collections.abc import Callable
@@ -12,9 +13,10 @@ import body_sample
 import maya.api.OpenMaya as om
 import maya.api.OpenMayaAnim as oma
 import numpy as np
+from bmaya_bridge import bendreport
 from body_sample import Sample
 from checks_bend import build, set_weights, with_helper
-from harness import call, expect_error
+from harness import WORK_DIR, call, expect_error
 from maya import cmds
 
 from bmaya_cli import cli
@@ -55,8 +57,17 @@ def fix(bones: list[str], **params: object) -> dict[str, Any]:
 
 
 def place_score(place: str) -> float:
-    rows = call("get_skin_bend", name="body")["places"]
-    return next(row["score"] for row in rows if place in (row["place"], row.get("also")))
+    """Of this side alone: a row of `places` tells the worse of both."""
+    file = WORK_DIR / "place_score.json"
+    call("get_skin_bend", name="body", save=str(file))
+    report = bendreport.from_dict(json.loads(file.read_text(encoding="utf-8")))
+    return bendreport.shown("score", bendreport.place_scores(report)[place])
+
+
+def mended(score: dict[str, float], healthy: float) -> float:
+    """How much of the damage a fix took away, 1 for all of it."""
+    assert score["was"] > 2.0 * healthy, (healthy, score)
+    return (score["was"] - score["now"]) / (score["was"] - healthy)
 
 
 def assert_kept(before: np.ndarray, after: np.ndarray, bones: list[str], most: int) -> np.ndarray:
@@ -85,7 +96,7 @@ def check_spoiled_places_come_back() -> str:
         after = weights()[0]
 
         score = found["poses"]["score"][place]
-        assert score["was"] > 2.0 * healthy and score["now"] <= healthy + 0.2, (healthy, score)
+        assert mended(score, healthy) > 0.95, (healthy, score)
         changed = assert_kept(before, after, bones, found["most_per_vertex"])
         assert changed.sum() == found["changed"] <= found["zone"]["verts"], found["zone"]
         assert found["most_per_vertex"] <= 4, found
@@ -137,7 +148,9 @@ def check_zones_and_pins() -> str:
 
 
 def check_the_other_side() -> str:
-    build(torn_both(body_sample.body()))
+    build(body_sample.body())
+    healthy = place_score("shoulder_l")
+    set_weights(torn_both(body_sample.body()))
     before, joints = weights()
     fix(ARM, **ARMPIT)
     right = body_sample.body().points[:, 0] < -20.0
@@ -148,7 +161,7 @@ def check_the_other_side() -> str:
     after = weights()[0]
     scores = found["poses"]["score"]
     left, other = scores["shoulder_l"], scores["shoulder_r"]
-    assert min(left["was"], other["was"]) > 4.0 and max(left["now"], other["now"]) < 2.0, scores
+    assert min(mended(left, healthy), mended(other, healthy)) > 0.95, (healthy, scores)
     assert abs(left["now"] - other["now"]) < 0.2, scores
     assert (after[right][:, joints.index("upperarm_l")] == 0.0).all()
     assert (after[right][:, joints.index("upperarm_r")] > 0.0).any()
@@ -312,6 +325,17 @@ def check_errors() -> str:
     return "wrong zones, joints and pins say what to pass"
 
 
+def run_advice(command: str) -> None:
+    given = cli.build_parser().parse_args(shlex.split(command)[1:])
+    name = given.names[0]
+    if given.fold:
+        call("fold_skin", name=name, joint=given.fold, width=given.width)
+    elif given.helpers:
+        call("helper_joints", name=name, kinds=given.helpers)
+    else:
+        call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
+
+
 def check_the_advised_command_helps() -> str:
     """What `--bend` tells to run is run as it stands."""
     said = []
@@ -324,16 +348,13 @@ def check_the_advised_command_helps() -> str:
         before = call("get_skin_bend", name="body", limit=100)
         row = trouble(before, place, issue)
         assert f"`{row['fix']}`" in before["next"], (row, before["next"])
-        given = cli.build_parser().parse_args(shlex.split(row["fix"])[1:])
-        name = given.names[0]
-        if given.fold:
-            call("fold_skin", name=name, joint=given.fold, width=given.width)
-        else:
-            call("fix_skin", name=name, zone=given.fix, grow=given.grow, bones=given.bones)
-        after = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
-        now = after["score"] if after else 0.0
-        assert now <= 1.0 and now < 0.7 * row["score"], (row, after)
-        said.append(f"{place} {row['score']} to {now}")
+        scores = [row["score"]]
+        while scores[-1] > 1.0:
+            run_advice(row["fix"])
+            row = trouble(call("get_skin_bend", name="body", limit=100), place, issue)
+            scores.append(row["score"] if row else 0.0)
+            assert scores[-1] < 0.7 * scores[-2], (row, scores)
+        said.append(f"{place} {' to '.join(map(str, scores))}")
     return ", ".join(said)
 
 

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from bmaya_bridge import bendcheck, bendheat, bendreport, bendview, bodyposes
 from bmaya_bridge.bendview import Eye, Sight, Stage
+from bmaya_bridge.bodyroles import unit
 
 BODY = body_sample.body()
 PARTS = 3
@@ -98,6 +99,24 @@ def test_armpit_and_groin_are_taken_from_where_they_are_seen(
     assert figure.eye.toward @ found.stage.skin.body.front > -0.5
 
 
+def test_a_thin_elbow_is_seen_from_its_side() -> None:
+    elbow = bent(body_sample.body(), "elbow_90")
+    stage = elbow.stage
+    row = elbow.row("elbow_l", "volume", "upperarm_l", "lowerarm_l")
+    ways = [
+        unit(bone.end - bone.start)
+        for bone, segment in zip(stage.bones, stage.skin.segments, strict=True)
+        if "elbow_l" in segment.places
+    ]
+    hinge = unit(np.cross(ways[0], ways[1]))
+    # The worst skin looks along the arm, so an eye that only wants to see it looks along too.
+    verts = np.array(stage.skin.places["elbow_l"])
+    verts = verts[stage.sight.normals[verts] @ ways[0] > 0.9]
+    trouble = bendview.Trouble(verts, np.ones(len(verts)))
+    close = bendview.close_up(stage, row, trouble)
+    assert abs(close.eye.toward @ hinge) > 0.8
+
+
 def test_what_is_visible_agrees_with_rays() -> None:
     stage = bent(BODY, "squat").stage
     verts = np.arange(0, len(BODY.points), 23)
@@ -128,7 +147,8 @@ def test_a_hand_stuck_in_the_body_is_shown_without_it() -> None:
     stage = stage._replace(sight=Sight(stage.skin, points))
     verts = stage.skin.places["fingers_l"][::7]
     trouble = bendview.Trouble(verts, np.ones(len(verts)))
-    row = {"place": "fingers_l", "pose": "fist", "bones": {}, "verts": verts.tolist()}
+    row = {"place": "fingers_l", "pose": "fist", "crease": 90.0, "bones": {}}
+    row["verts"] = verts.tolist()
     close = bendview.close_up(stage, row, trouble)
     assert close.cut and close.seen > bendview.BURIED, close.seen
     assert len(close.sight.triangles) < len(stage.sight.triangles) / 2

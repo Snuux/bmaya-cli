@@ -15,7 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from bmaya_bridge import bodyposes
-from bmaya_bridge.bendcheck import Skin
+from bmaya_bridge.bendcheck import Skin, narrowest
 from bmaya_bridge.bodyposes import Poser
 from bmaya_bridge.bodyroles import SIDES, Body, unit
 
@@ -36,7 +36,7 @@ WORDS = (*KINDS, WRIST)
 USUAL = ("elbow", "knee", TWIST)
 """What a body gets unasked. A hip or a shoulder gains little and may fold sharper."""
 FULLEST = {"elbow": "elbow_140", "knee": "knee_140", "hip": "squat", "shoulder": "arm_front"}
-FULL = 100.0
+FULL = 97.0
 """A bend that keeps this much of its volume, in percent, has no use for more."""
 
 HALF = 0.5
@@ -54,6 +54,8 @@ and where it takes all it can. Cosines of the angle to the outer side."""
 OUTER_OF_BALL = (-0.5, 0.5)
 MOST_OF_BALL = 0.6
 """More of a hip or a shoulder to the half joint makes a corner of the buttock in a squat."""
+ROLLS_ALONE = re.compile(r"twist|roll", re.IGNORECASE)
+"""A joint of a roll that stands at a bend does nothing for the bend."""
 SAME_PLACE = 1e-3
 """Joints this near, as a share of the bone, stand in one place."""
 ON_BONE = 0.1
@@ -67,10 +69,6 @@ WAY_OFF = 0.7
 """How far the skin round a crowded spot is still held back, as a share of the bone."""
 ROUNDS = 4
 CHUNK = 64
-BANDS = (0.08, 0.15, 0.3)
-"""Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
-enough vertices, for on a coarse mesh a ring stands aslant."""
-FEWEST_IN_BAND = 6
 UNTOUCHED = 1e-5
 
 SIDE_ENDING = re.compile(r"^(.+?)([_.]?(?:left|right|lf|rt|l|r))$", re.IGNORECASE)
@@ -146,14 +144,8 @@ def left_of_wrist(skin: Skin, weights: np.ndarray, side: str, degrees: float) ->
     wrung = 2.0 * rolled * (1.0 - rolled) * (1.0 - np.cos(np.radians(degrees)))
     now = away * np.sqrt((1.0 - wrung).clip(0.0))
 
-    bands = np.array(BANDS) * skin.radius[place]
-    kept = 1.0
-    for middle in np.arange(height.min(), height.max(), bands[0]):
-        gaps = abs(height - middle)
-        ring = next((gaps < band for band in bands if (gaps < band).sum() >= FEWEST_IN_BAND), None)
-        if ring is not None and away[ring].sum() > 0.0:
-            kept = min(kept, float(now[ring].sum() / away[ring].sum()))
-    return kept
+    kept = narrowest(height, away, now, skin.radius[place])
+    return 1.0 if kept is None else min(1.0, kept)
 
 
 def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[str, str]:
@@ -211,7 +203,8 @@ class _Builder:
             return
         near = SAME_PLACE * self.length(joint, self.body.roles[f"{beyond}_{side}"])
         here = np.linalg.norm(self.at - self.at[joint], axis=1) < near
-        if there := self.riding(np.flatnonzero(here)):
+        others = [j for j in np.flatnonzero(here) if not ROLLS_ALONE.search(self.joints[j].name)]
+        if there := self.riding(others):
             self.skipped.append(f"{place}: {there} is there already")
             return
         name = self.named(self.joints[joint].name, "half")

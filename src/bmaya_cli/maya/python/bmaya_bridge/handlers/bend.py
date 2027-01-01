@@ -134,7 +134,7 @@ def what_helpers_do(measured: _bend.Measured, cluster: str) -> str:
     told = []
     if kinds:
         told.append(
-            f"Weights alone do not keep the shape at every place: {call} {','.join(kinds)}` adds "
+            f"Weights alone do not keep the volume at every place: {call} {','.join(kinds)}` adds "
             "joints that do."
         )
     missing = _bend.no_helper_at(measured.skin)
@@ -226,12 +226,12 @@ def next_step(
         )
     if "--helpers" in mend:
         return (
-            f"`{mend}` adds joints that keep the shape there and follow by themselves; then "
+            f"`{mend}` adds joints that keep the volume there and follow by themselves; then "
             f"`{bend}` again. `bmaya undo` takes it back."
         )
     if "--shape" in mend:
         return (
-            f"`{mend}` makes a blend shape that gives the skin its form back in that pose, last, "
+            f"`{mend}` makes a blend shape that gives the skin its volume back in that pose, last, "
             f"when the weights are done; then `{bend}` again. `bmaya undo` takes it back."
         )
     if not saved and not old:

@@ -1,5 +1,6 @@
-"""The best corrective shape for one pose: near to the elastic form, with no more folds than
-before, and no harm to any other pose."""
+"""The best corrective shape for one pose: near to the elastic form as full as at rest, with no
+more folds than before, and no harm to any other pose. The skin may go into itself: what is
+folded away in a bend is there all the same."""
 
 from __future__ import annotations
 
@@ -12,16 +13,17 @@ from bmaya_bridge import bendreport
 from bmaya_bridge.bendcheck import Skin
 from bmaya_bridge.bodyposes import Pose
 from bmaya_bridge.shapepose import Cone
-from bmaya_bridge.skinning.shaping import RECIPES, Patch, Recipe, before_skin, buried
-from bmaya_bridge.wrapping.mesh import Mesh, Points
+from bmaya_bridge.skinning.shaping import RECIPES, Patch, Recipe, before_skin
+from bmaya_bridge.wrapping.mesh import Points
 
-STRENGTHS = (1.0, 0.75, 0.5)
+TRIES = ((1.0, 1.0), (1.0, 0.5), (1.0, 0.0), (0.75, 1.0), (0.5, 1.0))
+"""How much of the way to the elastic form, and how much of the volume that is still lost then.
+Elastic flesh keeps its form, not its volume, so the rest comes from a push outward."""
+MOST_PUSH = 0.35
+"""Radii of the limb: a bend that needs more to be full has no good form under it."""
+HALVINGS = 10
 REACHES = (1.0, 0.8, 0.6, 0.45)
 """How far from its pose the shape is felt, as a share of the way from the bind pose."""
-OVERLAP = 0.15
-"""Full flesh presses into itself in a fold, where nobody sees it. More than this share of the
-vertices of a place would show."""
-THROUGH = "overlap"
 
 Scores = dict[tuple[str, str, str], tuple[float, float]]
 
@@ -45,19 +47,17 @@ class Side(NamedTuple):
 
 class Shape(NamedTuple):
     """`offsets` are in the bind pose, one set for each side. `gap` is how far the skin stands
-    from the elastic form, before and after, in radii of the limb, `overlap` how many vertices
-    of the place lie inside other skin."""
+    from the elastic form, before and after, in radii of the limb."""
 
     offsets: list[Points]
     recipe: Recipe
     strength: float
     reach: float
     gap: tuple[float, float]
-    overlap: tuple[int, int]
 
 
 class Spoiled(NamedTuple):
-    """What a shape would make worse, in the unit of the measure; vertices for `THROUGH`."""
+    """What a shape would make worse, in the unit of the measure."""
 
     place: str
     measure: str
@@ -79,16 +79,14 @@ class Trial(NamedTuple):
 class Chooser:
     """`goal` is the elastic form, NaN where it is not known."""
 
-    def __init__(
-        self, skin: Skin, mesh: Mesh, patch: Patch, place: str, state: State, goal: Points
-    ) -> None:
+    def __init__(self, skin: Skin, patch: Patch, place: str, state: State, goal: Points) -> None:
         self.skin = skin
-        self.mesh = mesh
         self.patch = patch
         self.place = place
         self.state = state
-        self.elastic = goal
         self.known = np.isfinite(goal).all(axis=1)
+        whole = np.where(self.known[:, None], goal, state.points)
+        self.elastic = np.where(self.known[:, None], self.filled(whole, 1.0), np.nan)
         self.areas = skin.areas_at * patch.fade * self.known
         self.was = self.scores(state, state.points)
         self.gap = self.gap_of(state.points)
@@ -105,10 +103,23 @@ class Chooser:
     def worst(self, scores: Scores) -> float:
         return max(at for (place, _, _), (_, at) in scores.items() if place == self.place)
 
-    def overlap(self, points: Points) -> int:
-        """How many vertices of the place lie inside other skin."""
-        zone = np.flatnonzero(self.patch.fade > 0.0)
-        return int(buried(self.mesh.moved(points), zone, self.patch.radius).sum())
+    def filled(self, points: Points, share: float) -> Points:
+        """The skin pushed outward until it has this share of its lost volume back."""
+        if self.place not in self.skin.rims:
+            return points
+        left = self.skin.left(self.place, points)
+        if share <= 0.0 or left >= 100.0:
+            return points
+        wanted = left + share * (100.0 - left)
+        out = self.patch.radius * self.patch.outward(points)
+        low, high = 0.0, MOST_PUSH
+        for _ in range(HALVINGS):
+            middle = (low + high) / 2.0
+            if self.skin.left(self.place, points + middle * out) < wanted:
+                low = middle
+            else:
+                high = middle
+        return points + low * out
 
     def trials(self) -> tuple[list[Trial], list[tuple[float, Spoiled]]]:
         """The shapes that make the pose better, the best first, and what spoils the others."""
@@ -116,9 +127,10 @@ class Chooser:
         found, spoiled = [], []
         for recipe in RECIPES:
             way = self.patch.way(state.points, self.elastic, recipe)
-            offsets = before_skin(way, state.blend)
-            for strength in STRENGTHS:
-                trial = Trial(0.0, recipe, strength, strength * offsets)
+            for strength, full in TRIES:
+                points = self.filled(state.points + strength * way, full)
+                offsets = before_skin(points - state.points, state.blend)
+                trial = Trial(0.0, recipe, strength, offsets)
                 trial, harm = self.judged(trial)
                 if harm:
                     spoiled.append((trial.loss, harm))
@@ -148,14 +160,7 @@ class Chooser:
         """None when no shape is nearer to the elastic form."""
         trials, spoiled = self.trials()
         before = [self.scores(state, state.points) for state in states]
-        lapped = self.overlap(self.state.points) if trials else 0
         for trial in trials:
-            points = self.state.points + carried(trial.offsets, self.state.blend)
-            overlap = self.overlap(points)
-            if overlap - lapped > OVERLAP * len(self.patch.free):
-                through = Spoiled(self.place, THROUGH, self.state.pose.name, lapped, overlap)
-                spoiled.append((trial.loss, through))
-                continue
             offsets = [side.image(trial.offsets) for side in sides]
             for reach in REACHES:
                 harm = self.harm(states, before, sides, offsets, reach)
@@ -166,7 +171,6 @@ class Chooser:
                         trial.strength,
                         reach,
                         (self.gap, trial.gap),
-                        (lapped, overlap),
                     )
                 spoiled.append((trial.loss, harm))
         return min(spoiled, key=lambda one: one[0])[1] if spoiled else None

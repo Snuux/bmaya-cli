@@ -27,6 +27,9 @@ STUB_LENGTH = 0.35
 PAST_LENGTH = 1.5
 """Flesh this many radii past a joint that turns away is its own: a skull, a heel. Past a
 collarbone it is not: the neck goes there from the same chest."""
+RUNS_ON = 7.0
+"""Flesh that goes on for more of its own radii than this is another part of the body: the trunk
+over a pelvis whose root stands on the floor, the chest under a tongue."""
 STRAIGHT_ON = 0.7
 SAMPLES = 24
 
@@ -263,7 +266,9 @@ class _Builder(_Tree):
             return [tip], ahead < STUB_LENGTH * self.radius_along(at[above], start)
         turns = [(at[kid] - start) @ way / np.linalg.norm(at[kid] - start) for kid in kids]
         ends_here = max(turns) < STRAIGHT_ON and not self.passed_by(joint, above, way, helpers)
-        if ends_here and ahead > PAST_LENGTH * float(self.radius_at(start[None])[0]):
+        radius = float(self.radius_at(start[None])[0])
+        thick = max(radius, self.radius_along(tip.start, tip.stop))
+        if ends_here and ahead > PAST_LENGTH * radius and ahead < RUNS_ON * thick:
             bones.append(tip)
         return bones, False
 

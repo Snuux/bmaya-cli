@@ -11,8 +11,9 @@ from typing import NamedTuple
 
 import numpy as np
 
-from bmaya_bridge.bodyposes import Pose
+from bmaya_bridge.bodyposes import ROLLS, Pose
 from bmaya_bridge.bodyroles import SIDES, Body, unit
+from bmaya_bridge.crossing import solid_angles
 from bmaya_bridge.skinways import leaves_body
 
 # Limbs first: an edge between a limb and the trunk belongs to the limb.
@@ -42,12 +43,23 @@ RIVAL = 2.5
 CHOICES = 4
 # Skin on the middle line is as near to one leg as to the other: it goes to the first of them.
 TIE = 1e-4
-BALL = {"shoulder": 2.0}
-USUAL_BALL = 1.9
-LEAST_FULL = 0.045
-"""The skin in the ball holds this share of it at least, or its volume tells nothing: a patch on
-one side of a joint is a flat bowl that any bend empties. Limbs hold 0.06 and more."""
-NEAREST = 12
+BONES_OF_BALL = {"shoulder": ("arm", "forearm"), "hip": ("thigh", "shin")}
+MIDDLE = (0.33, 0.57)
+"""Where along the bone of an arm or a thigh its thickness is taken."""
+ROOT = 1.25
+"""An arm is this many times thicker at the shoulder than in its middle, a thigh at the hip."""
+ROLLED = {"wrist": ("forearm", "hand"), "shoulder": ("arm", "forearm")}
+"""The bone that a roll wrings at a place, from joint to joint."""
+BANDS = (0.02, 0.08, 0.15, 0.3)
+"""Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
+enough vertices, for on a coarse mesh a ring stands aslant."""
+FEWEST_IN_BAND = 6
+LEAST_FULL = 0.2
+"""The skin of a place holds this share of its piece of limb at least, or its volume tells
+nothing: a patch on one side of a joint is a flat bowl that any bend empties."""
+ONE_MORE = 0.4
+"""A layer of skin is open at both ends, so it hides 0.55 to 1.1 of the view from the joint: this
+much beyond the whole layers is one more, like a sleeve round an arm."""
 # Shares of a place's skin or edges taken as its worst part.
 WORST_SKIN = 0.03
 WORST_EDGES = 0.02
@@ -70,11 +82,13 @@ class Segment(NamedTuple):
 
 
 class Cell(NamedTuple):
-    """One place in one pose. `volume` is the percent that is left, None in a pose of another
-    joint and where too little skin stands round the joint to tell; `bulge` how far the worst
-    skin moved off its bones, in percent of the limb's radius; `crease` by how many degrees the
-    sharpest edges folded; `stretch` how many times the worst edges grew. `worst` holds the
-    vertices behind each measure, the worst first."""
+    """One place in one pose. `volume` is what is left of a piece of limb as long as it is thick,
+    in percent, None in a pose of another joint and where too little skin stands round the joint
+    to tell; skin that goes into itself is not lost, it counts twice. When an arm rolls, it is
+    what its narrowest ring keeps. `bulge` is how far the worst skin moved off its bones, in
+    percent of the limb's radius; `crease` by how many degrees the sharpest edges folded;
+    `stretch` how many times the worst edges grew. `worst` holds the vertices behind each
+    measure, the worst first."""
 
     place: str
     pose: str
@@ -230,8 +244,8 @@ class Rims:
         return total / 6.0
 
 
-class Skin:
-    """A mesh in its bind pose, split into places, ready to be measured in poses."""
+class Homes:
+    """A mesh in its bind pose with the bones of the body, and which bone each vertex is on."""
 
     def __init__(
         self, body: Body, points: np.ndarray, counts: np.ndarray, corners: np.ndarray
@@ -243,60 +257,46 @@ class Skin:
         self.normals, self.areas = normals_of(points, self.triangles)
         whole = Rims(self.triangles, len(points)).volume(points)
         self.facing = -1.0 if whole < 0 else 1.0
-
-        self.areas_at = np.bincount(
-            self.triangles.ravel(), np.repeat(self.areas / 3.0, 3), minlength=len(points)
-        )
         self.segments = segments_of(body, points)
-        self.split()
-        self.find_edges()
-        self.radius = {}
-        self.rims: dict[str, Rims] = {}
-        for place in self.places:
-            self.cut(place)
-        self.touching = self.neighbours()
+        self.reach()
 
-    def split(self) -> None:
-        """Gives every vertex the nearest bone, first of all one on the inner side of the skin
-        that is not across a gap."""
+    def reach(self) -> None:
+        """How far every vertex is from every bone, where along it, and whether the bone lies on
+        the inner side of the skin; `behind` counts the others as farther."""
         outward = np.zeros_like(self.points)
         for corner in range(3):
             np.add.at(outward, self.triangles[:, corner], self.normals * self.areas[:, None])
         outward *= self.facing / np.linalg.norm(outward, axis=1).clip(1e-12)[:, None]
 
-        ends = [self.body.joints[segment.start].at for segment in self.segments]
-        gaps = np.empty((len(self.points), len(self.segments)))
-        along = np.empty_like(gaps)
-        inside = np.empty(gaps.shape, bool)
+        self.gaps = np.empty((len(self.points), len(self.segments)))
+        self.along = np.empty_like(self.gaps)
+        self.inside = np.empty(self.gaps.shape, bool)
         for index, segment in enumerate(self.segments):
-            offsets, along[:, index] = off_line(self.points, np.array(ends[index]), segment.tip)
-            gaps[:, index] = np.linalg.norm(offsets, axis=1)
-            inside[:, index] = (offsets * outward).sum(axis=1) > FACING * gaps[:, index]
-        behind = np.where(inside, gaps, WRONG_SIDE * gaps) * (1.0 + TIE * np.arange(len(ends)))
+            start = np.array(self.body.joints[segment.start].at)
+            offsets, self.along[:, index] = off_line(self.points, start, segment.tip)
+            self.gaps[:, index] = np.linalg.norm(offsets, axis=1)
+            least = FACING * self.gaps[:, index]
+            self.inside[:, index] = (offsets * outward).sum(axis=1) > least
+        behind = np.where(self.inside, self.gaps, WRONG_SIDE * self.gaps)
+        self.behind = behind * (1.0 + TIE * np.arange(len(self.segments)))
 
-        rows = np.arange(len(self.points))
-        self.home = self.not_across(behind, inside)
-        self.depth = gaps[rows, self.home]
-        far = along[rows, self.home] > 0.5
-        order = {place: index for index, place in enumerate(PLACES)}
-        halves = np.array([[order[place] for place in segment.places] for segment in self.segments])
-        self.place_at = halves[self.home, far.astype(int)]
-        self.places = {}
-        for index, place in enumerate(PLACES):
-            verts = np.flatnonzero(self.place_at == index)
-            if len(verts) >= FEWEST:
-                self.places[place] = verts
+    def rivals(self) -> np.ndarray:
+        """(vertices, bones): the bones that are about as near as the nearest."""
+        return self.inside & (self.behind < RIVAL * self.behind.min(axis=1, keepdims=True))
 
-    def not_across(self, behind: np.ndarray, inside: np.ndarray) -> np.ndarray:
+    def nearest(self, asked: np.ndarray | None = None) -> np.ndarray:
         """The nearest bone of every vertex, or the next one the skin is joined to when the way
-        to that bone leaves the body. Between toes every way does: there the nearest stays."""
+        to that bone leaves the body. Between toes every way does: there the nearest stays.
+        Looking along the ways is slow: of the vertices that are not `asked` the nearest one is
+        taken as it is."""
+        behind, inside = self.behind, self.inside
         home = behind.argmin(axis=1)
         near = behind[np.arange(len(home)), home]
         joined = np.eye(len(self.segments), dtype=bool)
         for index, others in enumerate(self.neighbours()):
             joined[index, others] = True
-        rivals = inside & (behind < RIVAL * near[:, None]) & ~joined[home]
-        verts = np.flatnonzero(rivals.any(axis=1))
+        rivals = (self.rivals() & ~joined[home]).any(axis=1)
+        verts = np.flatnonzero(rivals if asked is None else rivals & asked)
         verts = verts[self.across(verts, home[verts])]
 
         order = np.argsort(behind[verts], axis=1, kind="stable")
@@ -318,6 +318,56 @@ class Skin:
             start = np.array(self.body.joints[segment.start].at)
             ends[own] = points - off_line(points, start, segment.tip)[0]
         return leaves_body(self.points, self.triangles, self.facing * self.normals, verts, ends)
+
+    def neighbours(self) -> list[list[int]]:
+        """For every bone the bones it touches, itself first."""
+        starts = [np.array(self.body.joints[segment.start].at) for segment in self.segments]
+        found = []
+        for index, segment in enumerate(self.segments):
+            near = [index]
+            for other, there in enumerate(self.segments):
+                ends = [
+                    (a, b) for a in (starts[index], segment.tip) for b in (starts[other], there.tip)
+                ]
+                if other != index and any(np.linalg.norm(a - b) < self.same for a, b in ends):
+                    near.append(other)
+            found.append(near)
+        return found
+
+
+class Skin(Homes):
+    """A mesh in its bind pose, split into places, ready to be measured in poses."""
+
+    def __init__(
+        self, body: Body, points: np.ndarray, counts: np.ndarray, corners: np.ndarray
+    ) -> None:
+        super().__init__(body, points, counts, corners)
+        self.areas_at = np.bincount(
+            self.triangles.ravel(), np.repeat(self.areas / 3.0, 3), minlength=len(points)
+        )
+        self.split()
+        self.find_edges()
+        self.radius = {}
+        self.rims: dict[str, Rims] = {}
+        self.size: dict[str, float] = {}
+        for place in self.places:
+            self.cut(place)
+        self.touching = self.neighbours()
+
+    def split(self) -> None:
+        """Gives every vertex its bone and the half of it, which belongs to a place."""
+        rows = np.arange(len(self.points))
+        self.home = self.nearest()
+        self.depth = self.gaps[rows, self.home]
+        far = self.along[rows, self.home] > 0.5
+        order = {place: index for index, place in enumerate(PLACES)}
+        halves = np.array([[order[place] for place in segment.places] for segment in self.segments])
+        self.place_at = halves[self.home, far.astype(int)]
+        self.places = {}
+        for index, place in enumerate(PLACES):
+            verts = np.flatnonzero(self.place_at == index)
+            if len(verts) >= FEWEST:
+                self.places[place] = verts
 
     def find_edges(self) -> None:
         """Edges with their rest lengths, and for those between two triangles the angle there."""
@@ -359,48 +409,86 @@ class Skin:
         return None if joint is None else np.array(self.body.joints[joint].at)
 
     def cut(self, place: str) -> None:
-        """The ball of skin round the joint whose volume is taken, and the limb's radius."""
+        """The skin of a place, from the middle of one bone to the middle of the next, and the
+        radius of the limb."""
         verts = self.places[place]
-        self.radius[place] = float(np.median(self.depth[verts]))
-        centre = self.centre(place)
+        self.radius[place] = radius = max(self.thickness(place), 1e-6)
         inside = np.zeros(len(self.points), bool)
         inside[verts] = True
-        if centre is not None:
-            ends = {
-                index
-                for index, segment in enumerate(self.segments)
-                if place in segment.places
-                or np.linalg.norm(segment.tip - centre) < self.same
-                or np.linalg.norm(self.body.joints[segment.start].at - centre) < self.same
-            }
-            own = np.isin(self.home, list(ends))
-            gaps = np.linalg.norm(self.points - centre, axis=1)
-            near = float(np.sort(gaps[own])[:NEAREST].mean())
-            self.radius[place] = max(near, 1e-6)
-            reach = BALL.get(place.partition("_")[0], USUAL_BALL) * near
-            inside = own & (gaps < reach)
-            ball = 4.0 / 3.0 * np.pi * reach**3
         kept = self.triangles[inside[self.triangles].all(axis=1)]
         if len(kept) < FEWEST:
             return
         rims = Rims(kept, len(self.points))
-        if centre is None or abs(rims.volume(self.points)) > LEAST_FULL * ball:
+        size = 2.0 * np.pi * radius**3
+        if self.facing * rims.volume(self.points) > LEAST_FULL * size:
             self.rims[place] = rims
+            self.size[place] = size * self.joints_in(place) * self.layers(place, kept)
 
-    def neighbours(self) -> list[list[int]]:
-        """For every bone the bones it touches, itself first."""
-        starts = [np.array(self.body.joints[segment.start].at) for segment in self.segments]
-        found = []
-        for index, segment in enumerate(self.segments):
-            near = [index]
-            for other, there in enumerate(self.segments):
-                ends = [
-                    (a, b) for a in (starts[index], segment.tip) for b in (starts[other], there.tip)
-                ]
-                if other != index and any(np.linalg.norm(a - b) < self.same for a, b in ends):
-                    near.append(other)
-            found.append(near)
-        return found
+    def thickness(self, place: str) -> float:
+        """The skin of a shoulder or a hip goes far over the trunk, so there the limb is measured
+        in the middle of its bone."""
+        whole = float(np.median(self.depth[self.places[place]]))
+        part, _, side = place.partition("_")
+        ends = [self.body.roles.get(f"{role}_{side}") for role in BONES_OF_BALL.get(part, ())]
+        own = [
+            index
+            for index, segment in enumerate(self.segments)
+            if [segment.start, segment.end] == ends
+        ]
+        if not own:
+            return whole
+        segment = self.segments[own[0]]
+        start = np.array(self.body.joints[segment.start].at)
+        offsets, along = off_line(self.points, start, segment.tip)
+        low, high = MIDDLE
+        ring = (self.home == own[0]) & (along > low) & (along < high)
+        if ring.sum() < FEWEST:
+            return whole
+        return ROOT * float(np.median(np.linalg.norm(offsets[ring], axis=1)))
+
+    def layers(self, place: str, kept: np.ndarray) -> int:
+        """How many times the skin goes round the joint: clothes over a body in one mesh lose
+        their volume in the same bend, each of them as much."""
+        centre = self.centre(place)
+        if centre is None:
+            return 1
+        seen = float(solid_angles(self.points[kept] - centre).sum())
+        return max(1, int(self.facing * seen / (4.0 * np.pi) + 1.0 - ONE_MORE))
+
+    def joints_in(self, place: str) -> int:
+        """How many joints bend at once in a fist; a place of any other kind counts as one."""
+        part, _, side = place.partition("_")
+        if part != "fingers":
+            return 1
+        digits = [*self.body.fingers.get(side, []), self.body.thumbs.get(side, [])]
+        return max(1, sum(map(len, digits)))
+
+    def wrung(self, place: str, posed: np.ndarray, moves: np.ndarray) -> float | None:
+        """The volume that the narrowest ring of a rolled limb keeps, in percent. A roll shared
+        out along the bone takes a little everywhere, which nobody sees."""
+        part, _, side = place.partition("_")
+        start, end = (self.body.roles[f"{role}_{side}"] for role in ROLLED[part])
+        bones = [
+            index
+            for index, segment in enumerate(self.segments)
+            if (segment.start, segment.end) == (start, end)
+        ]
+        verts = np.flatnonzero(np.isin(self.home, bones))
+        first, last = (np.array(self.body.joints[joint].at) for joint in (start, end))
+        height = (self.points[verts] - first) @ unit(last - first)
+        on = (height > 0.0) & (height < np.linalg.norm(last - first))
+        verts, height = verts[on], height[on]
+        ends = [(np.append(at, 1.0) @ moves[start])[:3] for at in (first, last)]
+        before = np.linalg.norm(off_line(self.points[verts], first, last)[0], axis=1)
+        after = np.linalg.norm(off_line(posed[verts], ends[0], ends[1])[0], axis=1)
+        kept = narrowest(height, before, after, self.radius[place])
+        return None if kept is None else 100.0 * kept**2
+
+    def left(self, place: str, posed: np.ndarray) -> float:
+        """The volume of a place in a pose, in percent of what it was."""
+        rims = self.rims[place]
+        gained = self.facing * (rims.volume(posed) - rims.volume(self.points))
+        return 100.0 + 100.0 * gained / self.size[place]
 
     def standing_off(self, posed: np.ndarray, moves: np.ndarray) -> np.ndarray:
         """How much farther each vertex is from the nearest bone round it, in scene units."""
@@ -447,10 +535,11 @@ class Skin:
             }
             volume = None
             if place in pose.places and place in self.rims:
-                rims = self.rims[place]
-                volume = 100.0 * rims.volume(posed) / rims.volume(self.points)
-                thin = self.swelling(off, place, rims.verts)
-                worst["volume"] = rims.verts[np.argsort(thin)[:SHOWN]].tolist()
+                rolled = pose.name in ROLLS and place.partition("_")[0] in ROLLED
+                volume = self.wrung(place, posed, moves) if rolled else self.left(place, posed)
+                near = self.rims[place].verts
+                thin = self.swelling(off, place, near)
+                worst["volume"] = near[np.argsort(thin)[:SHOWN]].tolist()
             cells.append(
                 Cell(
                     place,
@@ -468,6 +557,28 @@ class Skin:
         """The edges of a place and its folds, as indices."""
         index = PLACES.index(place)
         return np.flatnonzero(self.edge_place == index), np.flatnonzero(self.fold_place == index)
+
+
+def narrowest(
+    height: np.ndarray, before: np.ndarray, after: np.ndarray, radius: float
+) -> float | None:
+    """The share of its thickness that a limb keeps at its narrowest ring. `height` is along the
+    limb, `before` and `after` are the distances from the bone; None where no ring holds enough
+    vertices."""
+    order = np.argsort(height)
+    height = height[order]
+    sums = [np.append(0.0, np.cumsum(away[order])) for away in (before, after)]
+    kept = np.full(len(height), np.inf)
+    left = np.ones(len(height), dtype=bool)
+    for band in np.array(BANDS) * radius:
+        start = np.searchsorted(height, height - band, "left")
+        end = np.searchsorted(height, height + band, "right")
+        was, now = (each[end] - each[start] for each in sums)
+        ring = left & (end - start >= FEWEST_IN_BAND) & (was > 0.0)
+        kept[ring] = now[ring] / was[ring]
+        left &= ~ring
+    lowest = float(kept.min(initial=np.inf))
+    return lowest if np.isfinite(lowest) else None
 
 
 def first_of(edges: np.ndarray) -> list[int]:
