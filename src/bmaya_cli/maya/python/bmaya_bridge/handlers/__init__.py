@@ -27,6 +27,7 @@ from bmaya_bridge.handlers import (
     mirror,
     modeling,
     motion,
+    objects,
     orient,
     over,
     pack,
@@ -83,7 +84,7 @@ def stateful(handler: Handler) -> Handler:
 UNRECORDED: dict[str, Handler] = {
     "get_scene_info": without_undo(scene.get_scene_info),
     "get_textures": without_undo(textures.get_textures),
-    "get_object_info": without_undo(stateful(scene.get_object_info)),
+    "get_object_info": without_undo(stateful(objects.get_object_info)),
     "get_viewport_screenshot": without_undo(stateful(viewport.get_viewport_screenshot)),
     "render_frames": without_undo(stateful(viewport.render_frames)),
     "get_model_views": without_undo(stateful(views.get_model_views)),

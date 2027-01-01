@@ -318,7 +318,12 @@ def scene_textures(args: argparse.Namespace) -> int:
 
 
 def cmd_object(args: argparse.Namespace) -> int:
-    return forward(args, "get_object_info", {"name": args.name})
+    names = [part.strip() for name in args.names for part in name.split(",") if part.strip()]
+    if len(names) > 1 or any(sign in name for name in names for sign in "*?"):
+        params = {"names": names, "limit": args.limit}
+    else:
+        params = {"name": names[0] if names else ""}
+    return forward(args, "get_object_info", params)
 
 
 def read_code(args: argparse.Namespace) -> str:
