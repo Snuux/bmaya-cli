@@ -114,7 +114,8 @@ def folds_of(body: Body) -> np.ndarray:
     """(joints, joints): whether skin of the two that meets is the fold of a bend, which is
     normal: at most one bend lies between them, or they are one finger. So the shin folds on the
     thigh, the upper arm on the chest, the thigh on the belly and the palm on the first bone of a
-    finger. A shin on the buttock, two thighs and a fingertip in the palm are parts that met.
+    finger. A shin on the buttock, two thighs, a fingertip in the palm and two lids are parts
+    that met.
     The far end of the trunk is no fold either: a thigh on the chest, an upper arm on the
     pelvis."""
     out = bends_between(body) <= 1
@@ -131,7 +132,18 @@ def folds_of(body: Body) -> np.ndarray:
         out[np.ix_(limbs, ends)] = False
         out[np.ix_(ends, limbs)] = False
     stands = standing_for(body)
-    return (stands @ out @ stands.T) > 0
+    return ((stands @ out @ stands.T) > 0) & ~apart_on_face(body)
+
+
+def apart_on_face(body: Body) -> np.ndarray:
+    """(joints, joints): two joints under the head, neither of them right under the other."""
+    head = body.roles.get("head", -1)
+    parents = np.array([joint.parent for joint in body.joints])
+    face = np.zeros(len(parents), bool)
+    for index, over in enumerate(parents):
+        face[index] = over >= 0 and (over == head or face[over])
+    linked = parents[:, None] == np.arange(len(parents))
+    return face[:, None] & face & ~(linked | linked.T | np.eye(len(parents), dtype=bool))
 
 
 def joints_in(body: Body, role: str) -> list[int]:

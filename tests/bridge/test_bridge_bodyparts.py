@@ -80,6 +80,23 @@ def test_a_half_joint_folds_with_both_sides_of_its_bend(over: str) -> None:
     assert not folds(joints, "half_knee_l", "toe_l")
 
 
+def test_lids_that_met_are_no_fold() -> None:
+    joints = [*JOINTS]
+    at = {
+        "jaw": ("head", (0.0, 2.0, 2.0)),
+        "chin": ("jaw", (0.0, -2.0, 8.0)),
+        "lid_up": ("head", (3.0, 8.0, 8.0)),
+        "lid_low": ("head", (3.0, 6.0, 8.0)),
+    }
+    for name, (over, offset) in at.items():
+        index = [joint.name for joint in joints].index(over)
+        spot = tuple((place("head") + offset).tolist())
+        joints.append(Joint(f"|{name}", name, index, spot, True))
+    assert not folds(joints, "lid_up", "lid_low")
+    assert folds(joints, "lid_up", "head")
+    assert folds(joints, "chin", "jaw")
+
+
 def test_a_skeleton_that_is_no_body_goes_by_its_joints() -> None:
     joints = [
         Joint(f"|rope_{number}", f"rope_{number}", number - 1, (5.0 * number, 0.0, 0.0), True)
