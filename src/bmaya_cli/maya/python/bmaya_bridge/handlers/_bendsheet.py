@@ -140,7 +140,10 @@ def draw_header(
 
     count = bendreport.to_mend(rows)
     limit = f"over {bendreport.HOLDS:g}× usual"
-    verdict = f"{count} trouble{'' if count == 1 else 's'} {limit}"
+    listed = sum(row["score"] > 1.0 for row in rows)
+    verdict = f"{listed} trouble{'' if listed == 1 else 's'}, {count} of them {limit}"
+    if count == listed:
+        verdict = f"{count} trouble{'' if count == 1 else 's'} {limit}"
     if not count:
         verdict = f"holds: nothing {limit}"
     width = board.width(verdict, NORMAL, True) + 26
@@ -158,7 +161,7 @@ def before_text(old: Report, name: str) -> str:
     rows = bendreport.problem_rows(old)
     count = bendreport.to_mend(rows)
     worst = fixed(rows[0]["score"], bendreport.DIGITS["score"]) if rows else "0"
-    return f"{count} in {name}, the worst {worst}×"
+    return f"{count} over {bendreport.HOLDS:g}× in {name}, the worst {worst}×"
 
 
 def draw_heading(board: Board, places: Places, note: str) -> None:
@@ -200,7 +203,8 @@ def draw_troubles(board: Board, places: Places, rows: list[Row], pictured: list[
         board.text(x, baseline, where(row) + also, NORMAL, INK, room=end - x)
 
         baseline += 18
-        end = right - board.text(right, baseline, row["pose"], TEXT_SIZE, INK, align="right") - 12
+        pose = bodyposes.with_degrees(row["pose"])
+        end = right - board.text(right, baseline, pose, TEXT_SIZE, INK, align="right") - 12
         board.text(left, baseline, words(row), TEXT_SIZE, room=end - left)
         draw_bone_names(board, left, right, baseline + 17, row["bones"])
     if places.more:
