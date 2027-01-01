@@ -96,6 +96,23 @@ def test_skin_that_goes_into_itself_is_not_lost() -> None:
     assert both.volume(np.vstack([corners, corners + [0.3, 0.0, 0.0]])) == pytest.approx(2.0)
 
 
+def test_a_roll_shared_along_the_bone_loses_nothing_and_a_wrung_wrist_does() -> None:
+    skin, cells = measured(BODY, {"forearm_roll_in"})
+    assert cells["wrist_l", "forearm_roll_in"].volume < 75.0
+
+    elbow, wrist = (BODY.at[BODY.names.index(name)] for name in ("lowerarm_l", "hand_l"))
+    along = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+    shares = ((BODY.points - elbow) @ along / np.linalg.norm(wrist - elbow)).clip(0.0, 1.0)
+    posed = np.array(
+        [
+            elbow + bodyposes.turned(along, 80.0 * share) @ (point - elbow)
+            for point, share in zip(BODY.points, shares, strict=True)
+        ]
+    )
+    still = np.broadcast_to(np.eye(4), (len(BODY.names), 4, 4))
+    assert skin.wrung("wrist_l", posed, still) == pytest.approx(100.0, abs=0.1)
+
+
 @pytest.mark.parametrize("off", [-0.5, 0.5])
 def test_a_joint_off_the_middle_of_the_limb_keeps_the_scale(off: float) -> None:
     whole, _ = measured(BODY, set())
