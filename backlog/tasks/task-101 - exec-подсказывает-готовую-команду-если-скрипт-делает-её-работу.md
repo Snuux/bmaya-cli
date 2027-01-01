@@ -1,14 +1,21 @@
 ---
-id: DRAFT-4
+id: TASK-101
 title: exec подсказывает готовую команду, если скрипт делает её работу
-status: Draft
+status: To Do
 assignee: []
 created_date: '2026-12-24T10:21:17Z'
-updated_date: '2026-12-31T10:26:05Z'
+updated_date: '2027-01-01T11:32:32Z'
+field_updated_at:
+  content: '2027-01-01T11:32:32.630Z'
 labels:
   - guide
 milestone: m-8
 dependencies: []
+priority: high
+ordinal: 300
+workflow_history:
+  - at: '2027-01-01T11:31:57Z'
+    status: To Do
 ---
 
 ## Description
@@ -16,6 +23,14 @@ dependencies: []
 <!-- SECTION:DESCRIPTION:BEGIN -->
 Одна сессия 31 раз ставила камеру скриптом перед shot, хотя shot --camera берёт место сам: она не читала нужный раздел руководства. Предложение: после такого скрипта exec пишет в stderr одну строку note с готовой командой, не чаще раза за сессию на каждый вид. Сначала только камера и развёртка. Советую сделать.
 <!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 После скрипта, который открывает сцену через cmds.file с force, exec называет bmaya file open
+- [ ] #2 После скрипта, который сам пишет веса, exec называет подходящую команду skin
+- [ ] #3 Так же подсказаны камера перед shot и развёртка
+- [ ] #4 Подсказка не чаще раза за сессию на каждый вид и не меняет вывод и код выхода
+<!-- AC:END -->
 
 ## Comments
 

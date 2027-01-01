@@ -1,13 +1,13 @@
 ---
 id: TASK-41
 title: Убрать отдельный mwrap из системы и с GitHub
-status: Waiting
+status: Done
 assignee: []
 created_date: '2026-12-24T19:05:41Z'
-updated_date: '2026-12-31T19:19:30Z'
+updated_date: '2027-01-01T11:35:01Z'
 field_updated_at:
-  status: '2026-12-31T19:19:29.185Z'
-  content: '2026-12-31T19:19:30.774Z'
+  status: '2027-01-01T11:35:01.623Z'
+  content: '2027-01-01T11:35:01.623Z'
 labels:
   - wrap
 milestone: m-4
@@ -30,6 +30,10 @@ workflow_history:
     from: To Do
     status: Waiting
     checked: {ac: [4]}
+  - at: '2027-01-01T11:35:01Z'
+    from: Waiting
+    status: Done
+    checked: {ac: [5]}
 ---
 
 ## Description
@@ -44,7 +48,7 @@ workflow_history:
 - [x] #2 Папка refs целиком лежит в новом месте вне git, число и размер файлов совпадают
 - [x] #3 Копия всей истории git mwrap сохранена на диске и открывается
 - [x] #4 Папка модуля, mwrap.mod и поставленный руками scipy убраны, `bmaya wrap` после этого работает в новой Maya
-- [ ] #5 Репозиторий Snuux/mwrap удалён с GitHub после отдельного «да» владельца прямо перед удалением
+- [x] #5 Репозиторий Snuux/mwrap удалён с GitHub после отдельного «да» владельца прямо перед удалением
 - [x] #6 В bmaya не осталось ссылок на удалённый репозиторий
 <!-- AC:END -->
 
@@ -58,7 +62,15 @@ workflow_history:
 Ссылок на Snuux/mwrap в файлах bmaya нет, только в истории задач.
 
 25.12.2026: scipy, поставленный руками, убран в Корзину по ответу Q2. bmaya doctor видит свой scipy, bmaya wrap в новой Maya после этого отработал. Остался репозиторий на GitHub.
+
+01.01.2027: владелец сказал «да» на удаление репозитория. Не хватает только права delete_repo у gh, его даёт владелец.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Отдельного mwrap больше нет: папка и файл модуля убраны из Maya, репозиторий Snuux/mwrap владелец удалил с GitHub сам 2027-01-01, GitHub отвечает 404. Копия со всей историей лежит в notes/mwrap/mwrap.bundle.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 ## Questions & answers
 
@@ -88,4 +100,8 @@ Answered 2026-12-24T23:55:40Z
 Asked 2026-12-31T19:19:30Z by @claude
 
 > Дать права и удалить репозиторий Snuux/mwrap? Советую да. Осталось только это: у входа gh на компьютере нет права удалять репозитории, его даёт владелец в браузере командой gh auth refresh -h github.com -s delete_repo. После неё достаточно сказать «удаляй», удалит агент. Вернуть репозиторий нельзя, но вся история лежит в notes/mwrap/mwrap.bundle и проверена. Можно удалить и самому: страница репозитория, Settings, Delete this repository. Пока ответа нет, репозиторий стоит и ничему не мешает.
+
+Answered 2027-01-01T11:31:48Z by @Snuux
+
+> Да, удалить, как рекомендовано. Удаление после того, как владелец сам даст gh право delete_repo. (ответ владельца в чате 2027-01-01)
 <!-- SECTION:QUESTIONS:END -->
