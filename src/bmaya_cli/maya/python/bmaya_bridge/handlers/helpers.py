@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 from collections.abc import Collection, Sequence
 from typing import Any
 
@@ -43,7 +44,7 @@ from bmaya_bridge.handlers._skin import (
 )
 from bmaya_bridge.handlers.mesh import transform_of
 from bmaya_bridge.handlers.skin import MOST_BUDGET, NAMES_SHOWN, bind_points, skinned_mesh
-from bmaya_bridge.helperjoints import BENDS, KINDS, USUAL, Helper, Shared
+from bmaya_bridge.helperjoints import BENDS, KINDS, USUAL, WORDS, Helper, Shared
 from bmaya_bridge.undoable import Step
 
 OFF = "off"
@@ -73,12 +74,12 @@ def read_kinds(text: str) -> list[str]:
         return []
     if not words:
         return list(USUAL)
-    strange = [word for word in words if word not in KINDS]
+    strange = [word for word in words if re.sub("_[lr]$", "", word) not in WORDS]
     if strange:
         raise BridgeError(
             f"--helpers does not know '{few(strange, NAMES_SHOWN)}'.",
-            hint=f"It takes {', '.join(KINDS)}, any of them with commas, or off; "
-            f"without a word {', '.join(USUAL)}.",
+            hint=f"It takes {', '.join(WORDS)}, any of them with commas, or off; elbow_l is one "
+            f"side alone; without a word {', '.join(USUAL)}.",
         )
     return words
 
@@ -136,7 +137,7 @@ def put_in(
             continue
         joint = there if there in kept.joints else add(cluster, helper, there, rig)
         column_of[joint] = number
-        done.add(helper.kind)
+        done.update(word for word in kinds if helperjoints.asked_for(helper.place, [word]))
         made.append(told(helper, joint, rig.paths, verts))
     if not made:
         raise BridgeError(
@@ -155,7 +156,7 @@ def put_in(
     kept = kept._replace(
         joints=paths, weights=kept.weights[:, columns], remembered=kept.remembered[:, columns]
     )
-    asking = {**params, "kinds": ",".join(kind for kind in KINDS if kind in done)}
+    asking = {**params, "kinds": ",".join(word for word in kinds if word in done)}
     step = skinmemory.Step.of("helper_joints", asking)
     by_hand = _keep.changed(kept, differ(before, after), after, step, asked)
 
@@ -328,9 +329,11 @@ def without(kept: Kept, joints: Collection[str]) -> Kept:
 
 
 def of_kinds(joints: Sequence[str], kinds: Collection[str]) -> list[str]:
-    """Our helpers of these kinds among the joints."""
+    """Our helpers of these kinds, as `--helpers` is asked for them, among the joints."""
     made = {joint: _helperrig.read(joint) for joint in joints}
-    return [joint for joint, one in made.items() if one and one.place.partition("_")[0] in kinds]
+    return [
+        joint for joint, one in made.items() if one and helperjoints.asked_for(one.place, kinds)
+    ]
 
 
 def remember(cluster: str, paths: list[str], before: np.ndarray, after: np.ndarray) -> None:
@@ -375,19 +378,19 @@ def shared_again(
     body: Body,
     joints: list[str],
     free: list[str],
-    kinds: Collection[str],
+    later: Collection[str],
     points: np.ndarray,
     weights: np.ndarray,
     most: int,
 ) -> tuple[np.ndarray, list[str]]:
     """New weights of a bind with the share of the helpers that stand in the skeleton already,
-    and those helpers, of these kinds. `weights` has a column for each of `joints`, the skin may
-    use `free`."""
+    and those helpers, but for the kinds that get theirs `later`. `weights` has a column for each
+    of `joints`, the skin may use `free`."""
     own = [index for index, path in enumerate(joints) if _helperrig.read(path)]
     pairs = []
-    for helper in helperjoints.plan(body, kinds, own).helpers:
+    for helper in helperjoints.plan(body, KINDS, own).helpers:
         there = _helperrig.standing(helper, joints)
-        if there in free:
+        if there in free and not helperjoints.asked_for(helper.place, later):
             pairs.append((helper, joints.index(there)))
     if not pairs:
         return weights, []

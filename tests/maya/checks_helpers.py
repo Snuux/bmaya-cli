@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from unittest import mock
 
 import body_sample
 import numpy as np
 import rig_sample
 from bmaya_bridge import bodyposes, helperjoints
+from bmaya_bridge.handlers import bend as bend_handler
 from checks_bend import build, scene_state
 from checks_bind import points
 from harness import WORK_DIR, call, expect_error
@@ -301,6 +303,27 @@ def check_helpers_said_by_bend() -> str:
     return kinds
 
 
+def check_hands_that_turn_over() -> str:
+    """No score tells of a wrist rolled farther than the poses go, so the reply does."""
+    build(body_sample.body())
+
+    def said() -> str:
+        with mock.patch.object(bend_handler, "kinds_that_help", return_value=[]):
+            return call("get_skin_bend", name="body").get("helpers", "")
+
+    told = said()
+    assert "80 degrees" in told and "--helpers wrist`" in told, told
+    made = help_body(kinds="wrist_l")["helpers"]["items"]
+    assert [row["parent"] for row in made] == ["lowerarm_l"] * 2, made
+    assert said() == told, "the right hand is wrung as before"
+    help_body(kinds="wrist")
+    assert said() == ""
+    build(body_sample.body())
+    cmds.setAttr("body_skin.skinningMethod", 1)
+    assert said() == "", "a dual quaternion skin is not wrung"
+    return told
+
+
 def check_helpers_refused() -> str:
     build(body_sample.body())
     expect_error("helper_joints", "elbow, knee", name="body", kinds="ankle")
@@ -335,6 +358,7 @@ CHECKS = [
     ("helper_joints and fold", check_helpers_and_fold),
     ("helper_joints on a rig", check_helpers_on_a_rig),
     ("helper_joints said by bend", check_helpers_said_by_bend),
+    ("helper_joints of a hand", check_hands_that_turn_over),
     ("helper_joints refused", check_helpers_refused),
     ("helper_joints where it is full", check_full_bends_are_skipped),
 ]

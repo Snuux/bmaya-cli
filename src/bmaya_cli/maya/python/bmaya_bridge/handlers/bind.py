@@ -50,7 +50,6 @@ from bmaya_bridge.handlers.bones import (
 from bmaya_bridge.handlers.mesh import single_mesh, transform_of
 from bmaya_bridge.handlers.rig import ik_chains
 from bmaya_bridge.handlers.skin import MOST_BUDGET, NAMES_SHOWN, bind_points, skinned_mesh
-from bmaya_bridge.helperjoints import KINDS
 from bmaya_bridge.skinmemory import AUTO, Step
 
 if TYPE_CHECKING:
@@ -91,9 +90,8 @@ def bind_skin(params: dict[str, Any]) -> dict[str, Any]:
     seen = _bindcheck.look(shape, joints, rest, skipped, points)
 
     free = [joint for joint in joints if joint not in spare]
-    kinds = set(KINDS) - later
     weights, helping = helpers.shared_again(
-        seen.body, joints, free, kinds, points, bound.weights, most
+        seen.body, joints, free, later, points, bound.weights, most
     )
 
     count = len(points)

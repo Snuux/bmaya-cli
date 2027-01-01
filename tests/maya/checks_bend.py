@@ -157,6 +157,27 @@ def check_roles() -> str:
     cmds.select(clear=True)
     shirt = bend()
     assert "shin_l" in shirt["joints"]["missing"] and "--role" not in shirt["next"], shirt
+
+    build(whole)
+    cmds.skinCluster("body_skin", edit=True, unbind=True)
+    cmds.skinCluster(
+        [name for name in whole.names if name != "head"], "body", tsb=True, name="body_skin"
+    )
+    assert "--role head=JOINT" in bend()["next"], "the skull hangs on a joint nobody knows"
+    path = om.MSelectionList().add("body").getDagPath(0).extendToShape()
+    fn = oma.MFnSkinCluster(om.MSelectionList().add("body_skin").getDependNode(0))
+    joints = [joint.partialPathName() for joint in fn.influenceObjects()]
+    component = om.MFnSingleIndexedComponent()
+    verts = component.create(om.MFn.kMeshVertComponent)
+    component.setCompleteData(len(whole.points))
+    rows = np.array(fn.getWeights(path, verts)[0]).reshape(-1, len(joints))
+    neck, chest = joints.index("neck"), joints.index("chest")
+    rows[:, chest] += 0.95 * rows[:, neck]
+    rows[:, neck] *= 0.05
+    order = om.MIntArray(range(len(joints)))
+    fn.setWeights(path, verts, order, om.MDoubleArray(rows.ravel().tolist()), False)
+    collar = bend()
+    assert "head" in collar["joints"]["missing"] and "--role" not in collar["next"], collar["next"]
     return "an unknown arm is named, and measured once its joints are given; a shirt has no legs"
 
 

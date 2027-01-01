@@ -53,6 +53,14 @@ SPINES = {
     "spine_twist": ("turn", 35.0),
 }
 ROLLS = frozenset({*ARM_ROLLS, *FOREARM_ROLLS, "head_turn", "spine_twist"})
+TURNS = {
+    **ARM_ROLLS,
+    **FOREARM_ROLLS,
+    **WRISTS,
+    **FEET,
+    **{pose: degrees for pose, (_, degrees) in {**HEADS, **SPINES}.items()},
+}
+"""The poses that turn a joint by an angle their name does not tell, in degrees."""
 DEEPEST = ("arm_up", "elbow_140", "squat", "knee_140", "fist", "head_back", "spine_front")
 """The poses that ask most of a skin, for those who look at one that holds."""
 CLEARLY_BENT = math.radians(8.0)
@@ -64,6 +72,11 @@ class Pose(NamedTuple):
     name: str
     places: tuple[str, ...]
     turns: dict[int, np.ndarray]
+
+
+def with_degrees(pose: str) -> str:
+    """The name of a pose for a picture: "forearm_roll_in 80°"."""
+    return f"{pose} {abs(TURNS[pose]):.0f}°" if pose in TURNS else pose
 
 
 def turned(axis: np.ndarray, degrees: float) -> np.ndarray:

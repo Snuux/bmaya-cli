@@ -13,6 +13,7 @@ LEAD = (
     "totals",
     "next",
     "hint",
+    "helpers",
     "worst",
     "worse",
     "breaks",

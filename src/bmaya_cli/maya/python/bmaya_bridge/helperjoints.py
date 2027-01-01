@@ -29,6 +29,10 @@ BENDS = {
 ROLLS = {"forearm": "hand", "arm": "forearm", "thigh": "shin"}
 TWIST = "twist"
 KINDS = (*BENDS, TWIST)
+WRIST = "wrist"
+"""The word for the joints of a roll along the forearms alone."""
+WORDS = (*KINDS, WRIST)
+"""What a caller may ask for, each also for one side, elbow_l."""
 USUAL = ("elbow", "knee", TWIST)
 """What a body gets unasked. A hip or a shoulder gains little and may fold sharper."""
 FULLEST = {"elbow": "elbow_140", "knee": "knee_140", "hip": "squat", "shoulder": "arm_front"}
@@ -63,6 +67,10 @@ WAY_OFF = 0.7
 """How far the skin round a crowded spot is still held back, as a share of the bone."""
 ROUNDS = 4
 CHUNK = 64
+BANDS = (0.08, 0.15, 0.3)
+"""Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
+enough vertices, for on a coarse mesh a ring stands aslant."""
+FEWEST_IN_BAND = 6
 UNTOUCHED = 1e-5
 
 SIDE_ENDING = re.compile(r"^(.+?)([_.]?(?:left|right|lf|rt|l|r))$", re.IGNORECASE)
@@ -97,19 +105,55 @@ class Plan(NamedTuple):
     """What a body does not get, and why."""
 
 
-def plan(body: Body, kinds: Iterable[str], own: Collection[int] = ()) -> Plan:
+def asked_for(place: str, words: Iterable[str]) -> bool:
+    """`place` is that of a helper, `words` are some of WORDS, with or without a side."""
+    part, side = re.fullmatch(r"(.+)_([lr])(?:_\d)?", place).groups()
+    known = [part.partition("_")[0]]
+    if part == f"{TWIST}_forearm":
+        known.append(WRIST)
+    return any(word in (name, f"{name}_{side}") for name in known for word in words)
+
+
+def plan(body: Body, words: Collection[str], own: Collection[int] = ()) -> Plan:
     """`own` are the joints made here before: they do not stand in their own way."""
     builder = _Builder(body, own)
     for kind in KINDS:
-        if kind not in kinds:
-            continue
         for side in SIDES:
             if kind in BENDS:
-                builder.bend(kind, side)
+                if asked_for(f"{kind}_{side}", words):
+                    builder.bend(kind, side)
                 continue
             for bone, end in ROLLS.items():
-                builder.roll(bone, end, side)
+                if asked_for(f"{TWIST}_{bone}_{side}", words):
+                    builder.roll(bone, end, side)
     return Plan(builder.helpers, builder.skipped)
+
+
+def left_of_wrist(skin: Skin, weights: np.ndarray, side: str, degrees: float) -> float:
+    """The share of its thickness a wrist keeps at its narrowest when the hand rolls so far and
+    every vertex goes with its joints in a straight line, as in a linear skin."""
+    body, place = skin.body, f"{WRIST}_{side}"
+    hand, forearm = (body.roles.get(f"{role}_{side}") for role in ("hand", "forearm"))
+    if hand is None or forearm is None or place not in skin.places:
+        return 1.0
+    verts = skin.places[place]
+    at = np.array(body.joints[hand].at)
+    axis = unit(at - np.array(body.joints[forearm].at))
+    offsets = skin.points[verts] - at
+    height = offsets @ axis
+    away = np.linalg.norm(offsets - height[:, None] * axis, axis=1)
+    rolled = weights[verts][:, [hand, *below(body, hand)]].sum(axis=1)
+    wrung = 2.0 * rolled * (1.0 - rolled) * (1.0 - np.cos(np.radians(degrees)))
+    now = away * np.sqrt((1.0 - wrung).clip(0.0))
+
+    bands = np.array(BANDS) * skin.radius[place]
+    kept = 1.0
+    for middle in np.arange(height.min(), height.max(), bands[0]):
+        gaps = abs(height - middle)
+        ring = next((gaps < band for band in bands if (gaps < band).sum() >= FEWEST_IN_BAND), None)
+        if ring is not None and away[ring].sum() > 0.0:
+            kept = min(kept, float(now[ring].sum() / away[ring].sum()))
+    return kept
 
 
 def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[str, str]:
