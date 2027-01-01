@@ -177,11 +177,11 @@ def check_wrap_fixes() -> str:
         said = wrap.next_step({"ok": True, "folds": lies}, False)
         assert "2.8 times" in said and "90 vertices" in said and "No problems found" in said, said
 
-        passage = every["passage"]
+        passage = {**every["passage"], "features": {"mouth": 0.8, "chin": 0.5}}
         said = wrap.next_step({"ok": True, "passage": passage}, False)
         assert "goes over in 3 cm (feather 2), a smooth way takes 9 cm (6)" in said, said
-        assert "No other problems" in said, said
-        passage = {**passage, "used": passage["wanted"]}
+        assert "in cm off: mouth 0.8, chin 0.5" in said and "No other problems" in said, said
+        passage = {**passage, "used": passage["wanted"], "features": {}}
         assert wrap.next_step({"ok": True, "passage": passage}, False).startswith("No problems")
 
         every.pop("folds")

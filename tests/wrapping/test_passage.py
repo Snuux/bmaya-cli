@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 from bmaya_bridge.wrapping.align import Similarity
-from bmaya_bridge.wrapping.asked import Masks
-from bmaya_bridge.wrapping.engine import Result, run
+from bmaya_bridge.wrapping.asked import Marks, Masks
+from bmaya_bridge.wrapping.engine import Result, _off_their_place, run
+from bmaya_bridge.wrapping.landmarks import Hints, feature_of
+from bmaya_bridge.wrapping.lay import Laid
 from bmaya_bridge.wrapping.mesh import Mesh, Points, mirror_twins, vertex_normals
 from bmaya_bridge.wrapping.passage import kinks
 from bmaya_bridge.wrapping.surface import Surface
@@ -81,6 +83,24 @@ def test_a_ledge_is_a_problem_though_it_turns_little_at_any_edge() -> None:
 
     assert not kinks(BASE, found.held, found.points).any()
     assert "passage" in kinds(found)
+
+
+def test_the_features_in_a_passage_are_named_with_how_far_off_they_are() -> None:
+    count = len(BASE.points)
+    held = np.full(count, 0.5)
+    held[0], held[1] = 0.0, 1.0
+    points = BASE.points.copy()
+    points[:5, 0] += [0.3, 0.3, 0.1, 0.2, 1e-4]
+    names = ["chin", "nose_tip", "lip_top", "mouth_l", "eye_inner_r"]
+    none = np.empty(0, dtype=np.int64)
+    marks = Marks.at_vertices(np.arange(5), BASE.points[:5])
+    found = Hints(marks, [*names, "lip_upper"], [], none, none, None, none)
+    laid = Laid(points, np.zeros(count, dtype=bool), held, [])
+
+    off = _off_their_place(BASE.mesh, BASE.mesh, laid, found)
+
+    assert off == {"mouth": 0.2}, "the chin is wrapped, the nose held, the eye in its place"
+    assert feature_of("ear_top_l") == "left ear" and feature_of("eye_inner_r") == "right eye"
 
 
 def test_a_small_set_beside_a_step_asks_to_be_wider() -> None:

@@ -148,6 +148,8 @@ def in_scene_units(summary: dict[str, Any], length: float) -> None:
         passage |= {name: told(passage[name]) for name in ("step", "lacking")}
         for name in ("used", "wanted"):
             passage[name]["width"] = told(passage[name]["width"])
+        if "features" in passage:
+            passage["features"] = {name: told(off) for name, off in passage["features"].items()}
         passage["unit"] = unit
 
 
@@ -384,14 +386,24 @@ def passage_told(passage: dict[str, Any]) -> str:
     """What a passage that came out without a kink may still have cost, or ""."""
     if not passage:
         return ""
-    unit, used, wanted = passage["unit"], passage["used"], passage["wanted"]
+    unit, lacking = passage["unit"], passage["lacking"]
+    used, wanted = passage["used"], passage["wanted"]
+    said = ""
     if used["width"] < wanted["width"]:
-        return (
+        said = (
             f"TARGET stands up to {passage['step']:g} {unit} off the held border. The skin beside "
             f"it goes over in {used['width']:g} {unit} (feather {used['feather']:g}), a smooth way "
             f"takes {wanted['width']:g} {unit} ({wanted['feather']:g}): a ridge may show there. "
         )
-    return ""
+    features = passage.get("features", {})
+    if features:
+        off = ", ".join(f"{name} {far:g}" for name, far in features.items())
+        said += (
+            f"In this passage and not where TARGET has them, in {unit} off: {off}. To bring them "
+            "there name a part whose border is farther from them"
+            f"{f', about {lacking:g} {unit} all around' if lacking else ''}. "
+        )
+    return said
 
 
 def next_step(summary: dict[str, Any], drawn: bool) -> str:

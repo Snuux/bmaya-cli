@@ -17,7 +17,7 @@ from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, aside, fit
 from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
 from bmaya_bridge.wrapping.cutends import Differ, differ, only_aside
 from bmaya_bridge.wrapping.folded import Evened
-from bmaya_bridge.wrapping.landmarks import hints, shows
+from bmaya_bridge.wrapping.landmarks import Hints, feature_of, hints, shows
 from bmaya_bridge.wrapping.lay import Laid, lay
 from bmaya_bridge.wrapping.layers import set_behind
 from bmaya_bridge.wrapping.lines import Line
@@ -37,6 +37,8 @@ TORN = ("coarse", "flipped", "skewed", "uneven")
 """What folds the solver cannot lay the base into look like."""
 SPOILED = 0.5
 """And the vertices whose polygons are so far spoiled are in them."""
+MISSED = 0.01
+"""A feature this far from its place on the target, in diagonals of the base, is off it."""
 FOLDED = 1.3
 """A target with so many times the surface that runs through its middle has folds."""
 
@@ -253,6 +255,9 @@ def run(
         extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
     if laid.passage is not None:
         extra["passage"] = laid.passage.summary(base.mesh.diagonal)
+        beside = _off_their_place(base.mesh, placement.whole, laid, found)
+        if beside:
+            extra["passage"]["features"] = beside
     seconds = time.perf_counter() - started
     result = Result(laid.points, placement, quality, seconds, extra, laid.held)
     return result if seams is None else _opened(result, seams)
@@ -332,6 +337,22 @@ def _wrong(quality: Quality) -> int:
     """How many vertices the problems name together, a spot with two faults twice. The skewed ones
     are left out: flat cloth stretches across folds even when it lies in them as it should."""
     return sum(p.get("vertices", 1) for p in quality.problems if p["kind"] != "skewed")
+
+
+def _off_their_place(base: Mesh, target: Mesh, laid: Laid, found: Hints | None) -> dict[str, float]:
+    """The features of a face or a hand in the passage, each with how far it came out from where
+    the target has it. What lies as near as the wrap asks for is left out."""
+    seen = hints(base, target) if found is None else found
+    if seen.marks is None:
+        return {}
+    places = seen.marks.corners[:, 0]
+    off = np.linalg.norm(laid.points[places] - seen.marks.targets, axis=1)
+    inside = (laid.held[places] > 0) & (laid.held[places] < 1) & (off > MISSED * base.diagonal)
+    out: dict[str, float] = {}
+    for k in np.flatnonzero(inside):
+        name = feature_of(seen.names[k])
+        out[name] = max(out.get(name, 0.0), float(f"{off[k]:.3g}"))
+    return dict(sorted(out.items(), key=lambda item: -item[1]))
 
 
 def _opened(result: Result, seams: Tied) -> Result:
