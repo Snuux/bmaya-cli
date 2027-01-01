@@ -393,7 +393,7 @@ def test_a_held_neck_runs_into_a_thicker_one_without_a_ledge() -> None:
 
     small, big = rows(0.9), rows(2.0)
     assert small[0] < 0.8
-    assert small[4:].min() > 0.85
+    assert small[5:].min() > 0.89, "the passage is as wide as asked, five rows, and no wider"
     assert np.diff(big, prepend=0.0).max() < 0.7
 
 
@@ -404,7 +404,7 @@ def test_kept_vertices_do_not_move_and_marks_are_met() -> None:
     keep = base.points[:, 1] < -0.5
     result = lay(base, target, masks=Masks(keep=keep)).points
     assert np.array_equal(result[keep], base.points[keep])
-    assert np.linalg.norm(result[base.points[:, 1] > 0.3], axis=1) == pytest.approx(1.2, abs=0.01)
+    assert np.linalg.norm(result[base.points[:, 1] > 0.8], axis=1) == pytest.approx(1.2, abs=0.01)
 
     vertex = int(base.points[:, 2].argmax())
     place = 1.2 * turned(base.points[vertex][None], 20)

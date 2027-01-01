@@ -35,16 +35,15 @@ def test_a_small_fold_opens_and_the_skin_around_it_stays() -> None:
     assert flips(net, folded) > 0
 
     everywhere = np.ones(len(folded), dtype=bool)
-    nowhere = np.zeros_like(folded)
     held = ~everywhere
-    flat = unfold(net, Cells(net), folded, FLOOR, nowhere, everywhere, held)
+    flat = unfold(net, Cells(net), folded, FLOOR, everywhere, held)
 
     assert flips(net, flat) == 0
     far = np.linalg.norm(net.points - net.points[middle], axis=1) > 5 / (SIDE - 1)
     assert np.array_equal(flat[far], folded[far])
 
     held[middle] = True
-    kept = unfold(net, Cells(net), folded, FLOOR, nowhere, everywhere, held)
+    kept = unfold(net, Cells(net), folded, FLOOR, everywhere, held)
     assert np.array_equal(kept[middle], folded[middle]), "a marked vertex left its place"
 
 

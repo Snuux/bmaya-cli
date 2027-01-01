@@ -37,6 +37,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import onto_its_own
+from bmaya_bridge.wrapping.passage import Passage, bridged, onto
 from bmaya_bridge.wrapping.pulls import REACH_FIRST, REACH_LAST, Pulls
 from bmaya_bridge.wrapping.riding import apart, carry, host, mirrored, riders, seated
 from bmaya_bridge.wrapping.still import (
@@ -44,7 +45,6 @@ from bmaya_bridge.wrapping.still import (
     POCKET,
     Mask,
     Values,
-    aside,
     beyond,
     cavities,
     round_holes,
@@ -122,6 +122,7 @@ class Laid:
     """How much every vertex stayed at the base because of a kept part, 1 fully."""
     riding: list[Index]
     """The small separate parts that the target has nothing for; they ride with the skin."""
+    passage: Passage | None = None
 
 
 @dataclass(frozen=True)
@@ -153,8 +154,8 @@ class _Asked:
     rims: Rows | None
     unseen: Mask
     masks: Masks
-    aside: Points
-    """Where each vertex should lie, seen from the target: off it next to a kept border."""
+    onto: Points
+    """The way from a kept border to the target; the net is laid with the border there."""
     lying: _Lying
     same_part: bool
     """The target is this very part and nothing else."""
@@ -184,7 +185,7 @@ class _Job:
     borders: list[Index]
     hidden: list[Index]
     """Borders with a vertex in a pocket: the edge of a lid turned into its socket."""
-    aside: Points
+    onto: Points
     lying: _Lying
     same_part: bool
 
@@ -268,10 +269,10 @@ def lay(
         lying = _Lying(np.where(led, MARK_FIRM * away**2, 0.0), move)
     keep |= stays if masks.mirror is None else stays & stays[masks.mirror]
 
-    off, held = np.zeros_like(rest.points), np.zeros(n)
     named = off_it if masks.keep is None else off_it | masks.keep
-    if named.any():
-        off, held = aside(rest.mesh, named, masks.feather, target)
+    way = np.zeros_like(rest.points)
+    if masks.feather != 0:
+        way[named] = onto(rest, keep, target)[named]
 
     def tick(stage: str, share: float, x: Points) -> None:
         if progress is not None and not progress(stage, share, x * unit + center):
@@ -292,13 +293,16 @@ def lay(
         edges,
         lone,
         masks,
-        off,
+        way,
         lying,
         counterpart,
         [rim for rim in ends if not any(rim is other for other in moved)],
         moved,
     )
     out, rim = _skin(rest, asked, rides, target, tick)
+    out, held, passage = bridged(rest, named, way, out, masks.feather)
+    if masks.mirror is not None:
+        out = _alike(rest, out, masks)
     pockets |= rim
 
     skin = np.flatnonzero(~rides)
@@ -326,7 +330,7 @@ def lay(
         out = _alike(rest, out, masks)
     out = out * unit + center
     out[keep] = base.points[keep]
-    return Laid(out, pockets, held, alone)
+    return Laid(out, pockets, held, alone, passage)
 
 
 def _without_locks(mesh: Mesh, parts: list[Index]) -> Mesh:
@@ -393,7 +397,7 @@ def _skin(
         twins,
         [place[rim] for rim in [*asked.moved, *(rim for rim in ends if asked.pulled[rim].all())]],
         [place[rim] for rim in ends if not asked.pulled[rim].all()],
-        asked.aside[ids],
+        asked.onto[ids],
         _Lying(asked.lying.firm[ids], asked.lying.move[ids]),
         asked.same_part,
     )
@@ -506,7 +510,7 @@ def _solve(
         return x
 
     rough = range(len(nodes))
-    x = rest.copy()
+    x = rest + job.onto
     if borders.far:
         x = _between(job, cells, borders, weight, x)
     x = descend(rough, x)
@@ -522,7 +526,7 @@ def _solve(
         firm = np.where((lying.firm > 0) & stayed, FIXED, lying.firm)
         job = replace(job, lying=_Lying(firm, lying.move))
     lone = [(border, skin) for border, rim, skin in alone() if job.unseen[rim].any()]
-    seats = _seats(x - job.aside, lone, target)
+    seats = _seats(x, lone, target)
     x = descend(range(len(nodes), len(levels)), x, seats)
     if crushed := borders.crushed(net, x):
         past = np.zeros(len(x), dtype=bool)
@@ -530,18 +534,18 @@ def _solve(
         asked = replace(asked, pulled=asked.pulled & ~past, unsampled=asked.unsampled | past)
         return _solve(asked, target, still, tick, refused | crushed)
 
-    x = _snap(net.mesh.moved(x - job.aside), target, pulls.pulled) + job.aside
+    x = _snap(net.mesh.moved(x), target, pulls.pulled)
     held = job.keep.copy()
     held[borders.led()] = True
     if job.marks is not None:
         held[job.marks[0].indices] = True
-    x = unfold(net, cells, x, target, job.aside, pulls.pulled, held)
-    lone = lone_side(net, x - job.aside, target, through(net)) & ~held & ~asked.unsampled
+    x = unfold(net, cells, x, target, pulls.pulled, held)
+    lone = lone_side(net, x, target, through(net)) & ~held & ~asked.unsampled
     if lone.any():
         x = set_behind(net, x, lone)
     if job.twins is not None:
         x = _alike(net, x, job.twins)
-    x[job.keep] = rest[job.keep]
+    x[job.keep] = (rest + job.onto)[job.keep]
     return x, job.pulled & ~pulls.pulled
 
 
@@ -610,11 +614,10 @@ def _round(
     x: Points,
 ) -> Points:
     """Find the closest points once, then let the net settle between them."""
-    sure, front, back = pulls.find(x - job.aside, reach)
+    sure, front, back = pulls.find(x, reach)
     if seats is not None:
         front.to[seats.vertices] = seats.places
         front.across[seats.vertices] = 1.0
-    back_aside = back.rows @ job.aside
     front_weight = sp.diags(strength * weight * sure)
     back_weight = min(strength, BACK_MOST) * pulls.sample_share
     firm = sp.diags(weight * job.lying.firm)
@@ -646,9 +649,8 @@ def _round(
         factor = dense.cho_factor(small)
 
     for _ in range(STEPS):
-        on_target = x - job.aside
-        right = cells.pull(cells.maps(x)) + front_weight @ (front.goal(on_target) + job.aside)
-        right += back_weight * (back.rows.T @ (back.goal(on_target) + back_aside))
+        right = cells.pull(cells.maps(x)) + front_weight @ front.goal(x)
+        right += back_weight * (back.rows.T @ back.goal(x))
         right += firm @ job.net.points
         if led:
             right += rows.T @ (mark_weight @ places)

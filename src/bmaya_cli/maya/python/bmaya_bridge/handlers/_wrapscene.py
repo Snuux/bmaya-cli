@@ -137,15 +137,13 @@ def build_masks(
     base_name: str,
     pair: str,
 ) -> Masks | None:
-    from bmaya_bridge.wrapping.asked import FEATHER, Masks
+    from bmaya_bridge.wrapping.asked import Masks
     from bmaya_bridge.wrapping.points import mirrored_name
     from bmaya_bridge.wrapping.riding import mirrored
 
     if not (hold or region or free or symmetry):
         return None
-    if feather is None:
-        feather = 100 * FEATHER
-    if feather < 0:
+    if feather is not None and feather < 0:
         raise BridgeError("feather must be 0 or more (percent of the base diagonal).", NEUTRAL_HINT)
     fitted = (
         f"Leave a part of {base_name} to be fitted: name less in --hold and --free, "
@@ -207,7 +205,8 @@ def build_masks(
                 f"The {parts} cover every vertex of the base; nothing would be fitted.",
                 hint=fitted,
             )
-    return Masks(free=loose, keep=keep, feather=feather / 100, mirror=twins)
+    wide = None if feather is None else feather / 100
+    return Masks(free=loose, keep=keep, feather=wide, mirror=twins)
 
 
 def write_mesh(base_shape: str, points: Points, name: str) -> str:

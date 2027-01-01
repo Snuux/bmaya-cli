@@ -70,7 +70,6 @@ def unfold(
     cells: Cells,
     x: Points,
     target: Surface,
-    aside: Points,
     pulled: NDArray[np.bool_],
     held: NDArray[np.bool_],
 ) -> Points:
@@ -104,7 +103,7 @@ def unfold(
         spot_of = np.full(len(x), -1)
         spot_of[free] = spot
         off = np.zeros(count)
-        np.maximum.at(off, spot, target.closest((flat - aside)[free]).distances)
+        np.maximum.at(off, spot, target.closest(flat[free]).distances)
         fewer = _per_spot(folded(flat), triangles, spot_of) < _per_spot(wrong, triangles, spot_of)
         take = free[(fewer & (off < UNFOLD_OFF))[spot]]
         x = x.copy()
