@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from bmaya_bridge import bendreport, bodyroles, helperjoints, motionlayout
+from maya import cmds
+
+from bmaya_bridge import bendreport, bodyposes, bodyroles, helperjoints, motionlayout
 from bmaya_bridge.errors import BridgeError
 from bmaya_bridge.handlers import _bend, _bendsheet, _keep
 from bmaya_bridge.handlers._common import (
@@ -21,6 +23,12 @@ from bmaya_bridge.handlers.skin import report_meshes, skinned_mesh
 
 WORST_SHOWN = 5
 NAMES_SHOWN = 10
+OWN = 0.5
+"""A joint with this much of a vertex holds skin of its own."""
+LINEAR = 0
+TURNED_OVER = (120, 150)
+"""How far a hand rolls against the forearm when it turns over, in degrees."""
+WRUNG = 0.7
 
 
 def bend_mesh(name: str) -> tuple[str, str]:
@@ -66,17 +74,15 @@ def get_skin_bend(params: dict[str, Any]) -> dict[str, Any]:
     if bool_param(params, "image"):
         told = (worst, result["places"], changes, old, against)
         image, pictured, drawn = _bendsheet.draw(measured, *told, poses, width)
-        result = {**write(image, "skin"), "pictured": pictured, "drawn": drawn, **result}
+        result = {**write(image, "skin"), "pictured": pictured, **result}
+        result["drawn"] = list(map(_bend.with_degrees, drawn))
     if save:
         result["saved"] = _bend.save(report, save)
-    kinds = kinds_that_help(measured)
-    if kinds:
-        result["helpers"] = (
-            f"weights alone do not keep the shape there: `bmaya skin {report.mesh} --helpers "
-            f"{','.join(kinds)}` adds joints that do"
-        )
+    helpers = what_helpers_do(measured, cluster)
+    if helpers:
+        result["helpers"] = helpers
     result["next"] = next_step(
-        measured, worst, bool(save), old, worse, _keep.report(cluster, shape)
+        measured, worst, bool(save), old, worse, _keep.report(cluster, shape), helpers
     )
     return result
 
@@ -96,7 +102,7 @@ def advised(measured: _bend.Measured, rows: list[dict[str, Any]]) -> list[dict[s
     """The rows with what to do about each trouble in words, and the command where one helps.
     What is no worse than usual gets none: an edit there spoils a good skin."""
     out = []
-    for row in rows:
+    for row in map(_bend.with_degrees, rows):
         if row["score"] <= 1.0:
             out.append(row)
             continue
@@ -120,15 +126,55 @@ def kinds_that_help(measured: _bend.Measured) -> list[str]:
     return [kind for kind in helperjoints.KINDS if kind in asked]
 
 
-def may_be_a_limb(body: bodyroles.Body) -> bool:
-    """Whether a joint without a role is left that is not just the trunk over the known ones. A
-    shirt has none: its skin knows no legs."""
+def what_helpers_do(measured: _bend.Measured, cluster: str) -> str:
+    """Which helper joints would mend something, and what a hand that turns over does to a wrist
+    without them: no pose of a hand-made skin rolls it so far, so no score tells."""
+    call = f"`bmaya skin {measured.report.mesh} --helpers"
+    kinds = kinds_that_help(measured)
+    told = []
+    if kinds:
+        told.append(
+            f"Weights alone do not keep the shape at every place: {call} {','.join(kinds)}` adds "
+            "joints that do."
+        )
+    missing = _bend.no_helper_at(measured.skin)
+    sides = [side for side in bodyroles.SIDES if f"twist_forearm_{side}_1" in missing]
+    if not sides or cmds.getAttr(f"{cluster}.skinningMethod") != LINEAR:
+        return " ".join(told)
+
+    def kept(degrees: float) -> float:
+        left = [
+            helperjoints.left_of_wrist(measured.skin, measured.weights, side, degrees)
+            for side in sides
+        ]
+        return min(left)
+
+    if kept(TURNED_OVER[-1]) < WRUNG:
+        tried = round(bodyposes.TURNS["forearm_roll_in"])
+        past = " and ".join(f"at {degrees} {kept(degrees):.0%}" for degrees in TURNED_OVER)
+        told.append(
+            f"The poses roll a hand by {tried} degrees, where a wrist keeps {kept(tried):.0%} of "
+            f"its thickness; {past}. Do the hands turn over in the game? "
+            + (
+                "The twist joints hold that."
+                if helperjoints.TWIST in kinds
+                else f"Then {call} {helperjoints.WRIST}`."
+            )
+        )
+    return " ".join(told)
+
+
+def may_be_a_limb(measured: _bend.Measured) -> bool:
+    """Whether a joint without a role is left that holds skin of this mesh and is not just the
+    trunk over the known ones. A shirt has none, though its hem may feel the neck."""
+    body = measured.body
     over = set()
     for joint in body.roles.values():
         while joint >= 0:
             over.add(joint)
             joint = body.joints[joint].parent
-    return any(joint not in over for joint in body.unknown)
+    owns = measured.weights.max(axis=0) >= OWN
+    return any(joint not in over and owns[joint] for joint in body.unknown)
 
 
 def what_a_bind_changes(by_hand: dict[str, Any] | None) -> str:
@@ -153,11 +199,12 @@ def next_step(
     old: bendreport.Report | None,
     worse: list[dict[str, Any]],
     keeping: dict[str, Any],
+    helpers: str,
 ) -> str:
     """`keeping` is what `_keep.report` tells of the hand work in the skin."""
     name, body = measured.report.mesh, measured.body
     bend = f"bmaya skin {name} --bend"
-    if body.missing and may_be_a_limb(body):
+    if body.missing and may_be_a_limb(measured):
         return f"`{bend} --role {body.missing[0]}=JOINT` names a joint that was not recognised."
     if not worst or (old and not worse and not saved):
         return f"`{bend} --save FILE` keeps these numbers for the next comparison."
@@ -166,6 +213,7 @@ def next_step(
             f"Nothing bends more than {bendreport.HOLDS:g} times worse than usual, so the weights "
             f"hold. Look at the deepest poses, `{bend} -o bends.png`, others with `--poses "
             "fist,leg_front`, and save the scene."
+            + (" Read `helpers` too: it says what weights alone do not hold." if helpers else "")
         )
     # When no command helps the worst place, one may still help another. Helpers are made for
     # finished weights and shapes for both, so these wait for the rest.

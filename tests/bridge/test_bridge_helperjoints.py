@@ -49,6 +49,41 @@ def test_a_body_gets_every_kind_on_both_sides(body: Body) -> None:
     assert names[found["twist_forearm_r_2"].leader] == "hand_r"
 
 
+def test_a_side_and_the_forearms_can_be_asked_for_alone(body: Body) -> None:
+    assert by_place(body, "elbow_l").keys() == {"elbow_l"}
+    forearms = {f"twist_forearm_{side}_{number}" for side in "lr" for number in (1, 2)}
+    assert by_place(body, "wrist").keys() == forearms
+    right = {place for place in forearms if "_r_" in place}
+    assert by_place(body, "wrist_r", "knee_r").keys() == right | {"knee_r"}
+    assert len(by_place(body, "twist_l")) == 6
+
+
+@pytest.mark.parametrize("degrees", [40.0, 80.0, 120.0, 150.0])
+def test_a_wrist_is_as_narrow_as_told(
+    sample: body_sample.Sample, body: Body, degrees: float
+) -> None:
+    """Against the skin itself, turned about the forearm by its weights."""
+    hand = body.roles["hand_l"]
+    skin = Skin(body, sample.points, np.array(sample.counts), np.array(sample.corners))
+    at = np.array(body.joints[hand].at)
+    axis = unit(at - np.array(body.joints[body.roles["forearm_l"]].at))
+    moves = carried(body, {hand: turned(axis, degrees)})
+    posed = deformed(sample.points, sample.weights, moves)
+
+    def away(points: np.ndarray) -> np.ndarray:
+        offsets = points - at
+        return np.linalg.norm(offsets - (offsets @ axis)[:, None] * axis, axis=1)
+
+    verts = skin.places["wrist_l"]
+    height = (sample.points[verts] - at) @ axis
+    before, after = away(sample.points)[verts], away(posed)[verts]
+    rings = [abs(height - one) < 0.1 for one in height]
+    narrowest = min(after[ring].sum() / before[ring].sum() for ring in rings if ring.sum() > 5)
+    told = helperjoints.left_of_wrist(skin, sample.weights, "l", degrees)
+    assert told == pytest.approx(narrowest, abs=0.02)
+    assert told < 1.0
+
+
 def test_a_place_with_a_helper_gets_no_second_one(body: Body) -> None:
     elbow = by_place(body, "elbow")["elbow_l"]
     old = body.joints[0]._replace(

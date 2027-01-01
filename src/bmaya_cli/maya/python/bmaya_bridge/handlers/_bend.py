@@ -413,6 +413,19 @@ def problem_at(
     return problem, advice
 
 
+def with_degrees(row: dict[str, Any]) -> dict[str, Any]:
+    """A row that names a pose, with the angle of the turn where the name does not tell it."""
+    pose = row["pose"]
+    if pose not in bodyposes.TURNS:
+        return row
+    told: dict[str, Any] = {}
+    for key, value in row.items():
+        told[key] = value
+        if key == "pose":
+            told["degrees"] = round(abs(bodyposes.TURNS[pose]))
+    return told
+
+
 def in_pose(measured: Measured, pose: str) -> list[tuple[bendreport.Problem, bendadvice.Advice]]:
     """How each place bears one pose, by its worst measure there, the worst place first. The other
     side goes with its twin when it is about as bad."""
