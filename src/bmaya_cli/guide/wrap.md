@@ -46,7 +46,7 @@ bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check
 
 **Hair onto hair**: `bmaya wrap hair sculpted_hair --in-place -o check.png`. Separate locks each need their own lock on TARGET, `parts` says when they have none. A cap onto a scan with fine locks takes the outer shape only and says `coarse`.
 
-**Clothes onto the same garment in another shape**: `bmaya wrap skirt sculpted_skirt --in-place -o check.png`. Hems and open sides go onto those of TARGET, corner onto corner, in folds too: no points for them. Folds finer than the polygons of BASE do not fit: `coarse` says so, and `fixes` how many times finer to cut BASE across them. Then it lies in them, deep pleats too. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
+**Clothes onto the same garment in another shape**: `bmaya wrap skirt sculpted_skirt --in-place -o check.png`. Hems and open sides go onto those of TARGET, corner onto corner, in folds too: no points for them. The top of a rolled collar is a fold, no border: set points along it. Folds finer than the polygons of BASE do not fit: `coarse` says so, and `fixes` how many times finer to cut BASE across them. Then it lies in them, deep pleats too. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
 
 **Thin cloth with two sides**: the same command. Each side goes onto its own; when TARGET has the outer side only, the inner one follows it at BASE's thickness (`inner_side` counts it, no distance does). Look at the hem and into a sleeve.
 
