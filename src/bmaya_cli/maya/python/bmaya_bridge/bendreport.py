@@ -22,6 +22,8 @@ Vec = tuple[float, float, float]
 USUAL_LOSS = {
     "arm_up": 12.0,
     "arm_front": 15.0,
+    "arm_roll_in": 15.0,
+    "arm_roll_out": 15.0,
     "elbow_90": 8.0,
     "elbow_140": 14.0,
     "forearm_roll_in": 20.0,

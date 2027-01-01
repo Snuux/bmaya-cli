@@ -15,7 +15,7 @@ from typing import NamedTuple
 import numpy as np
 
 from bmaya_bridge import bodyposes
-from bmaya_bridge.bendcheck import Skin
+from bmaya_bridge.bendcheck import Skin, narrowest
 from bmaya_bridge.bodyposes import Poser
 from bmaya_bridge.bodyroles import SIDES, Body, unit
 
@@ -69,10 +69,6 @@ WAY_OFF = 0.7
 """How far the skin round a crowded spot is still held back, as a share of the bone."""
 ROUNDS = 4
 CHUNK = 64
-BANDS = (0.08, 0.15, 0.3)
-"""Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
-enough vertices, for on a coarse mesh a ring stands aslant."""
-FEWEST_IN_BAND = 6
 UNTOUCHED = 1e-5
 
 SIDE_ENDING = re.compile(r"^(.+?)([_.]?(?:left|right|lf|rt|l|r))$", re.IGNORECASE)
@@ -148,14 +144,8 @@ def left_of_wrist(skin: Skin, weights: np.ndarray, side: str, degrees: float) ->
     wrung = 2.0 * rolled * (1.0 - rolled) * (1.0 - np.cos(np.radians(degrees)))
     now = away * np.sqrt((1.0 - wrung).clip(0.0))
 
-    bands = np.array(BANDS) * skin.radius[place]
-    kept = 1.0
-    for middle in np.arange(height.min(), height.max(), bands[0]):
-        gaps = abs(height - middle)
-        ring = next((gaps < band for band in bands if (gaps < band).sum() >= FEWEST_IN_BAND), None)
-        if ring is not None and away[ring].sum() > 0.0:
-            kept = min(kept, float(now[ring].sum() / away[ring].sum()))
-    return kept
+    kept = narrowest(height, away, now, skin.radius[place])
+    return 1.0 if kept is None else min(1.0, kept)
 
 
 def full_bends(skin: Skin, weights: np.ndarray, kinds: Iterable[str]) -> dict[str, str]:

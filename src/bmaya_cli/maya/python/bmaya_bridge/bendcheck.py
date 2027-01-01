@@ -48,9 +48,12 @@ MIDDLE = (0.33, 0.57)
 """Where along the bone of an arm or a thigh its thickness is taken."""
 ROOT = 1.25
 """An arm is this many times thicker at the shoulder than in its middle, a thigh at the hip."""
-LENGTH = {False: 1.0, True: 2.0}
-"""How long a piece of limb a loss is told against, in thicknesses: a bend takes it at the joint,
-a roll all along the bone."""
+ROLLED = {"wrist": ("forearm", "hand"), "shoulder": ("arm", "forearm")}
+"""The bone that a roll wrings at a place, from joint to joint."""
+BANDS = (0.08, 0.15, 0.3)
+"""Half of a ring of skin that is looked at by itself, in radii of the limb: the first that holds
+enough vertices, for on a coarse mesh a ring stands aslant."""
+FEWEST_IN_BAND = 6
 LEAST_FULL = 0.2
 """The skin of a place holds this share of its piece of limb at least, or its volume tells
 nothing: a patch on one side of a joint is a flat bowl that any bend empties."""
@@ -81,10 +84,11 @@ class Segment(NamedTuple):
 class Cell(NamedTuple):
     """One place in one pose. `volume` is what is left of a piece of limb as long as it is thick,
     in percent, None in a pose of another joint and where too little skin stands round the joint
-    to tell; skin that goes into itself is not lost, it counts twice; `bulge` how far the worst
-    skin moved off its bones, in percent of the limb's radius; `crease` by how many degrees the
-    sharpest edges folded; `stretch` how many times the worst edges grew. `worst` holds the
-    vertices behind each measure, the worst first."""
+    to tell; skin that goes into itself is not lost, it counts twice. When an arm rolls, it is
+    what its narrowest ring keeps. `bulge` is how far the worst skin moved off its bones, in
+    percent of the limb's radius; `crease` by how many degrees the sharpest edges folded;
+    `stretch` how many times the worst edges grew. `worst` holds the vertices behind each
+    measure, the worst first."""
 
     place: str
     pose: str
@@ -424,11 +428,32 @@ class Skin:
         digits = [*self.body.fingers.get(side, []), self.body.thumbs.get(side, [])]
         return max(1, sum(map(len, digits)))
 
-    def left(self, place: str, posed: np.ndarray, rolled: bool = False) -> float:
+    def wrung(self, place: str, posed: np.ndarray, moves: np.ndarray) -> float | None:
+        """The volume that the narrowest ring of a rolled limb keeps, in percent. A roll shared
+        out along the bone takes a little everywhere, which nobody sees."""
+        part, _, side = place.partition("_")
+        start, end = (self.body.roles[f"{role}_{side}"] for role in ROLLED[part])
+        bones = [
+            index
+            for index, segment in enumerate(self.segments)
+            if (segment.start, segment.end) == (start, end)
+        ]
+        verts = np.flatnonzero(np.isin(self.home, bones))
+        first, last = (np.array(self.body.joints[joint].at) for joint in (start, end))
+        height = (self.points[verts] - first) @ unit(last - first)
+        on = (height > 0.0) & (height < np.linalg.norm(last - first))
+        verts, height = verts[on], height[on]
+        ends = [(np.append(at, 1.0) @ moves[start])[:3] for at in (first, last)]
+        before = np.linalg.norm(off_line(self.points[verts], first, last)[0], axis=1)
+        after = np.linalg.norm(off_line(posed[verts], ends[0], ends[1])[0], axis=1)
+        kept = narrowest(height, before, after, self.radius[place])
+        return None if kept is None else 100.0 * kept**2
+
+    def left(self, place: str, posed: np.ndarray) -> float:
         """The volume of a place in a pose, in percent of what it was."""
         rims = self.rims[place]
         gained = self.facing * (rims.volume(posed) - rims.volume(self.points))
-        return 100.0 + 100.0 * gained / (LENGTH[rolled] * self.size[place])
+        return 100.0 + 100.0 * gained / self.size[place]
 
     def neighbours(self) -> list[list[int]]:
         """For every bone the bones it touches, itself first."""
@@ -490,7 +515,8 @@ class Skin:
             }
             volume = None
             if place in pose.places and place in self.rims:
-                volume = self.left(place, posed, pose.name in ROLLS)
+                rolled = pose.name in ROLLS and place.partition("_")[0] in ROLLED
+                volume = self.wrung(place, posed, moves) if rolled else self.left(place, posed)
                 near = self.rims[place].verts
                 thin = self.swelling(off, place, near)
                 worst["volume"] = near[np.argsort(thin)[:SHOWN]].tolist()
@@ -511,6 +537,22 @@ class Skin:
         """The edges of a place and its folds, as indices."""
         index = PLACES.index(place)
         return np.flatnonzero(self.edge_place == index), np.flatnonzero(self.fold_place == index)
+
+
+def narrowest(
+    height: np.ndarray, before: np.ndarray, after: np.ndarray, radius: float
+) -> float | None:
+    """The share of its thickness that a limb keeps at its narrowest ring. `height` is along the
+    limb, `before` and `after` are the distances from the bone; None where no ring holds enough
+    vertices."""
+    bands = np.array(BANDS) * radius
+    shares = []
+    for middle in np.arange(height.min(initial=0.0), height.max(initial=0.0), bands[0]):
+        gaps = abs(height - middle)
+        ring = next((gaps < band for band in bands if (gaps < band).sum() >= FEWEST_IN_BAND), None)
+        if ring is not None and before[ring].sum() > 0.0:
+            shares.append(float(after[ring].sum() / before[ring].sum()))
+    return min(shares, default=None)
 
 
 def first_of(edges: np.ndarray) -> list[int]:

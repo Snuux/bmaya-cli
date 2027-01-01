@@ -371,7 +371,9 @@ def next_step(
     turn = quoted(f"{display_name(joints[leader])}.r{axis}={BEND}")
     return (
         f"`bmaya skin {name} --bend -o bends.png` bends it into the extreme poses, measures and "
-        f"draws the worst; for one bend by itself {look} --with {turn} -o bent.png`; "
+        "draws the worst; an elbow or a knee that gets thin takes --helpers, then --shape, for "
+        f"weights alone do not keep its volume. For one bend by itself {look} --with {turn} "
+        "-o bent.png`; "
         "`bmaya undo` takes the bind back"
     )
 
