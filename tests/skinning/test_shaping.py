@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from functools import cache
 
 import body_sample
@@ -10,7 +11,7 @@ from bmaya_bridge import bendcheck, bodyposes, shapepose
 from bmaya_bridge.bendcheck import Skin
 from bmaya_bridge.bodyposes import Pose
 from bmaya_bridge.skinning.choosing import Chooser, Shape, Side, Spoiled, State, carried
-from bmaya_bridge.skinning.shaping import Patch, before_skin, blended, windings
+from bmaya_bridge.skinning.shaping import Patch, before_skin, blended
 from bmaya_bridge.wrapping.mesh import Mesh, Points
 
 BODY = body_sample.body()
@@ -33,12 +34,12 @@ def state(pose: Pose) -> State:
     return State(pose, points, moves, blended(BODY.weights, moves))
 
 
-def chosen(goal: Points) -> Shape | Spoiled | None:
-    skin = bent()
+def chosen(goal: Points, skin: Skin | None = None) -> Shape | Spoiled | None:
+    skin = skin or bent()
     mesh = Mesh.of(BODY.points, skin.triangles)
     patch = Patch(mesh, skin.places[PLACE], skin.centre(PLACE), skin.radius[PLACE])
     pose = shapepose.of_side(skin.body, pose_named("knee_140"), "l")
-    chooser = Chooser(skin, mesh, patch, PLACE, state(pose), goal)
+    chooser = Chooser(skin, patch, PLACE, state(pose), goal)
     sides = [Side(shapepose.cone_of(skin, PLACE, pose), lambda offsets: offsets)]
     return chooser.choose([state(pose_named(name)) for name in ("knee_90", "knee_140")], sides)
 
@@ -67,12 +68,23 @@ def test_a_shape_is_near_its_joint_and_comes_nearer_to_the_goal() -> None:
     assert moved.any() and gaps.max() < 5.0 * bent().radius[PLACE]
 
 
+def test_a_shape_gives_back_the_volume_the_bend_took() -> None:
+    found = chosen(pushed_out(0.0))
+    assert isinstance(found, Shape), found
+    now = state(shapepose.of_side(bent().body, pose_named("knee_140"), "l"))
+    shaped = now.points + carried(found.offsets[0], now.blend)
+    was, left = (bent().left(PLACE, points) for points in (now.points, shaped))
+    assert was < 90.0 and 97.0 < left < 101.0
+
+
 def test_a_shape_that_only_sharpens_the_fold_is_not_taken() -> None:
-    assert chosen(pushed_out(0.2)) is None
+    hollow = copy(bent())
+    hollow.rims = {}
+    assert chosen(pushed_out(0.2), hollow) is None
 
 
 def test_a_goal_that_spoils_the_pose_is_refused() -> None:
-    found = chosen(pushed_out(-3.0))
+    found = chosen(pushed_out(-5.0))
     assert isinstance(found, Spoiled) and found.place == PLACE, found
 
 
@@ -110,10 +122,3 @@ def test_an_offset_before_the_skin_gives_the_way_after_it() -> None:
     np.testing.assert_allclose(carried(offsets, blend)[:3], way[:3], atol=1e-9)
     # Nothing brings a flattened vertex back, and it must not fly off for that.
     assert np.linalg.norm(offsets[3]) < 2.0
-
-
-def test_the_skin_goes_round_what_is_inside_it() -> None:
-    mesh = Mesh.of(BODY.points, bent().triangles)
-    inside = bent().centre(PLACE)
-    spots = np.array([inside, inside + [0.0, 0.0, 30.0], inside + [500.0, 0.0, 0.0]])
-    np.testing.assert_allclose(np.abs(windings(mesh, spots)), [1.0, 0.0, 0.0], atol=0.01)

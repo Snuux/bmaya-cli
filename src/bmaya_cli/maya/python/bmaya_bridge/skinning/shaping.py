@@ -28,10 +28,6 @@ AGAIN = 2
 """Fairing pulls a bend flat: what it took off is added to its goal this many times."""
 LEAST_SCALE = 0.3
 """Skin that the weights flatten more than this takes a smaller offset, not an endless one."""
-OFF_SKIN = 0.02
-NEAR = 4.0
-"""A triangle this many times its size away weighs as much as a point there."""
-CHUNK = 500_000
 
 
 class Recipe(NamedTuple):
@@ -120,6 +116,11 @@ class Patch:
             way = self.faired(posed, posed + way, recipe.fair) - posed
         return way[self.spot]
 
+    def outward(self, posed: Points) -> Points:
+        """The way out of the body at every vertex, a unit long where the shape is whole."""
+        normals = vertex_normals(self.welded.moved(posed[self.first]))
+        return (self.around[:, None] * normals)[self.spot]
+
     def smoothed(self, way: Points, known: np.ndarray, width: float) -> Points:
         free, wide = self.free, (width * self.radius) ** 2
         pull = self.areas * self.around * known
@@ -189,45 +190,3 @@ def before_skin(way: Points, blend: np.ndarray) -> Points:
     out = np.zeros_like(way)
     out[moved] = np.einsum("ni,nki,nk,njk->nj", way[moved], vt, back, u)
     return out
-
-
-def buried(mesh: Mesh, verts: np.ndarray, radius: float) -> np.ndarray:
-    """Which of these vertices lie inside another part of the closed skin."""
-    spots = mesh.points[verts] + OFF_SKIN * radius * vertex_normals(mesh)[verts]
-    return np.abs(windings(mesh, spots)) > 0.5
-
-
-def windings(mesh: Mesh, spots: Points) -> np.ndarray:
-    """How many times the skin goes round each spot. A triangle far from it counts as a point."""
-    middle = spots.mean(axis=0)
-    corners = (mesh.points - middle)[mesh.triangles].astype(np.float32)
-    spots = (spots - middle).astype(np.float32)
-    centres = corners.mean(axis=1)
-    reach = NEAR * np.linalg.norm(corners - centres[:, None], axis=2).max(axis=1)
-    faces = 0.5 * np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-    offs = (faces * centres).sum(axis=1)
-    lengths = (centres**2).sum(axis=1)
-
-    out = np.empty(len(spots))
-    step = max(1, CHUNK // len(corners))
-    for start in range(0, len(spots), step):
-        some = spots[start : start + step]
-        gaps = (some**2).sum(axis=1)[:, None] + lengths - 2.0 * some @ centres.T
-        near = gaps < reach**2
-        gaps[near] = 1.0
-        parts = (offs - some @ faces.T) / (gaps * np.sqrt(gaps))
-        parts[near] = 0.0
-        rows, columns = np.nonzero(near)
-        angles = solid_angles(corners[columns] - some[rows, None])
-        whole = parts.sum(axis=1) + np.bincount(rows, angles, minlength=len(some))
-        out[start : start + step] = whole / (4.0 * np.pi)
-    return out
-
-
-def solid_angles(corners: np.ndarray) -> np.ndarray:
-    """Of triangles seen from the origin."""
-    a, b, c = (corners[:, corner] for corner in range(3))
-    la, lb, lc = (np.linalg.norm(part, axis=1) for part in (a, b, c))
-    ab, bc, ca = ((one * other).sum(axis=1) for one, other in ((a, b), (b, c), (c, a)))
-    under = la * lb * lc + ab * lc + bc * la + ca * lb
-    return 2.0 * np.arctan2((a * np.cross(b, c)).sum(axis=1), under)

@@ -79,6 +79,20 @@ def test_a_collarbone_leaves_the_neck_to_the_neck() -> None:
     assert along[held({**arm, **neck}).owner == 1].max() < 1.8
 
 
+def test_a_hip_over_a_root_on_the_floor_leaves_the_trunk_to_the_spine() -> None:
+    """A tall body along x: the way from the root runs on through all of it."""
+    tall = cubes(box((0, -0.5, -0.5), (9, 0.5, 0.5)))
+    joints = {
+        "root": ("", (-3, 0, 0)),
+        "pelvis": ("root", (0.5, 0, 0)),
+        "thigh": ("pelvis", (0.5, 0.3, 0)),
+        "spine": ("pelvis", (0.7, -0.35, 0)),
+        "chest": ("spine", (5, -0.35, 0)),
+    }
+    along = tall.at[:, 0]
+    assert along[hold(skeleton_of(joints), tall).owner == 1].max() < 1.5
+
+
 def test_a_skipped_joint_leaves_its_flesh_to_the_joint_above() -> None:
     hand = {**LIMB, "hand": ("lower", (3, 0.3, 0))}
     whole, skipped = held(hand), held(hand, skip="hand")

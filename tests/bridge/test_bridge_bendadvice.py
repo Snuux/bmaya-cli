@@ -131,10 +131,10 @@ def test_a_hand_that_holds_the_hip_asks_for_a_new_bind() -> None:
     assert advice.flags(1.0) == "--bind"
 
 
-def test_a_flat_elbow_gets_a_narrower_bend() -> None:
+def test_a_flat_elbow_gets_a_half_joint() -> None:
     advice, score = advised(body_sample.thin_elbow(BODY), "elbow_l", "volume", "elbow_140")
-    assert score > 1.2 and advice.text() == "Narrow this bend"
-    assert advice.flags(1.0) == "--fold elbow_l --width 1,1"
+    assert score > 1.2 and advice.text() == "Let a helper joint take half of the bend"
+    assert advice.flags(1.0) == "--helpers elbow"
 
 
 @pytest.mark.parametrize(
@@ -146,7 +146,7 @@ def test_a_flat_elbow_gets_a_narrower_bend() -> None:
         ("wrist_l", "wrist_up", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.1, "shape"),
         ("ankle_l", "foot_down", 1.4, "fold"),
-        ("knee_l", "knee_140", 1.4, "fold"),
+        ("knee_l", "knee_140", 1.4, "half"),
         ("hip_l", "leg_front", 1.4, ""),
         ("hip_l", "leg_side", 1.4, "shape"),
         ("hip_l", "leg_side", 0.9, ""),
@@ -201,9 +201,15 @@ def test_a_wrung_wrist_gets_twist_joints_only_where_they_help() -> None:
     advice, score = advised(held_from_afar, "wrist_l", "volume", "forearm_roll_in")
     assert score > 1.0 and advice.flags(1.0) == ""
     assert advice.text().startswith("Mend the weights here")
-    for place, pose in (("wrist_l", "forearm_roll_in"), ("elbow_l", "elbow_140")):
-        cause = bendadvice.cause_of(place, "volume", 1.1, pose, 0.0, "", set())
-        assert RULES["volume", cause].mend == "", f"{place} has its helper already"
+
+
+@pytest.mark.parametrize(
+    ("place", "pose", "mend"),
+    [("wrist_l", "forearm_roll_in", ""), ("elbow_l", "elbow_140", "shape")],
+)
+def test_what_is_left_for_a_place_that_has_its_helper(place: str, pose: str, mend: str) -> None:
+    cause = bendadvice.cause_of(place, "volume", 1.1, pose, 0.0, "", set())
+    assert RULES["volume", cause].mend == mend
 
 
 def test_every_cause_has_a_rule_for_every_measure_that_can_have_it() -> None:

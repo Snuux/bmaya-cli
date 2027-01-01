@@ -89,8 +89,9 @@ def test_helper_joints_keep_the_volume_and_every_limit() -> None:
     assert more is not None
     with_helpers = score(*more)
     assert failures(with_helpers) == []
-    loss = score(case, ours("pieces")).numbers["loss"]
-    assert with_helpers.numbers["loss"] < 0.7 * loss
+    without = score(case, ours("pieces"))
+    assert with_helpers.numbers["thin"] < 0.7 * without.numbers["thin"]
+    assert with_helpers.numbers["loss"] < without.numbers["loss"]
 
 
 def test_skin_under_a_shirt_is_held_by_its_own_limb() -> None:

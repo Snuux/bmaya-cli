@@ -25,7 +25,7 @@ FLAT = 1.7
 SPREAD = 0.25
 """With so much of the skin round a zone held from afar too, `--fix` has nothing good to take."""
 FOLDED = 1.2
-"""The same for an elbow, a knee, a wrist or an ankle after `--fold` with WIDTH."""
+"""The same for a wrist or an ankle after `--fold` with WIDTH."""
 WIDTH = "1,1"
 USUAL = 1.0
 """A joint more in the game is worth it only for what is worse than on hand-made skins."""
@@ -94,11 +94,13 @@ SHAPES = {
     ("hip", "volume"): ("leg_side",),
     ("wrist", "volume"): ("wrist_up",),
     ("ankle", "volume"): ("foot_down",),
+    ("elbow", "volume"): ("elbow_90", "elbow_140"),
+    ("knee", "volume"): ("knee_90", "knee_140"),
     ("elbow", "crease"): ("elbow_90",),
     ("knee", "crease"): ("knee_90",),
 }
-"""The poses where `--shape` made the trouble smaller on every skin it was run on. In deeper bends
-of an elbow or a knee, and with an arm or a leg in front, it did nothing for some, or refused."""
+"""The poses where `--shape` made the trouble smaller on every skin it was run on. With an arm or
+a leg in front it did nothing for some, or refused."""
 WHOLE = ("fingers", "spine")
 """Places without sides, whose skin has no good border to take weights from."""
 
@@ -320,12 +322,12 @@ def cause_of(
         if rolled and own:
             bone, _ = TWISTED.get(part, ("", 0.0))
             return "roll" if f"twist_{bone}_{side}_1" in missing else "joint"
-        if part in BENDS:
+        if part in DEEP:
+            if score > USUAL and place in missing:
+                return "thin bend"
+        elif part in BENDS:
             if score > FOLDED:
                 return "wide bend"
-            helps = score > USUAL and part in DEEP and place in missing
-            if helps:
-                return "thin bend"
         elif score > FLAT:
             return "flat"
         return "one pose" if shaped else "joint"

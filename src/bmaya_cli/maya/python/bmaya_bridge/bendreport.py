@@ -16,36 +16,36 @@ VERSION = 1
 Quat = tuple[float, float, float, float]
 Vec = tuple[float, float, float]
 
-# The mean of the worst that the hand-made skins of three bodies show: nobody publishes limits,
-# so these only put unlike measures on one scale. Volume lost by pose, in percent; the rest by
-# place.
+# Volume lost by pose, in percent: what good rigs still lose, a studio one that keeps its bends
+# with corrective shapes (MHR, github.com/facebookresearch/MHR) and a finished game body with
+# half joints. Weights alone lose more at an elbow and a knee.
 USUAL_LOSS = {
-    "arm_up": 21.0,
-    "arm_front": 13.0,
-    "arm_roll_in": 15.0,
-    "arm_roll_out": 15.0,
-    "elbow_90": 12.0,
-    "elbow_140": 27.0,
-    "forearm_roll_in": 24.0,
-    "forearm_roll_out": 24.0,
-    "wrist_down": 16.0,
+    "arm_up": 12.0,
+    "arm_front": 15.0,
+    "elbow_90": 8.0,
+    "elbow_140": 14.0,
+    "forearm_roll_in": 20.0,
+    "forearm_roll_out": 20.0,
+    "wrist_down": 15.0,
     "fist": 15.0,
-    "leg_front": 17.0,
-    "squat": 22.0,
-    "knee_90": 22.0,
-    "knee_140": 40.0,
-    "foot_down": 11.0,
-    "head_back": 15.0,
+    "leg_front": 15.0,
+    "squat": 18.0,
+    "knee_90": 8.0,
+    "knee_140": 14.0,
 }
 OTHER_LOSS = 10.0
 HINGED = ("elbow", "knee")
+STRAIGHT_LOSS = 4.0
+# The rest by place: the mean of the worst that the hand-made skins of three bodies show, for a
+# knee the studio rig with them. Nobody publishes limits, so these only put unlike measures on one
+# scale.
 USUAL = {
     "fingers": {"bulge": 25.0, "crease": 60.0, "stretch": 1.45},
     "wrist": {"bulge": 11.0, "crease": 35.0, "stretch": 1.4},
     "elbow": {"bulge": 15.0, "crease": 55.0, "stretch": 1.75},
     "shoulder": {"bulge": 24.0, "crease": 30.0, "stretch": 1.8},
     "ankle": {"bulge": 14.0, "crease": 15.0, "stretch": 1.25},
-    "knee": {"bulge": 10.0, "crease": 50.0, "stretch": 1.7},
+    "knee": {"bulge": 15.0, "crease": 50.0, "stretch": 1.7},
     "hip": {"bulge": 21.0, "crease": 50.0, "stretch": 1.95},
     "neck": {"bulge": 10.0, "crease": 15.0, "stretch": 1.3},
     "spine": {"bulge": 12.0, "crease": 15.0, "stretch": 1.9},
@@ -142,7 +142,7 @@ def loss_between(pose: str) -> float:
         return OTHER_LOSS
     angle = min(float(degrees), 140.0)
     marks = [
-        (0.0, OTHER_LOSS),
+        (0.0, STRAIGHT_LOSS),
         (90.0, USUAL_LOSS[f"{part}_90"]),
         (140.0, USUAL_LOSS[f"{part}_140"]),
     ]

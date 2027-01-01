@@ -22,6 +22,7 @@ SHARPER = 1.0
 """Degrees that do not show."""
 ROLLED = ("forearm_roll_in", "forearm_roll_out", "arm_roll_in", "arm_roll_out")
 ROUGHER = 0.003
+FLAT = 1e-3
 MOVED = 1e-3
 
 
@@ -63,6 +64,8 @@ def corner(case: Case, posed: Points, moves: Points, kind: str, side: str) -> fl
 
     near = np.linalg.norm(case.points - case.at[joint], axis=1) < REACH * radius
     flat = (posed[near] - middle) @ np.stack([across, outer], axis=1) / radius
+    if np.linalg.matrix_rank(flat - flat.mean(axis=0), tol=FLAT) < 2:
+        return 0.0
     ring = flat[ConvexHull(flat).vertices]
     into, away = ring - np.roll(ring, 1, axis=0), np.roll(ring, -1, axis=0) - ring
     turns = np.arctan2(
