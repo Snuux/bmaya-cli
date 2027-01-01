@@ -47,7 +47,7 @@ def test_a_base_fine_enough_lies_in_deep_pleats(deep: float, per_pleat: int) -> 
     assert said["folds"]["followed"] is True and "times" not in said["folds"], said
     assert said["quality"]["flipped"] == 0, said
     assert said["quality"]["distance_p95"] < 0.1 and said["quality"]["uncovered"] < 1.0, said
-    assert {problem["kind"] for problem in said["problems"]} <= {"skewed", "uneven"}, said
+    assert said["ok"] and said["folds"]["stretched"] > 0, "stretched in folds is no problem"
 
 
 def test_the_corners_of_a_base_go_to_the_ends_of_a_hem_in_folds() -> None:

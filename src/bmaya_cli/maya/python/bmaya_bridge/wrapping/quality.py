@@ -93,6 +93,8 @@ class Quality:
     """The folds of the target that are finer than the base, where it is `coarse`."""
     inner: NDArray[np.bool_] = field(default_factory=lambda: np.zeros(0, dtype=bool))
     """Per base vertex, whether it is on a side of cloth that the target has nothing for."""
+    stretched: int = 0
+    """How many vertices have faces that only the folds of the target stretched."""
 
     @property
     def ok(self) -> bool:
@@ -138,12 +140,15 @@ def measure(
     spots: int = 5,
     held: NDArray[np.float64] | None = None,
     stepped: bool = False,
+    evened: tuple[Points, Surface] | None = None,
 ) -> Quality:
     """Measure a wrap and list the spots that break a limit, biggest first. `held` is how much
     every vertex stayed at the base, 1 fully, and `stepped` says that the target stands off the
     border of that part: a kink there is then no crease of the target. The inner side of cloth
     that the target has only the outer side of stands behind it, as thick as the cloth is: its
-    distance is no fault."""
+    distance is no fault. `evened` is the result and the target before the folds came back: flat
+    cloth has to stretch across folds and its hem to turn in them, so the faces and the open edges
+    are judged without."""
     mesh = base.mesh
     unit = mesh.diagonal / 100.0
     wrapped = mesh.moved(result)
@@ -168,8 +173,11 @@ def measure(
         "flipped": int(flipped.sum()),
         "growth_p99": round(float(np.quantile(spread.growth, 0.99)), 3),
     }
-    even = spread.numbers(checked)
-    for name, value in even.items():
+    judged = spread
+    if evened is not None:
+        judged = spread_of(base.points, evened[0], base.counts, base.indices)
+    even = judged.numbers(checked)
+    for name, value in spread.numbers(checked).items():
         metrics[f"{name[:-2]}_p{name[-2:]}"] = round(value, 3)
     problems: list[dict[str, Any]] = []
     if marks is not None and len(marks):
@@ -186,7 +194,11 @@ def measure(
     samples, _, _ = sample_surface(_to_cover(back, surface), COVER_SAMPLES)
     reached = back.closest(samples)
     short = np.zeros(len(result), dtype=bool)
-    edge, from_edge = _off_the_edge(back, surface)
+    edge, from_edge = (
+        _off_the_edge(back, surface)
+        if evened is None
+        else _off_the_edge(Surface(mesh.moved(evened[0])), evened[1])
+    )
     short[edge] = lying[edge] & (from_edge / unit > GAP)
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)
@@ -204,9 +216,12 @@ def measure(
 
     if metrics["distance_p95"] > LIMITS["distance_p95"]:
         problems.append({"kind": "loose", "distance_p95": metrics["distance_p95"]})
-    shear, jump = _worst_around(base, spread.shear), _worst_around(base, spread.jump)
-    skewed = checked & (shear > SKEWED) & (metrics["shear_p99"] > LIMITS["shear_p99"])
-    uneven = checked & (jump > UNEVEN) & (metrics["jump_p95"] > LIMITS["jump_p95"])
+    shear, jump = _worst_around(base, judged.shear), _worst_around(base, judged.jump)
+    skewed = checked & (shear > SKEWED) & (even["shear99"] > LIMITS["shear_p99"])
+    uneven = checked & (jump > UNEVEN) & (even["jump95"] > LIMITS["jump_p95"])
+    stretched = 0
+    if evened is not None:
+        stretched = int((checked & (_worst_around(base, spread.shear) > SKEWED)).sum())
     for kind, mask, badness in (
         ("coarse", left_out & ~missed, distance),
         ("far", far, distance),
@@ -232,7 +247,8 @@ def measure(
     if pleats is not None and pleats.lie_down():
         pleats = None
     shown = np.where(lying, distance, 0.0)
-    return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats, inner)
+    spoiled = np.clip(spoiled, 0.0, 1.0)
+    return Quality(metrics, problems, shown, spoiled, asked, pleats, inner, stretched)
 
 
 def _at_the_border(
