@@ -20,6 +20,7 @@
 | `rows` | With `--verts 0:20,57`: the weights of those vertices. |
 | `by_hand` | The vertices the artist painted since bmaya's last edit: `verts`, `where` (patches, each with a vertex and the joint that holds most), `lost_joints`. `null` when bmaya cannot tell. See [Hand work](#hand-work). |
 | `shapes` | The corrective shapes of [`--shape`](#corrective-shapes): `made_for`, how far each is on now (`at`), `stale` when the weights under it are others now, `by_hand` when it was sculpted since. |
+| `stray` | On a body, skin that follows a joint of another part, like a hip that goes with the hand: `joint` holds it, `near` is the joint it lies at, `verts`, `most` is the greatest share, `fix` the command that gives it back. Joints next to each other may share skin, and so may cloth with any joint above it. |
 | `steps` | The edits that made this skin, as the options of `bmaya skin`. `--replay` does them again. |
 
 The issues are:
@@ -28,7 +29,8 @@ The issues are:
 - unweighted vertices;
 - dual quaternion or blended skinning;
 - influences that are not joints;
-- several skin clusters on one mesh.
+- several skin clusters on one mesh;
+- skin of a body that follows a joint of another part of it (`stray`).
 
 A skeleton away from its bind pose and influences with no weight are reported, not counted as issues, because both are normal in an animated scene.
 

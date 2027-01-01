@@ -172,11 +172,11 @@ Each mesh is held against itself: a finger in the palm, an arm in the ribs, a li
 | Field | Meaning |
 |---|---|
 | `worst` | The deepest place of every two parts, the deepest first. `parts`: the joints that move the two sides, on a mesh without a skin its pieces. `depth`: how far it is to the surface it went under. `vertex` and `at`: the deepest vertex and its place. `under` and `out`: the vertex and the place on the other part where it would be out again. `verts`: vertices that are inside. |
-| `crease` | In a row: the fold of a bend, where a knee or an elbow goes into itself. |
 | `whole` | In a row: a piece of its own that is inside all over. |
 | `at_least` | In a row: cloth goes through cloth and nothing shows how far, so the depth may be more. |
 | `at_rest` | What was inside before the pose. It is not counted in `ok`. |
 | `ok` | The pose brought nothing in. On a mesh without a deformer: no surface goes through itself; pieces stuck into each other are listed, since they are often meant. |
+| `folds` | At so many pairs of joints the skin passes into itself because it bends there: an armpit, a groin, the back of a knee, a finger on its own bones. That is how a bend looks, and no fault: volume counts there. They are not in `worst` and not counted in `ok`. Two thighs, a calf on the buttock, a fingertip in the palm or a hand in the hip are no folds. |
 | `touch` | Less deep than this counts as a touch and is not named: 1 mm on a person. |
 
 `next` gives the `bmaya views --section` call that shows the deepest place cut open, and the joints to turn less. Open pieces (cloth, hair cards) have no inside: it is told where they go through something, not what lies under them. 40,000 vertices take 4 to 8 seconds, 150,000 about half a minute.

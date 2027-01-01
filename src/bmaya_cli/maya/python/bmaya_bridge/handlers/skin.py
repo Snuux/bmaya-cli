@@ -10,7 +10,7 @@ from maya import cmds
 
 from bmaya_bridge import skinweights, undoable
 from bmaya_bridge.errors import BridgeError
-from bmaya_bridge.handlers import _dress, _keep, _shapenodes
+from bmaya_bridge.handlers import _dress, _keep, _shapenodes, _stray
 from bmaya_bridge.handlers._common import (
     bool_param,
     cm_per_unit,
@@ -58,13 +58,14 @@ SEARCH_SHARE = 0.05
 NORMALIZE = {0: "none", 1: "interactive", 2: "post"}
 
 
-def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[str, Any]:
+def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> tuple[dict[str, Any], str]:
+    """What `bmaya skin` says about one mesh, and what to do next."""
     entry: dict[str, Any] = {"name": display_name(transform_of(shape))}
     clusters = clusters_of(shape)
     if not clusters:
         entry["skin"] = None
         entry["verts"] = vertex_count(shape)
-        return entry
+        return entry, ""
     skin = read_skin(clusters[0], shape)
     found = skinweights.survey(skin.rows, skin.names, budget)
     moved = bind_pose(skin.cluster)
@@ -90,6 +91,10 @@ def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[st
     if shapes:
         entry["shapes"] = listing(shapes, NAMES_SHOWN)
     entry["issues"] = skin_issues(skin.cluster, shape, found, budget)
+    stray = _stray.report(skin.cluster, shape)
+    if stray:
+        entry["issues"].append(stray.issue)
+        entry["stray"] = stray.rows
     picked = skinweights.samples(found)
     if picked:
         entry["sample"] = picked
@@ -100,7 +105,7 @@ def mesh_report(shape: str, budget: int, limit: int, verts_spec: str) -> dict[st
             for vertex in ids
         ]
         entry["rows"] = listing(rows, VERTS_SHOWN)
-    return entry
+    return entry, stray.next if stray else ""
 
 
 def report_meshes(names: str) -> tuple[list[str], str]:
@@ -149,14 +154,18 @@ def get_skin_info(params: dict[str, Any]) -> dict[str, Any]:
             f"--verts reads one mesh; {len(shapes)} were given.",
             hint="Name one mesh: bmaya skin MESH --verts 0:20.",
         )
-    meshes = [mesh_report(shape, budget, limit, verts_spec) for shape in shapes[:MESHES_SHOWN]]
-    return {
+    told = [mesh_report(shape, budget, limit, verts_spec) for shape in shapes[:MESHES_SHOWN]]
+    result = {
         "source": source,
         "max": budget,
-        "meshes": meshes,
-        "shown": len(meshes),
+        "meshes": [entry for entry, _ in told],
+        "shown": len(told),
         "total": len(shapes),
     }
+    steps = [step for _, step in told if step]
+    if steps:
+        result["next"] = "; ".join(steps)
+    return result
 
 
 def skinned_mesh(name: str) -> tuple[str, str]:

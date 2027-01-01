@@ -9,7 +9,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from bmaya_bridge.bendcheck import Skin, verts_at
+from bmaya_bridge.bendcheck import Homes, Skin, verts_at
 from bmaya_bridge.bodyposes import ROLLS
 from bmaya_bridge.bodyroles import SIDES, Body
 
@@ -177,7 +177,7 @@ def beyond(skin: Skin, joint: int, verts: np.ndarray, place: str) -> np.ndarray:
     return np.min(gaps, axis=0) / skin.radius[place]
 
 
-def keeper(skin: Skin, weights: np.ndarray, joint: int) -> int:
+def keeper(skin: Homes, weights: np.ndarray, joint: int) -> int:
     """The joint itself, or the helper under it that holds its skin when it holds none."""
     if weights[:, joint].max() >= HOLDS:
         return joint

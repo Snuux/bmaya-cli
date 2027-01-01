@@ -1,5 +1,6 @@
 """`bmaya audit --inside`: which parts of a mesh have gone into each other, in the pose it
-stands in. The math is in `bmaya_bridge.insidecheck`."""
+stands in. The math is in `bmaya_bridge.insidecheck`. The fold of a bend is none of them: skin
+that bends goes into itself, and mending that would take volume from the bend."""
 
 from __future__ import annotations
 
@@ -10,9 +11,10 @@ import maya.api.OpenMaya as om
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import insidecheck, insiderows, statespec
+from bmaya_bridge import bodyparts, insiderows, statespec
 from bmaya_bridge.handlers._common import dag_path, listing, rnd, rnd_list, unit_per_cm
 from bmaya_bridge.handlers._skin import all_verts, clusters_of, skin_fn
+from bmaya_bridge.insidecheck import Deep, Surfaces
 from bmaya_bridge.insiderows import Entry
 
 PLACES = 10
@@ -27,11 +29,13 @@ ROOM = 3.0
 
 
 class Joints(NamedTuple):
-    """The influences of a skin and the one that moves each vertex most."""
+    """The influences of a skin and the one that moves each vertex most. `folds` tells for two of
+    them whether their skin meets at a bend, as `bodyparts.folds_of` does."""
 
     paths: list[str]
     names: list[str]
-    strongest: list[int]
+    strongest: np.ndarray
+    folds: np.ndarray
 
 
 class Inside(NamedTuple):
@@ -52,6 +56,9 @@ def world_points(shape: str, node: str) -> np.ndarray:
 
 
 def joints_of(shape: str, count: int) -> Joints | None:
+    # `_bend` imports `mesh`, which imports this file.
+    from bmaya_bridge.handlers import _bend
+
     clusters = clusters_of(shape)
     if not clusters:
         return None
@@ -60,11 +67,15 @@ def joints_of(shape: str, count: int) -> Joints | None:
     weights = np.array(flat)
     if not width or len(weights) != count * width:
         return None
-    paths = fn.influenceObjects()
+    influences = fn.influenceObjects()
+    paths = [path.fullPathName() for path in influences]
+    rig = _bend.read_rig(clusters[0])
+    columns = [rig.paths.index(path) for path in paths]
     return Joints(
-        [path.fullPathName() for path in paths],
-        [path.partialPathName() for path in paths],
-        weights.reshape(count, width).argmax(axis=1).tolist(),
+        paths,
+        [path.partialPathName() for path in influences],
+        weights.reshape(count, width).argmax(axis=1),
+        bodyparts.folds_of(_bend.find_body(rig, ""))[np.ix_(columns, columns)],
     )
 
 
@@ -85,17 +96,19 @@ def check(shape: str, name: str, deformed: bool, state: dict[str, Any]) -> Insid
     under = rest_node(shape, count) if deformed else ""
     rest = world_points(shape, under) if under else shown
 
-    surfaces = insidecheck.Surfaces(rest, triangles)
+    surfaces = Surfaces(rest, triangles)
     joints = joints_of(shape, count)
     names = [joints.names[index] for index in joints.strongest] if joints else None
     before = surfaces.look(rest)
+    met, folds = apart(surfaces, before, rest, joints)
     posed = float(np.abs(shown - rest).max(initial=0.0)) > STILL * surfaces.size
     if posed:
-        now = surfaces.look(shown)
-        came = insiderows.entries(surfaces, insiderows.news(surfaces, before, now), shown, names)
+        now = insiderows.news(surfaces, before, surfaces.look(shown))
+        news, folds = apart(surfaces, now, shown, joints)
+        came = insiderows.entries(surfaces, news, shown, names)
     else:
         came = []
-    old = insiderows.entries(surfaces, before, rest, names)
+    old = insiderows.entries(surfaces, met, rest, names)
 
     teller = Teller(name, joints, state)
     row: dict[str, Any] = {}
@@ -118,12 +131,29 @@ def check(shape: str, name: str, deformed: bool, state: dict[str, Any]) -> Insid
             issues.append(sentence(told, "one surface goes through itself"))
         listed = old
         follow = teller.for_rest(old)
+    if folds:
+        row["folds"] = folds
     notes = notes_of(surfaces, deformed and not under, posed, bool(under), old)
     if notes:
         row["note"] = " ".join(notes)
     row["touch"] = rnd(surfaces.least * unit_per_cm())
     row["seconds"] = rnd(time.perf_counter() - started, 1)
     return Inside(row, issues, follow if listed else "", len(came) if under else len(old))
+
+
+def apart(
+    surfaces: Surfaces, found: Deep, points: np.ndarray, joints: Joints | None
+) -> tuple[Deep, int]:
+    """What met without being the fold of a bend, and in how many pairs of joints there are
+    folds."""
+    if joints is None:
+        return found, 0
+    own = joints.strongest[found.verts]
+    other = joints.strongest[insiderows.far_ends(surfaces, found, points)]
+    same = surfaces.shell_at[found.verts] == surfaces.shells[found.triangles]
+    folded = same & joints.folds[own, other]
+    bends = np.unique(np.sort(np.stack([own, other], axis=1)[folded], axis=1), axis=0)
+    return Deep._make(column[~folded] for column in found), len(bends)
 
 
 def sentence(listed: dict[str, Any], why: str) -> str:
@@ -135,7 +165,7 @@ def sentence(listed: dict[str, Any], why: str) -> str:
 
 
 def notes_of(
-    surfaces: insidecheck.Surfaces, no_rest: bool, posed: bool, bound: bool, old: list[Entry]
+    surfaces: Surfaces, no_rest: bool, posed: bool, bound: bool, old: list[Entry]
 ) -> list[str]:
     out = []
     if no_rest:
@@ -178,8 +208,6 @@ class Teller:
             "out": rnd_list(entry.out * scale),
             "verts": {"verts": entry.verts[:VERTS_SHOWN].tolist(), "total": len(entry.verts)},
         }
-        if self.is_crease(entry):
-            row["crease"] = True
         if entry.whole:
             row["whole"] = True
         if entry.at_least:
@@ -188,14 +216,6 @@ class Teller:
 
     def path_of(self, vertex: int) -> str:
         return self.joints.paths[self.joints.strongest[vertex]] if self.joints else ""
-
-    def is_crease(self, entry: Entry) -> bool:
-        """The fold of a bend, not two parts that met: the joints hang on each other."""
-        if entry.crease:
-            return True
-        one, other = self.path_of(entry.vertex), self.path_of(entry.under)
-        near = one.rpartition("|")[0] == other or other.rpartition("|")[0] == one
-        return bool(one) and entry.shells[0] == entry.shells[1] and (one == other or near)
 
     def flags(self) -> str:
         """The state of this call again, for the next one."""
@@ -221,7 +241,7 @@ class Teller:
         """The joints that move one part against the other, and which of them --with holds."""
         one, other = self.path_of(entry.vertex), self.path_of(entry.under)
         if one == other and self.joints:
-            # Both sides of a fold on one joint: it bends against the others that are in the fold.
+            # A piece and the skin it met are on one joint: it bends against those beside.
             near = [self.path_of(vertex) for vertex in entry.verts.tolist()]
             other = next((path for path in near if path != one), one.rpartition("|")[0])
         chains = chain_between(one, other) + chain_between(other, one)
@@ -241,7 +261,6 @@ class Teller:
     def for_pose(self, came: list[Entry]) -> str:
         first = came[0]
         again = f"then `bmaya audit {self.name} --inside{self.flags()}` with the new values"
-        bend = f"`bmaya skin {self.name} --bend` measures it and names the `fix`"
         verts = ",".join(map(str, first.verts[:VERTS_SHOWN].tolist()))
         if self.joints is None:
             mend = f"take the pose or the shape that does it back a little, {again}"
@@ -251,13 +270,9 @@ class Teller:
                 f"skin, `bmaya skin {self.name} --fix vtx:{verts} --grow D --bones J,J` with the "
                 "joints of the skin there mends its weights"
             )
-        elif self.is_crease(first):
-            mend = f"it is the fold of a bend: {bend}, or {self.turning(first)}, {again}"
         else:
             mend = f"{self.turning(first)}, {again}"
-        folds = any(map(self.is_crease, came[1:])) and not self.is_crease(first)
-        rest = f". Rows with `crease` are folds of a bend: {bend}" if folds else ""
-        return f"{self.look(first)}; {mend}{rest}"
+        return f"{self.look(first)}; {mend}"
 
     def for_rest(self, old: list[Entry]) -> str:
         if not old:
