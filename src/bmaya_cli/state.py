@@ -18,6 +18,8 @@ class ClientState:
     current: str | None = None
     last_used: str | None = None
     last_command: dict[str, str] = field(default_factory=dict)
+    # Per Maya session: the kinds of `exec` hints it has been told.
+    told: dict[str, list[str]] = field(default_factory=dict)
 
 
 class StateStore:
@@ -34,10 +36,12 @@ class StateStore:
         if not isinstance(data, dict):
             return ClientState()
         commands = data.get("last_command")
+        told = data.get("told")
         return ClientState(
             current=_session_id(data.get("current")),
             last_used=_session_id(data.get("last_used")),
             last_command=dict(commands) if isinstance(commands, dict) else {},
+            told=dict(told) if isinstance(told, dict) else {},
         )
 
     def save(self, state: ClientState) -> None:
@@ -45,6 +49,7 @@ class StateStore:
             "current": state.current,
             "last_used": state.last_used,
             "last_command": state.last_command,
+            "told": state.told,
         }
         temp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
         try:
@@ -59,6 +64,16 @@ class StateStore:
                 temp.unlink()
             except OSError:
                 pass
+
+    def tell(self, session_id: str, kinds: list[str]) -> str | None:
+        """The first of `kinds` this Maya session has not been told, marked as told now."""
+        state = self.load()
+        told = state.told.get(session_id, [])
+        kind = next((kind for kind in kinds if kind not in told), None)
+        if kind is not None:
+            state.told[session_id] = [*told, kind]
+            self.save(state)
+        return kind
 
     def keep_picture(self, session_id: str, picture: dict[str, object] | None) -> None:
         """Where the picture of a command still running is to land, for `bmaya wait`; the

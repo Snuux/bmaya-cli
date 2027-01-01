@@ -1689,6 +1689,7 @@ def test_stop_ends_the_maya_and_forgets_it(
         "current": None,
         "last_used": None,
         "last_command": {},
+        "told": {},
     }
 
 
@@ -1864,3 +1865,43 @@ def test_a_command_that_asks_maya_twice_counts_once(home: Path, make_bridge: Bri
     commands.call(args, "get_scene_info", {})
     commands.call(args, "get_scene_info", {})
     assert sent_uses(bridge) == [["scene"], None]
+
+
+OPENING = "cmds.file('secret.ma', open=True, force=True)\ncmds.viewFit()"
+
+
+def test_exec_notes_the_ready_command_once_per_kind_and_maya(
+    home: Path, make_bridge: BridgeFactory, capsys: Output
+) -> None:
+    one_maya(home, make_bridge, echo("execute_maya_code"))
+    plain = run(capsys, "exec", "result = 1")
+    first = run(capsys, "exec", OPENING)
+    second = run(capsys, "exec", OPENING)
+    third = run(capsys, "exec", OPENING)
+    assert [code for code, _, _ in (plain, first, second, third)] == [0, 0, 0, 0]
+    assert plain[2] == "" and third[2] == ""
+    assert first[2].startswith("note: `bmaya file open PATH`") and first[2].count("\n") == 1
+    assert second[2].startswith("note: `bmaya shot --camera") and second[2].count("\n") == 1
+    assert first[1] == second[1] == third[1]
+    assert first[1] == {"got": {"code": OPENING}}
+    assert "secret" not in first[2] + second[2]
+    assert "secret" not in (home / "clients" / "tester.json").read_text(encoding="utf-8")
+
+
+def test_another_maya_is_told_again_and_a_failed_script_is_not(
+    home: Path, make_bridge: BridgeFactory, capsys: Output, tmp_path: Path
+) -> None:
+    def fail(params: dict[str, Any]) -> dict[str, Any]:
+        raise FakeError("RuntimeError", "boom")
+
+    one_maya(home, make_bridge, {"execute_maya_code": fail})
+    make_bridge(echo("execute_maya_code")).write_registry(home, 222)
+    make_bridge(echo("execute_maya_code")).write_registry(home, 333)
+    script = tmp_path / "open.py"
+    script.write_text(OPENING, encoding="utf-8")
+
+    failed = run(capsys, "exec", "--session", "111", OPENING)
+    assert failed[0] == commands.EXIT_ERROR and "note:" not in failed[2]
+    for session in ("222", "333"):
+        told = run(capsys, "exec", "--session", session, "-f", str(script))
+        assert told[2].startswith("note: `bmaya file open PATH`")
