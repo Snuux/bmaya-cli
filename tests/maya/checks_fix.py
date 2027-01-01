@@ -64,6 +64,12 @@ def place_score(place: str) -> float:
     return bendreport.shown("score", bendreport.place_scores(report)[place])
 
 
+def mended(score: dict[str, float], healthy: float) -> float:
+    """How much of the damage a fix took away, 1 for all of it."""
+    assert score["was"] > 2.0 * healthy, (healthy, score)
+    return (score["was"] - score["now"]) / (score["was"] - healthy)
+
+
 def assert_kept(before: np.ndarray, after: np.ndarray, bones: list[str], most: int) -> np.ndarray:
     """The rows that changed: nobody but these bones holds them, and they add up to 1."""
     joints = weights()[1]
@@ -90,7 +96,7 @@ def check_spoiled_places_come_back() -> str:
         after = weights()[0]
 
         score = found["poses"]["score"][place]
-        assert score["was"] > 2.0 * healthy and score["now"] <= healthy + 0.2, (healthy, score)
+        assert mended(score, healthy) > 0.95, (healthy, score)
         changed = assert_kept(before, after, bones, found["most_per_vertex"])
         assert changed.sum() == found["changed"] <= found["zone"]["verts"], found["zone"]
         assert found["most_per_vertex"] <= 4, found
@@ -142,7 +148,9 @@ def check_zones_and_pins() -> str:
 
 
 def check_the_other_side() -> str:
-    build(torn_both(body_sample.body()))
+    build(body_sample.body())
+    healthy = place_score("shoulder_l")
+    set_weights(torn_both(body_sample.body()))
     before, joints = weights()
     fix(ARM, **ARMPIT)
     right = body_sample.body().points[:, 0] < -20.0
@@ -153,7 +161,7 @@ def check_the_other_side() -> str:
     after = weights()[0]
     scores = found["poses"]["score"]
     left, other = scores["shoulder_l"], scores["shoulder_r"]
-    assert min(left["was"], other["was"]) > 4.0 and max(left["now"], other["now"]) < 2.0, scores
+    assert min(mended(left, healthy), mended(other, healthy)) > 0.95, (healthy, scores)
     assert abs(left["now"] - other["now"]) < 0.2, scores
     assert (after[right][:, joints.index("upperarm_l")] == 0.0).all()
     assert (after[right][:, joints.index("upperarm_r")] > 0.0).any()
