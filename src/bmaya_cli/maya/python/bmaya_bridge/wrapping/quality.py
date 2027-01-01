@@ -20,8 +20,9 @@ from bmaya_bridge.wrapping.belongs import own_part
 from bmaya_bridge.wrapping.borders import Borders, rims
 from bmaya_bridge.wrapping.evenness import spread_of
 from bmaya_bridge.wrapping.inside import inside_out
-from bmaya_bridge.wrapping.layers import spoiled_side, through
+from bmaya_bridge.wrapping.layers import lone_side, spoiled_side, through
 from bmaya_bridge.wrapping.mesh import (
+    Index,
     Mesh,
     Points,
     adjacency,
@@ -89,6 +90,8 @@ class Quality:
 
     pleats: Pleats | None = None
     """The folds of the target that are finer than the base, where it is `coarse`."""
+    inner: NDArray[np.bool_] = field(default_factory=lambda: np.zeros(0, dtype=bool))
+    """Per base vertex, whether it is on a side of cloth that the target has nothing for."""
 
     @property
     def ok(self) -> bool:
@@ -133,25 +136,30 @@ def measure(
     pulled: NDArray[np.bool_] | None = None,
     spots: int = 5,
 ) -> Quality:
-    """Measure a wrap and list the spots that break a limit, biggest first."""
+    """Measure a wrap and list the spots that break a limit, biggest first. The inner side of cloth
+    that the target has only the outer side of stands behind it, as thick as the cloth is: its
+    distance is no fault."""
     mesh = base.mesh
     unit = mesh.diagonal / 100.0
     wrapped = mesh.moved(result)
     checked = np.ones(len(result), dtype=bool) if pulled is None else pulled
 
+    pairs = through(base)
+    inner = lone_side(base, result, surface, pairs)
+    lying = checked & ~inner
     distance = surface.closest(result).distances / unit
-    far = checked & (distance > LIMITS["distance_max"])
+    far = lying & (distance > LIMITS["distance_max"])
 
     flipped = inside_out(mesh, wrapped, surface, checked)
-    flipped &= ~_inner_side(base, flipped)
+    flipped &= ~_inner_side(base, flipped, pairs)
     flipped_vertices = np.zeros(len(result), dtype=bool)
     flipped_vertices[mesh.triangles[flipped].ravel()] = True
 
     spread = spread_of(base.points, result, base.counts, base.indices)
     metrics: dict[str, float] = {
-        "distance_mean": round(float(distance[checked].mean()), 4),
-        "distance_p95": round(float(np.quantile(distance[checked], 0.95)), 4),
-        "distance_max": round(float(distance[checked].max()), 4),
+        "distance_mean": round(float(distance[lying].mean()), 4),
+        "distance_p95": round(float(np.quantile(distance[lying], 0.95)), 4),
+        "distance_max": round(float(distance[lying].max()), 4),
         "flipped": int(flipped.sum()),
         "growth_p99": round(float(np.quantile(spread.growth, 0.99)), 3),
     }
@@ -174,7 +182,7 @@ def measure(
     reached = back.closest(samples)
     short = np.zeros(len(result), dtype=bool)
     edge, from_edge = _off_the_edge(back, surface)
-    short[edge] = checked[edge] & (from_edge / unit > GAP)
+    short[edge] = lying[edge] & (from_edge / unit > GAP)
     counted = checked[mesh.triangles[reached.triangles]].all(axis=1) & ~back.on_open_border(reached)
     bare = counted & (reached.distances / unit > GAP)
     metrics["uncovered"] = round(100.0 * float(bare.sum()) / max(int(counted.sum()), 1), 2)
@@ -200,7 +208,7 @@ def measure(
         ("edge", short, distance),
         ("uncovered", left_out & missed, distance),
         ("flipped", flipped_vertices, distance),
-        ("lining", spoiled_side(base, result, surface), distance),
+        ("lining", spoiled_side(base, result, inner, pairs), distance),
         ("skewed", skewed, shear),
         ("uneven", uneven, jump),
     ):
@@ -214,8 +222,8 @@ def measure(
     )
     too_fine = left_out & ~missed
     pleats = pleats_at(base, result, surface.mesh, too_fine) if too_fine.any() else None
-    shown = np.where(checked, distance, 0.0)
-    return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats)
+    shown = np.where(lying, distance, 0.0)
+    return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats, inner)
 
 
 def _unmatched_parts(mesh: Mesh, target: Mesh) -> list[dict[str, Any]]:
@@ -242,14 +250,14 @@ def _worst_around(base: Net, values: NDArray[np.float64]) -> NDArray[np.float64]
     return out
 
 
-def _inner_side(base: Net, flipped: NDArray[np.bool_]) -> NDArray[np.bool_]:
+def _inner_side(base: Net, flipped: NDArray[np.bool_], pairs: Index) -> NDArray[np.bool_]:
     """The flipped faces that are the inner side of thin cloth whose outer side lies right: a
     target that has the outer side only has nothing that looks their way."""
     triangles = base.mesh.triangles
     wrong = np.zeros(len(base.points), dtype=bool)
     wrong[triangles[flipped].ravel()] = True
     inner = np.zeros(len(base.points), dtype=bool)
-    first, second = through(base).T
+    first, second = pairs.T
     inner[first[~wrong[second]]] = True
     inner[second[~wrong[first]]] = True
     fold = np.ones(len(base.points), dtype=bool)

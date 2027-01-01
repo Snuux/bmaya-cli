@@ -81,6 +81,18 @@ def test_the_inner_side_of_cloth_over_a_target_with_one_side_is_not_inside_out()
     assert found.metrics["flipped"] == 0
 
 
+def test_the_inner_side_of_thick_cloth_is_not_off_a_target_with_one_side() -> None:
+    case = lining_alone()
+    base = Net.of(case.points, case.counts, case.indices)
+
+    found = measure(base, case.answer, Surface(case.target))
+
+    assert 0.3 < found.inner.mean() < 0.6
+    assert found.metrics["distance_max"] < 0.2 and found.distances[found.inner].max() == 0
+    both = measure(base, case.answer, Surface(base.mesh.moved(case.answer)))
+    assert not both.inner.any()
+
+
 def test_the_fold_of_a_hem_over_a_target_with_one_side_is_not_inside_out() -> None:
     case = lining_alone()
 

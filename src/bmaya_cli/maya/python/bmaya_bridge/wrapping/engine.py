@@ -17,7 +17,7 @@ from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, aside, fit
 from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
 from bmaya_bridge.wrapping.cutends import Differ, differ, only_aside
 from bmaya_bridge.wrapping.landmarks import hints
-from bmaya_bridge.wrapping.lay import lay
+from bmaya_bridge.wrapping.lay import Laid, lay
 from bmaya_bridge.wrapping.lines import Line
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 from bmaya_bridge.wrapping.net import Net
@@ -217,17 +217,14 @@ def run(
         by_shape |= {"unseen": found.unseen, "pocket": found.pocket}
     laid = lay(base, whole, marks, masks, morph, progress, **by_shape)
 
-    free = laid.pockets.copy()
-    for part in laid.riding:
-        free[part] = True
-    if masks is not None and masks.free is not None:
-        free |= masks.free
-    quality = measure(base, laid.points, surface, marks, ~free & (laid.held == 0))
+    free, quality = _measured(base, laid, surface, marks, masks)
     extra: dict[str, Any] = {"free_vertices": int(free.sum())}
     if found is not None and found.names:
         extra["found"] = found.names
     if found is not None and found.fused:
         extra["fused"] = found.fused
+    if quality.inner.any():
+        extra["inner_side"] = int(quality.inner.sum())
     if laid.riding:
         extra["riding"] = _named(laid.riding, laid.points)
     if laid.held.any():
@@ -235,6 +232,19 @@ def run(
         extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
     seconds = time.perf_counter() - started
     return Result(laid.points, placement, quality, seconds, extra, laid.held)
+
+
+def _measured(
+    base: Net, laid: Laid, surface: Surface, marks: Marks | None, masks: Masks | None
+) -> tuple[NDArray[np.bool_], Quality]:
+    """The vertices that were not asked to lie on the target, and the numbers of the others."""
+    free = laid.pockets.copy()
+    for part in laid.riding:
+        free[part] = True
+    if masks is not None and masks.free is not None:
+        free |= masks.free
+    pulled = ~free & (laid.held == 0)
+    return free, measure(base, laid.points, surface, marks, pulled)
 
 
 def grown_together(masks: Masks, between: Index, fingers: Index, count: int) -> Masks:
