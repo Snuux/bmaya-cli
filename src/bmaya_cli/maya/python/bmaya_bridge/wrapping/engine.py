@@ -235,6 +235,8 @@ def run(
     if laid.held.any():
         extra["held_vertices"] = int((laid.held == 1).sum())
         extra["blended_vertices"] = int(((laid.held > 0) & (laid.held < 1)).sum())
+    if laid.passage is not None:
+        extra["passage"] = laid.passage.summary(base.mesh.diagonal)
     seconds = time.perf_counter() - started
     result = Result(laid.points, placement, quality, seconds, extra, laid.held)
     return result if seams is None else _opened(result, seams)
@@ -250,7 +252,8 @@ def _measured(
     if masks is not None and masks.free is not None:
         free |= masks.free
     pulled = ~free & (laid.held == 0)
-    return free, measure(base, laid.points, surface, marks, pulled)
+    stepped = laid.passage is not None
+    return free, measure(base, laid.points, surface, marks, pulled, held=laid.held, stepped=stepped)
 
 
 def _opened(result: Result, seams: Tied) -> Result:

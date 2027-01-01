@@ -31,6 +31,7 @@ from bmaya_bridge.wrapping.mesh import (
 )
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import cut_ends
+from bmaya_bridge.wrapping.passage import kinks
 from bmaya_bridge.wrapping.pleats import Pleats, pleats_at
 from bmaya_bridge.wrapping.riding import EXTRAS, loose, twins
 from bmaya_bridge.wrapping.surface import Surface
@@ -135,8 +136,12 @@ def measure(
     marks: Marks | None = None,
     pulled: NDArray[np.bool_] | None = None,
     spots: int = 5,
+    held: NDArray[np.float64] | None = None,
+    stepped: bool = False,
 ) -> Quality:
-    """Measure a wrap and list the spots that break a limit, biggest first. The inner side of cloth
+    """Measure a wrap and list the spots that break a limit, biggest first. `held` is how much
+    every vertex stayed at the base, 1 fully, and `stepped` says that the target stands off the
+    border of that part: a kink there is then no crease of the target. The inner side of cloth
     that the target has only the outer side of stands behind it, as thick as the cloth is: its
     distance is no fault."""
     mesh = base.mesh
@@ -213,6 +218,8 @@ def measure(
         ("uneven", uneven, jump),
     ):
         problems.extend(_spots(kind, mask, wrapped, badness, spots))
+    if held is not None:
+        problems += _at_the_border(base, result, held, stepped, problems, spots)
     problems.extend(_unmatched_parts(mesh, surface.mesh))
     starts = np.cumsum(base.counts) - base.counts
     asked = float(np.median(spread.shear[np.logical_or.reduceat(checked[base.indices], starts)]))
@@ -224,6 +231,26 @@ def measure(
     pleats = pleats_at(base, result, surface.mesh, too_fine) if too_fine.any() else None
     shown = np.where(lying, distance, 0.0)
     return Quality(metrics, problems, shown, np.clip(spoiled, 0.0, 1.0), asked, pleats, inner)
+
+
+def _at_the_border(
+    base: Net,
+    result: Points,
+    held: NDArray[np.float64],
+    stepped: bool,
+    problems: list[dict[str, Any]],
+    spots: int,
+) -> list[dict[str, Any]]:
+    """Where the skin between the held part and the target has a kink. Flipped faces that touch
+    this skin are marked `beside` it: they have the same cause."""
+    beside = adjacency(base.mesh) @ (held > 0).astype(np.float64) > 0
+    for problem in problems:
+        if problem["kind"] == "flipped":
+            problem["beside_held"] = bool(beside[problem["sample"]].any())
+    if not stepped:
+        return []
+    bent = kinks(base, held, result)
+    return _spots("passage", bent, base.mesh.moved(result), 1.0 - held, spots)
 
 
 def _unmatched_parts(mesh: Mesh, target: Mesh) -> list[dict[str, Any]]:

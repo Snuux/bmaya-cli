@@ -16,10 +16,6 @@ Progress = Callable[[str, float, Points], bool]
 Return False to stop the wrap; it then raises Cancelled.
 """
 
-FEATHER = 0.03
-"""How far a held border that stands off the target blends into the wrapped part, along the
-surface, in base diagonals (about 6 cm on a body)."""
-
 
 class Cancelled(Exception):  # noqa: N818 - reads as "the wrap was cancelled"
     """The progress callback asked to stop."""
@@ -62,14 +58,15 @@ class Masks:
     Lumped ones, fingers that are one lump on the target, are pulled only where they lie: the skin
     of the lump over the gaps between them would bend them sideways.
 
-    Where the kept border stands off the target, the wrap fades in over `feather` base diagonals.
+    Where the kept border stands off the target, the wrap fades in over `feather` base diagonals,
+    or over a width that follows from the step.
     `mirror` gives each vertex's twin across the plane where coordinate `mirror_axis` is 0; the
     change from the base is then exactly symmetric, so the base should be too.
     """
 
     free: NDArray[np.bool_] | None = None
     keep: NDArray[np.bool_] | None = None
-    feather: float = FEATHER
+    feather: float | None = None
     mirror: Index | None = None
     mirror_axis: int = 0
     lumped: NDArray[np.bool_] | None = None
