@@ -71,13 +71,24 @@ def check_inside_fingertip() -> str:
     found = report["meshes"][0]["inside"]
     assert not found["ok"], found
     row = next(r for r in found["worst"]["items"] if set(r["parts"]) == {"finger_03", "palm"})
-    assert "crease" not in row, row
     assert 0.3 < row["depth"] < 1.5, row
     gap = sum((a - b) ** 2 for a, b in zip(row["at"], row["out"], strict=True)) ** 0.5
     assert abs(gap - row["depth"]) < 1e-3, row
     assert any("inside" in issue for issue in report["meshes"][0]["issues"]), report
     assert cmds.getAttr("finger_02.rotateZ") == 0, "the pose stayed"
     return f"{row['parts']} {row['depth']}"
+
+
+def check_inside_fold() -> str:
+    """Skin that goes into itself at a bend is how a bend looks: only a count tells of it."""
+    mesh = hand()
+    bent = inside(mesh, "finger_03.rz=150")
+    row = bent["meshes"][0]["inside"]
+    assert row["folds"] == 1 and row["ok"] and not row["worst"]["items"], row
+    assert not any("inside" in issue for issue in bent["meshes"][0]["issues"]), bent
+    assert "--inside" not in bent.get("next", ""), bent["next"]
+    assert "folds" not in inside(mesh)["meshes"][0]["inside"]
+    return "finger_03 on finger_02 is a fold"
 
 
 def check_inside_next() -> str:
@@ -137,6 +148,7 @@ def check_inside_plain_mesh_and_unit() -> str:
 
 CHECKS = [
     ("inside fingertip", check_inside_fingertip),
+    ("inside fold", check_inside_fold),
     ("inside next", check_inside_next),
     ("inside at rest", check_inside_at_rest),
     ("inside plain mesh, unit", check_inside_plain_mesh_and_unit),

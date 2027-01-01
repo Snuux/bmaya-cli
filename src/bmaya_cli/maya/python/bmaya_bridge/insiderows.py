@@ -3,7 +3,6 @@ No maya import."""
 
 from __future__ import annotations
 
-from collections import Counter
 from typing import NamedTuple
 
 import numpy as np
@@ -15,17 +14,14 @@ GROWN = 1.5
 SET_IN = 0.3
 """A piece with this share of its vertices inside another at rest is set into it, like an eye, and
 may turn there."""
-BOTH_SIDES = 0.15
-"""A part with this share of the vertices in a crease is one of its two sides."""
 
 
 class Entry(NamedTuple):
     """Two parts that went into each other. `vertex` is the deepest one, of the first part, and
     `at` its place or the middle of its edge; at `out`, near the vertex `under`, it would be out
-    of the second part. `verts` has the vertices of both that are inside, the deepest first. In a
-    `crease` the two are sides of one fold; a `whole` first part is a piece of its own, inside all
-    over. Where a sheet cuts nothing off, the depth is `at_least` so much. `shells` are the pieces
-    of the mesh the two belong to."""
+    of the second part. `verts` has the vertices of both that are inside, the deepest first. A
+    `whole` first part is a piece of its own, inside all over. Where a sheet cuts nothing off, the
+    depth is `at_least` so much. `shells` are the pieces of the mesh the two belong to."""
 
     parts: tuple[str, str]
     depth: float
@@ -34,7 +30,6 @@ class Entry(NamedTuple):
     at: np.ndarray
     out: np.ndarray
     verts: np.ndarray
-    crease: bool
     whole: bool
     at_least: bool
     shells: tuple[int, int]
@@ -47,12 +42,12 @@ def entries(
     every vertex, like its joint; without them the pieces of the mesh are the parts."""
     low, high = np.minimum(found.patch, found.under), np.maximum(found.patch, found.under)
     keys = np.stack([low, high], axis=1)
+    others = far_ends(mesh, found, points)
     out: dict[tuple[str, str], Entry] = {}
     for key in np.unique(keys, axis=0):
         rows = np.flatnonzero((keys == key).all(axis=1))
-        one = entry_of(
-            mesh, found, points, rows[np.argsort(-found.depths[rows], kind="stable")], names
-        )
+        rows = rows[np.argsort(-found.depths[rows], kind="stable")]
+        one = entry_of(mesh, found, others, rows, names)
         pair = min(one.parts), max(one.parts)
         other = out.get(pair)
         if other is not None:
@@ -64,19 +59,13 @@ def entries(
 
 
 def entry_of(
-    mesh: Surfaces, found: Deep, points: np.ndarray, rows: np.ndarray, names: list[str] | None
+    mesh: Surfaces, found: Deep, others: np.ndarray, rows: np.ndarray, names: list[str] | None
 ) -> Entry:
     first = rows[0]
-    vertex = int(found.verts[first])
-    corners = mesh.triangles[found.triangles[first]]
-    gaps = np.linalg.norm(points[corners] - found.ways_out[first], axis=1)
-    under = int(corners[gaps.argmin()])
+    vertex, under = int(found.verts[first]), int(others[first])
     verts = found.verts[rows]
     shells = int(mesh.shell_at[vertex]), int(mesh.shell_at[under])
-    crease = bool(found.patch[first] == found.under[first])
     ours = (names[vertex], names[under]) if names else ("", "")
-    if crease and ours[0] != "" and ours[0] == ours[1]:
-        ours = ours[0], other_side(ours[0], [names[vert] for vert in np.unique(verts)])
     return Entry(
         told_apart(ours, vertex, under, shells),
         float(found.depths[first]),
@@ -85,21 +74,17 @@ def entry_of(
         found.spots[first],
         found.ways_out[first],
         verts[np.sort(np.unique(verts, return_index=True)[1])],
-        crease,
         bool(found.whole[first]),
         bool(found.patch[first] >= CROSSING),
         shells,
     )
 
 
-def other_side(part: str, inside: list[str]) -> str:
-    """A crease lies between two parts, also when its deepest place has one of them on both
-    sides."""
-    counts = Counter(name for name in inside if name != part)
-    if not counts:
-        return part
-    other, count = counts.most_common(1)[0]
-    return other if count >= BOTH_SIDES * len(inside) else part
+def far_ends(mesh: Surfaces, found: Deep, points: np.ndarray) -> np.ndarray:
+    """For every row the vertex of the other side nearest to where it came in."""
+    corners = mesh.triangles[found.triangles]
+    gaps = np.linalg.norm(points[corners] - found.ways_out[:, None], axis=2)
+    return np.take_along_axis(corners, gaps.argmin(axis=1)[:, None], axis=1)[:, 0]
 
 
 def told_apart(
