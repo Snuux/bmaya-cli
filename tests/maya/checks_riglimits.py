@@ -269,6 +269,28 @@ def check_untested_limb() -> str:
     return "a limb of the body's controls, a finger without a control"
 
 
+def check_helper_moved_aside() -> str:
+    """A point of the elbow that goes out with the bend, and one that hangs on the control."""
+    rig_sample.biped()
+    cmds.select("lowerarm_l")
+    cmds.joint(name="elbow_tip_l", position=rig_sample.place_of("lowerarm_l"))
+    cluster = cmds.ls(type="skinCluster")[0]
+    cmds.skinCluster(cluster, edit=True, addInfluence="elbow_tip_l", weight=0.0)
+    out = cmds.createNode("multDoubleLinear")
+    cmds.connectAttr("lowerarm_l.rotateY", out + ".input1")
+    cmds.setAttr(out + ".input2", 0.01)
+    cmds.connectAttr(out + ".output", "elbow_tip_l.translateX")
+    found = limits()
+    assert found["ok"], (found["issues"], found["worst"])
+    aside = found["aside"]
+    assert aside["items"] == ["elbow_tip_l"] and aside["most"] > 0.5, aside
+
+    cmds.connectAttr("arm_l_ctrl.translateX", out + ".input1", force=True)
+    found = limits()
+    assert "aside" not in found and worst_of(found)["joint"] == "elbow_tip_l", found["worst"]
+    return f"{aside['most']} cm with the bend is meant, with the control it is not"
+
+
 CHECKS = [
     (LIMITS, check_sound_limb),
     (LIMITS, check_pulled_shoulder),
@@ -280,4 +302,5 @@ CHECKS = [
     (LIMITS, check_biped),
     (LIMITS, check_torn_hand),
     (LIMITS, check_untested_limb),
+    (LIMITS, check_helper_moved_aside),
 ]

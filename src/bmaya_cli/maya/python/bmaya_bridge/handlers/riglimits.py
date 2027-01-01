@@ -218,6 +218,18 @@ def check_rig_limits(params: dict[str, Any]) -> dict[str, Any]:
         result["skipped"] = {
             kind: listing(names, NAMES_SHOWN) for kind, names in sorted(found.left.items())
         }
+    aside = {
+        joint: max(tested.aside.get(joint, 0.0) for tested in found.tested)
+        for tested in found.tested
+        for joint in tested.aside
+    }
+    if aside:
+        names = sorted(aside, key=lambda joint: -aside[joint])
+        most = measured(max(aside.values()))
+        shown = listing(
+            [display_name(finder.skeleton.paths[joint]) for joint in names], NAMES_SHOWN
+        )
+        result["aside"] = {"most": most, **shown}
     if found.untested:
         result["untested"] = listing(found.untested, NAMES_SHOWN)
     if found.off:

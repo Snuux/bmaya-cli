@@ -225,6 +225,18 @@ def driver_of(path: str, kind: str) -> str:
     return ""
 
 
+def sources_of(path: str, kind: str) -> list[str]:
+    """The plugs that a node's translate, rotate or scale is counted from by a network, driven
+    keys or a direct connection."""
+    found: list[str] = []
+    for plug in (f"{path}.{kind}", *(f"{path}.{kind}{axis}" for axis in "XYZ")):
+        told = describe(plug)
+        if told:
+            read = told.get("from") or told.get("by") or []
+            found += [read] if isinstance(read, str) else read
+    return found
+
+
 def export_losses(meshes: list[str], joints: list[str], animation: bool) -> list[str]:
     """What a game file cannot carry: blend shape weights and joints that Maya nodes drive."""
     issues = []

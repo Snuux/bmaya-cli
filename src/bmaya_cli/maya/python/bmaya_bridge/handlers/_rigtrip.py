@@ -38,12 +38,15 @@ class Trouble(NamedTuple):
 
 
 class Tested(NamedTuple):
+    """`aside` are the joints of the skeleton that left their place as they are meant to."""
+
     name: str
     part: Part
     pull: float
     stretch: float
     troubles: list[Trouble]
     furthest: Trouble | None
+    aside: dict[int, float]
 
 
 def is_turn(direction: str) -> bool:
@@ -136,6 +139,7 @@ def test_control(control: Control, part: Part, finder: Finder) -> Tested:
     worst: dict[str, Trouble] = {}
     pull = 0.0
     stretch = 1.0
+    aside = np.zeros(len(part.joints))
     furthest: Trouble | None = None
     for direction, (way, end, count) in ways_of(control, part, finder).items():
         offsets = allowed(control, way, riglimits.steps(end, count))
@@ -149,6 +153,7 @@ def test_control(control: Control, part: Part, finder: Finder) -> Tested:
         trip = riglimits.travel(pose_at, part.limb, offsets, linear=not is_turn(direction))
         pull = max(pull, trip.pull)
         stretch = max(stretch, trip.stretch)
+        aside = np.maximum(aside, trip.aside)
         for find in trip.finds:
             trail = [way(offset) for offset in walked(find, offsets)]
             rank = riglimits.rank(find, part.limb)
@@ -171,7 +176,9 @@ def test_control(control: Control, part: Part, finder: Finder) -> Tested:
             furthest = Trouble(control.path, control.name, part, direction, shown, gone, trail, [])
     control.set({})
     troubles = sorted(worst.values(), key=lambda each: -each.rank)
-    return Tested(control.name, part, pull, stretch, troubles, furthest)
+    gone = np.flatnonzero(aside >= riglimits.LEAST_PULL * part.limb.length)
+    meant = {part.joints[index]: float(aside[index]) for index in gone}
+    return Tested(control.name, part, pull, stretch, troubles, furthest, meant)
 
 
 def allowed(control: Control, way: Way, offsets: list[float]) -> list[float]:
