@@ -2371,9 +2371,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--add body and --add hands find the points from the shape, on both meshes: crown,\n"
         "wrist_l, elbow_l, shoulder_l, hip_l, knee_l, ankle_l, heel_l, toe_l; thumb_tip_l,\n"
         "index_tip_l, the skin between fingers as index_web_l, wrist_thumb_l (a hand alone has\n"
-        "no _l). Fingertips and crown are sure, joints and feet come in to_check. Fingers\n"
-        "that TARGET has grown together are named in `fused` and get no landing. When BASE\n"
-        "and TARGET are each a hand alone, a wrap\n"
+        "no _l; fingers modeled as one are fingers_tip_l). Fingertips and crown are sure,\n"
+        "joints and feet come in to_check. Fingers that TARGET has grown together are named\n"
+        "in `fused` and get no landing. When BASE and TARGET are each a hand alone, a wrap\n"
         "with no set points is led by the fingertips it finds and names them in `found`; so\n"
         "is a face, by its nose, corners, lids and lips.\n\n"
         "--add face finds nose_tip, nose_root, chin, ear_top_l, ear_lobe_l, and where the mesh\n"
@@ -2389,9 +2389,10 @@ def build_parser() -> argparse.ArgumentParser:
         "keep their spacing. It works once all its points are set.\n\n"
         "Masks: --region names the only part of BASE that changes, --hold a part that stays\n"
         "(vertices, edges, faces, a set of them, or a mesh; commas between them, or repeat the\n"
-        "option). Held vertices come back exactly and are drawn grey. Where TARGET runs off the\n"
-        "border of the held part by more than half an edge, the step is spread over --feather\n"
-        "percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).\n"
+        "option). Held vertices come back exactly and are drawn grey. Where TARGET stands off the\n"
+        "border of the held part, the skin beside it goes over in a smooth passage about seven\n"
+        "times as wide as that step, and does not lie on TARGET there; `passage` in the reply\n"
+        "gives both. --feather sets the width, in percent of BASE's diagonal.\n"
         "--free names a part of BASE that is not pulled to TARGET: it follows the surface\n"
         "around it, so TARGET's own detail there is not pressed into it (an ear, a nostril).\n\n"
         "The faces keep their shape as far as TARGET allows: a part that grows a lot (a belly, a\n"
@@ -2468,7 +2469,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--symmetry", action="store_true", help="left and right move as one; BASE must be symmetric"
     )
     wrap.add_argument(
-        "--feather", type=float, default=None, metavar="PCT", help="fade width, percent of BASE"
+        "--feather",
+        type=float,
+        default=None,
+        metavar="PCT",
+        help="width of the passage, percent of BASE",
     )
     wrap.add_argument("-o", "--output", default="", metavar="FILE", help="draw the result")
     wrap.add_argument("--views", default="", metavar="A,B", help="views for -o, as in bmaya views")

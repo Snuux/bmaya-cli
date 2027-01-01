@@ -46,9 +46,9 @@ bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check
 
 **Hair onto hair**: `bmaya wrap hair sculpted_hair --in-place -o check.png`. Separate locks each need their own lock on TARGET, `parts` says when they have none. A cap onto a scan with fine locks takes the outer shape only and says `coarse`.
 
-**Clothes onto the same garment in another shape**: `bmaya wrap skirt sculpted_skirt --in-place -o check.png`. Hems go onto hems. Folds finer than the polygons of BASE do not fit: `coarse` says so, and `fixes` how many times finer to cut BASE across them, or that they are too deep for any BASE. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
+**Clothes onto the same garment in another shape**: `bmaya wrap skirt sculpted_skirt --in-place -o check.png`. Hems go onto hems. Folds finer than the polygons of BASE do not fit: `coarse` says so, and `fixes` how many times finer to cut BASE across them. Then it lies in them, deep pleats too. To make clothes follow a body that changed, use `bmaya transfer`, not a wrap.
 
-**Thin cloth with two sides**: the same command. Each side goes onto its own; when TARGET has the outer side only, the inner one follows it at BASE's thickness. Look at the hem and inside a sleeve.
+**Thin cloth with two sides**: the same command. Each side goes onto its own; when TARGET has the outer side only, the inner one follows it at BASE's thickness (`inner_side` counts it, no distance does). Look at the hem and into a sleeve.
 
 **Only here, or exactly there**: `--region` or `--hold` a set of faces (Masks), `--add NAME=SPEC` for a point, `--line` for a row of edges (Points).
 
@@ -77,22 +77,22 @@ Build the cage in `exec` within a few centimetres of the surface, symmetric abou
 Distances are in percent of BASE's bounding box diagonal (on a 183 cm body 1% is about 2 cm).
 
 - `quality.distance_p95`, `distance_max`: how far BASE's vertices stayed from TARGET. Under 0.2% is on the surface. Measured at vertices only: what a face cuts off in a crease `bmaya diff RESULT TARGET` finds.
-- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). The distances can be small and a finger BASE did not enter stay bare. For a part of a model on a bigger TARGET only its own piece of TARGET counts. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot: set points there. When the bare spots are folds finer than the polygons of BASE it is `coarse` instead, and no point mends it: `folds` gives their `width` from ridge to ridge, the `polygon` across them and how many times more `surface` they hold.
+- `quality.uncovered`: the share of TARGET's surface, in percent, that BASE does not reach (farther than 1%). The distances can be small and a finger BASE did not enter stay bare. For a part of a model on a bigger TARGET only its own piece of TARGET counts. Above 2% it is a problem, `uncovered`, at the BASE vertices nearest the bare spot: set points there. When the bare spots are folds finer than the polygons of BASE it is `coarse` instead, and no point mends it: `folds` gives their `width` from ridge to ridge, the `polygon` across them, how many times more `surface` they hold and how many `times` to cut BASE; `followed` says BASE was led into them over TARGET without its folds.
 - `edge` in `problems`: an open edge of BASE (a hem, a lip, a lid) lies on TARGET but more than 1% beside the edge of TARGET it belongs to. A line along it leads it there (see Points).
-- `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: the underside of a big belly is not counted. A few in a deep crease are common; dozens mean a bad fit. More than in the run before is a step back, whatever else got better: `bmaya undo` and take out the last points.
+- `quality.flipped`: faces turned inside out, compared with the way TARGET faces there: a belly's underside is not counted. A few in a deep crease are common, dozens a bad fit. More than in the run before is a step back: `bmaya undo` and take out the last points.
 - `quality.shear_p95`, `shear_p99`: how many times longer one way than the other the worst 5% and 1% of the faces became, against their shape on BASE. 1 is untouched; above 3 for one face in a hundred is a problem, `skewed`.
 - `quality.jump_p95`: how many times a face differs in size from its neighbor, again against BASE. Above 1.3 the mesh reads as patches: `uneven`.
 - `quality.bend_p95` (degrees a face is bent more than on BASE) and `growth_p99` (how many times longer the most grown faces are) are no problems by themselves.
 - `problems`: up to five patches per kind, each with `kind`, the `centre` in BASE's object space, the worst vertex, a few vertex ids and `near`, the set points beside it: check those first. `ok` is true when there are none.
 - `fixes`: what to do about each kind of problem, the one that causes the others first: a command, or that points will not help and what will.
 
-`-o FILE` draws BASE wrapped, with its edges, and TARGET from the same sides under it: compare the two. Faces that kept their shape are light grey; they turn yellow and then red as they get skewed or unlike their neighbors in size, and purple where BASE is off TARGET (full at 1%). A stretch all faces share is not painted, the legend names it. Below both come again close up (`close_up`): the part that changed when the rest stayed, else the first problem, else the worst spot. A red dot with a number marks each patch of `problems`, in that order, and shows through the mesh. `--views front,right,back` is the default; `--size` sets the sheet's longest side. With `--keep shape` it shows BASE with the new target at full weight. Look at the hands, feet and face: a wrong fit hides there first.
+`-o FILE` draws BASE wrapped, with its edges, and TARGET from the same sides under it: compare the two. Faces that kept their shape are light grey, skewed or uneven ones yellow, then red; purple is off TARGET (full at 1%). A stretch all faces share is not painted, the legend names it. Below both come again close up (`close_up`): the part that changed when the rest stayed, else the first problem, else the worst spot. A red dot with a number marks each patch of `problems`, in that order, and shows through the mesh. `--views front,right,back` is the default; `--size` sets the sheet's longest side. With `--keep shape` it shows BASE with the new target at full weight. A wrong fit hides in hands, feet and face first.
 
 ## Points
 
-When BASE and TARGET are each a hand alone, a wrap with no set points finds the fingers on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. A body is not: it did not get better on any body tried. A face is led, alone or on its body, when both meshes show one: by the places both show and the wrap is sure of (nose, chin, ears, corners of eyes and mouth, lids, lips). Where both faces have an opening in the same state, both eyes open or both mouths shut, the lids and lips of BASE are laid rim on rim onto TARGET's, free to slide along it, and `found` names those rows too (`lid_upper_l`, `lip_lower`). An opening only one face shows, or one open and one shut, is left as the nearest skin puts it: set points there (`--add face`). With `--morph`, or once a point is set, nothing is found by itself.
+When BASE and TARGET are each a hand alone, a wrap with no set points finds the fingers on both meshes by itself and is led by the fingertips and the skin between the fingers it is sure of; `found` in the reply names them, `fused` the fingers TARGET has grown together. A face is led, alone or on its body, when both meshes show one: by the places both show and the wrap is sure of (nose, chin, ears, corners of eyes and mouth, lids, lips). Where both faces have an opening in the same state, both eyes open or both mouths shut, the lids and lips of BASE are laid rim on rim onto TARGET's, free to slide along it, and `found` names those rows too (`lid_upper_l`, `lip_lower`). An opening only one face shows, or one open and one shut, is left as the nearest skin puts it: set points there (`--add face`). With `--morph`, or once a point is set, nothing is found by itself.
 
-Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. A point is a spot on BASE and where it lands on TARGET. Both are kept on the two meshes in the scene, so the next `bmaya wrap BASE TARGET` uses them. Only `set` points pin the wrap.
+Points pin the wrap where BASE and TARGET differ in pose: arms lower, fingers curled. Both are kept on the meshes, for the next `bmaya wrap BASE TARGET`. Only `set` points pin the wrap.
 
 ```bash
 bmaya wrap body tripo --points --show overview -o o.png                 # both meshes, grids 0-1
@@ -103,13 +103,13 @@ bmaya wrap body tripo -o check.png                                       # wrap 
 ```
 
 - A SPEC is `VIEW:U,V` read off the overview (`front`, `back`, `left`, `right`, `top`, `bottom`; U left to right, V top to bottom), `crop:U,V` inside that point's crop on the pairs sheet, `vtx:ID` (a vertex of BASE for `--add`, of TARGET as numbered in the scene for `--set`), or `X,Y,Z` in BASE's object space.
-- `--add body` and `--add hands` find the points themselves, from the shape, with no world axes: `crown`, and with `_l` and `_r` `wrist`, `elbow`, `shoulder`, `hip`, `knee`, `ankle`, `heel`, `toe`; per hand `thumb_tip`, `index_tip`, `middle_tip`, `ring_tip`, `little_tip`, the skin between two fingers as `thumb_web`, `index_web`, `middle_web`, `ring_web` (named by the finger on the thumb's side), and `wrist_thumb`, `wrist_little`. BASE may be a hand alone: its points have no side and go onto the nearest hand of TARGET. The fingertips, the skin between the fingers and the crown are sure. A joint (wrist, elbow, shoulder, knee, ankle, hip), a toe and a heel are read to a few centimetres, always come in `to_check`, and pull a body in the same pose out of shape. `other_side` in a row: it landed on the far side of the limb. A name that is taken keeps its point. The sheet starts with all pairs of one side, names beside them.
+- `--add body` and `--add hands` find the points themselves, from the shape, with no world axes: `crown`, and with `_l` and `_r` `wrist`, `elbow`, `shoulder`, `hip`, `knee`, `ankle`, `heel`, `toe`; per hand `thumb_tip`, `index_tip`, `middle_tip`, `ring_tip`, `little_tip` (`fingers_tip` when they are one piece), the skin between two fingers as `thumb_web`, `index_web`, `middle_web`, `ring_web` (named by the finger on the thumb's side), and `wrist_thumb`, `wrist_little`. BASE may be a hand alone: its points have no side and go onto the nearest hand of TARGET. The fingertips, the skin between the fingers and the crown are sure. A joint (wrist, elbow, shoulder, knee, ankle, hip), a toe and a heel are read to a few centimetres, always come in `to_check`, and pull a body in the same pose out of shape. `other_side` in a row: it landed on the far side of the limb. A name that is taken keeps its point. The sheet starts with all pairs of one side, names beside them.
 - `--add face` does the same for a face, whichever way the head is turned, alone or on a body: `nose_tip`, `nose_root`, `chin`, with `_l` and `_r` `ear_top`, `ear_lobe`, and where the mesh has the opening `eye_inner`, `eye_outer`, `lid_top`, `lid_bottom`, `mouth` (a corner), `lip_top`, `lip_bottom`. The lines `lid_upper_l`, `lid_lower_l`, `lid_upper_r`, `lid_lower_r`, `lip_upper`, `lip_lower` come with them and work once their points are set.
   - An opening is a hole in the skin, a pocket behind the lids or lips, or an eyeball or teeth that show between them. An eye sculpted into the skin and a mouth shut without a slit have none: `no_opening` names those of BASE.
   - `unseen` lists the places BASE has and TARGET does not show: `--set` one by hand or `--remove` it with its line.
   - In `to_check` always: the root of the nose, a pair that lies at different spots of the two faces, an opening that is open on one and shut on the other.
 - A TARGET whose fingers are grown together (a mitten, a rough scan) gets no landings for them: `fused` names the fingers, and the sides between them keep BASE's shape.
-- The points stay on BASE. With the next TARGET, `bmaya wrap BASE OTHER --points` finds the landings of these names on it by shape.
+- Points and lines stay on BASE: with the next TARGET, `bmaya wrap BASE OTHER --points` finds the landings of these names on it by shape.
 - `--add` puts a point on BASE; moving one drops its landing. Each missing landing is proposed by a wrap pinned by the set points, with a `confidence` from 0 to 1; under 0.6 it is in `to_check` and drawn red. `--set` places a landing yourself, `--accept A,B` (or `all`) keeps proposals of an earlier call, `--propose` proposes every unset one again, `--remove` deletes points.
 - `--mirror` adds the twin of each point named `_l`/`_r` (or `left`/`right`) across BASE's X.
 - The pairs sheet draws 8 pairs, doubtful ones first; `--only a,b` picks them, `not_drawn` counts the rest.
@@ -123,9 +123,9 @@ bmaya wrap head scan --line lower_lip=corner_r,low_r,low,low_l,corner_l -o lines
 ```
 
 - `--line NAME=A,B,C` goes along the edges of BASE, the shortest way from each point to the next, along an open border when there is one. The points move onto vertices. On TARGET the line is the smooth curve through their landings, laid on the surface; the vertices between two points keep their spacing from BASE. The same point first and last closes it.
-- The sheet draws each line on both meshes, a dot per vertex. When it leaves the row you meant, put one more point on it; `zigzag` counts the corners it cuts where BASE has no loop of edges that way, and such a line makes the faces worse: remove it. Three to five points are enough for a lip or a lid; draw the upper and the lower one apart, from corner to corner.
-- A line works once all its points are set; `lines` lists each with its `edges`, `state` and `waits_for`. `--remove NAME` deletes a line and leaves its points. Lines stay on BASE, so the next TARGET needs only the landings.
-- `bmaya topo BASE --ids` lists the vertices of the closed loops of BASE.
+- The sheet draws each line on both meshes. When it leaves the row you meant, put one more point on it; `zigzag` counts the corners it cuts where BASE has no loop of edges that way, and such a line makes the faces worse: remove it. Three to five points do for a lip or a lid; draw the upper and the lower one apart, from corner to corner.
+- A line works once all its points are set; `lines` lists each with its `edges`, `state` and `waits_for`. `--remove NAME` deletes a line and leaves its points. 
+- `bmaya topo BASE --ids` lists the closed loops of BASE.
 
 ## Masks
 
@@ -138,11 +138,11 @@ PY
 bmaya wrap body bust --in-place --region chest --keep shape --name bust -o check.png
 ```
 
-- `--region ITEMS`: only these change. `--hold ITEMS`: these stay. ITEMS are vertices, edges or faces of BASE, a set of them, or the mesh. For more, put commas between them or repeat the option: `--hold "body.f[1:5],body.f[8:9]"`.
-- Held vertices come back exactly. Where TARGET runs off the border of the held part by more than half an edge of BASE, the step is spread over `--feather` percent of BASE's diagonal along the surface (default 3, about 6 cm on a body).
-- The sheet draws held vertices dark grey; `held_vertices` and `blended_vertices` count them. The quality numbers leave both out.
+- `--region ITEMS`: only these change. `--hold ITEMS`: these stay. ITEMS are vertices, edges or faces of BASE, a set of them, or the mesh. Several: with commas, `--hold "body.f[1:5],body.f[8:9]"`, or repeat the option.
+- Held vertices come back exactly. Where TARGET stands off the border of the held part, the skin beside it goes over in a smooth passage, about seven times as wide as that step, and does not lie on TARGET there. `passage` gives `step`, `width` and how much room was `lacking`: widen the part by that, or the features near its border stay off TARGET. `--feather` sets the width by hand, in percent of BASE's diagonal.
+- The sheet draws them grey; `held_vertices` and `blended_vertices` count them and the passage, and the quality numbers leave both out.
 
-`--free ITEMS` names parts of BASE (ITEMS as above) that are not pulled to TARGET: they follow the surface around them. Pockets are found without it (see Limits); name what the wrap still crumples: an ear, a nostril, a part TARGET does not have. A free part is not rigid: it stretches with its surroundings. `free_vertices` counts them, and the quality numbers leave them out.
+`--free ITEMS` names parts of BASE (ITEMS as above) that are not pulled to TARGET: they follow the surface around them. Pockets are found without it (see Limits); name what the wrap still crumples: an ear, a nostril, a part TARGET does not have. It stretches with them. `free_vertices` counts them, the quality numbers leave them out.
 
 ```bash
 bmaya wrap body scan --in-place --free ear_faces -o check.png
@@ -158,9 +158,8 @@ A TARGET sculpted from BASE itself goes with `--morph`: what already lies on TAR
 
 ## Limits
 
-- An open border of BASE (a neck cut, a sleeve, a hem) goes onto the border of TARGET that matches it in place, length and the way the surface ends there. A border without a match stays where the surface around it puts it.
+- An open border of BASE (a neck cut, a sleeve, a hem) goes onto the border of TARGET that matches it in place, length and the way the surface ends there. A border without a match stays where the surface around it puts it. Two borders of BASE at one place, a seam not merged, stay together (`tied_vertices`) unless TARGET is open there.
 - BASE and TARGET should be in about the same pose, or have points where they differ.
 - Pockets of BASE (mouth bag, eye sockets) are found by themselves and follow their neighbours instead of being pulled; so do the lids of an eye hole that TARGET does not have. `free_vertices` counts them.
 - Small separate parts beside the skin (eyeballs, brows, teeth, a tongue) are not pulled to it. When TARGET has the same part near the same place, each goes onto its own; otherwise it rides with the skin around it and keeps its shape, and `riding` names it: `vertices`, `centre`, one `vertex` of it. A separate hand or a mesh made of locks is wrapped as usual. To pull one of these parts anyway, put a point on it.
 - BASE is one mesh. Combine parts first (in a copy), or wrap them one by one.
-- Clothes, hair and props on TARGET are wrapped onto like skin.
