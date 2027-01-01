@@ -56,7 +56,7 @@ def check_several() -> str:
 
     instance = cmds.instance("crate", name="crate_again")[0]
     cmds.group("crate", instance, name="pair")
-    found = entries("pair", "pair|crate")
+    found = entries("pair", "|pair|crate")
     assert (found["pair"]["meshes"], found["pair"]["verts"]) == (2, 16), found
     assert found["crate"]["verts"] == 8, found
     return "an entry per name, in the asked order; a group sums its meshes, instances each"
