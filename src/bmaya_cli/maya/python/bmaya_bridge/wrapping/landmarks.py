@@ -83,6 +83,18 @@ def kind_of(name: str) -> str | None:
     return None
 
 
+def feature_of(name: str) -> str:
+    """What a person calls the thing a place is on: `nose`, `left eye`, `mouth`, `left index`."""
+    side = {"l": "left ", "r": "right "}.get(name[-1] if name[-2:-1] == "_" else "", "")
+    opening = opening_of(name)
+    if opening == "mouth":
+        return "mouth"
+    if opening:
+        return f"{side}eye"
+    thing = name.partition("_")[0]
+    return f"{side}{thing}"
+
+
 @dataclass(frozen=True)
 class Place:
     """A named place on a mesh: one of its vertices, and how sure the shape is about it."""
