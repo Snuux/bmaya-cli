@@ -241,6 +241,24 @@ def check_wrap_masks() -> str:
     return f"{len(named)} held vertices exact, commas and repeats alike; free and region too"
 
 
+def check_wrap_stood_there() -> str:
+    with meshes():
+        cmds.delete(BASE, TARGET)
+        cmds.polyCylinder(name=BASE, radius=10, height=40, subdivisionsY=8, subdivisionsCaps=0)
+        front = [f"{BASE}.f[{20 * row}:{20 * row + 4}]" for row in range(8)]
+        cmds.delete(f"{BASE}.f[160:161]", *front)
+        cmds.delete(BASE, constructionHistory=True)
+        cmds.duplicate(BASE, name=TARGET)
+        low = np.flatnonzero(points(TARGET)[:, 1] < -19)
+        cmds.move(0, -4, 0, *(f"{TARGET}.vtx[{v}]" for v in low), relative=True)
+        sized = call("wrap_mesh", **PAIR)
+        assert sized["fit"]["scale"] < 0.95, sized["fit"]
+        assert "--in-place keeps TARGET where it is" in sized["hint"], sized["hint"]
+        kept = call("wrap_mesh", **IN_PLACE)
+        assert "--in-place" not in kept["hint"], kept["hint"]
+    return f"sized {sized['fit']['scale']:.2f} times though it stood there: --in-place"
+
+
 def check_wrap_riding() -> str:
     with meshes():
         skin = len(points(BASE))
@@ -784,6 +802,7 @@ CHECKS: list[tuple[str, Callable[[], str]]] = [
     ("wrap says what to fix", check_wrap_fixes),
     ("wrap as a blend shape", check_wrap_shape),
     ("wrap masks", check_wrap_masks),
+    ("wrap onto a target that stands right", check_wrap_stood_there),
     ("wrap riding parts", check_wrap_riding),
     ("wrap lays a grown part evenly", check_wrap_grown),
     ("wrap sheet shows the target", check_wrap_sheet),
