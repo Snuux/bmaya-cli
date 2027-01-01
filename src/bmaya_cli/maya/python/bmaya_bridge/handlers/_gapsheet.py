@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import numpy as np
 from maya import cmds
 
-from bmaya_bridge import softrender, surfacegap
+from bmaya_bridge import bendview, softrender, surfacegap
+from bmaya_bridge.bendview import Eye
 from bmaya_bridge.handlers import _heat, _images, _pixels, _sampling, views
 from bmaya_bridge.handlers._board import INK, ISSUE, MUTED, Board
 from bmaya_bridge.handlers._common import hex_color, unit_per_cm
@@ -36,6 +37,8 @@ STEEP = 0.3
 # A shift of a fifth of the picture is as plain as it gets.
 PLAIN = 5.0
 SPOTS = 40
+# Half of a picture from any eye, in longest sides of the box.
+AIR = 0.55
 
 
 class Ring(NamedTuple):
@@ -49,11 +52,12 @@ class Ring(NamedTuple):
 
 
 class Picture(NamedTuple):
-    """One tile: what is in it, in centimeters, the box it frames and the view it is seen from."""
+    """One tile: what is in it, in centimeters, the box it frames and the view it is seen from: one
+    of the straight ones by name, or an eye of any direction."""
 
     meshes: list[Painted]
     box: Box
-    view: str
+    view: str | Eye
     title: str
     detail: str
     rings: list[Ring]
@@ -153,11 +157,7 @@ def empty_image(tile: int) -> QImage:
 
 
 def picture_image(picture: Picture, whole: Box, tile: int) -> QImage:
-    per_unit = unit_per_cm()
-    entry = views.Tile("place", picture.view, False)
-    boxes = in_unit(picture.box, per_unit), in_unit(whole, per_unit)
-    with views.view_cameras([entry], boxes[0], None, boxes[1]) as cameras:
-        view = _sampling.camera_view(cameras[entry.label], tile, tile)
+    view = view_of(picture, whole, tile)
     scale = 2 if tile <= views.SMOOTH_TILE else 1
     body = views.to_image(_heat.draw(picture.meshes, view, tile * scale, scale), tile)
 
@@ -178,6 +178,17 @@ def picture_image(picture: Picture, whole: Box, tile: int) -> QImage:
     finally:
         painter.end()
     return image
+
+
+def view_of(picture: Picture, whole: Box, tile: int) -> View:
+    if isinstance(picture.view, Eye):
+        low, high = np.array(picture.box)
+        return bendview.view_of(picture.view, (low + high) / 2.0, AIR * float(max(high - low)))
+    per_unit = unit_per_cm()
+    entry = views.Tile("place", picture.view, False)
+    boxes = in_unit(picture.box, per_unit), in_unit(whole, per_unit)
+    with views.view_cameras([entry], boxes[0], None, boxes[1]) as cameras:
+        return _sampling.camera_view(cameras[entry.label], tile, tile)
 
 
 def draw_ring(board: Board, ring: Ring, view: View, tile: int) -> None:

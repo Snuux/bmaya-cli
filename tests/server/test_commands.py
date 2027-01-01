@@ -903,6 +903,8 @@ def test_skin_bend_over_a_body_asks_about_the_clothes(
         "over": "body",
         "role": "hand_l=bone",
         "limit": 3,
+        "image": False,
+        "max_size": 0,
     }
 
 

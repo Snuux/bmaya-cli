@@ -14,7 +14,7 @@ from body_sample import Sample
 from checks_bend import build
 from checks_bind import make_mesh
 from checks_fix import weights
-from harness import WORK_DIR, assert_read_only, call, expect_error
+from harness import WORK_DIR, assert_read_only, call, expect_error, pixels_of
 from maya import cmds
 
 SUIT = "suit"
@@ -162,6 +162,8 @@ def check_clothes_over() -> str:
     # The suit has no crotch: there the end of the trunk shows between the trouser legs.
     assert good["at_rest"]["body"]["total"] < 10 and good["at_rest"]["cloth"]["total"] == 0, good
     assert good["ok"] and good["watched"]["body"] > 200, good
+    whole = over(image=True)
+    assert np.ptp(pixels_of(whole["path"])) > 100, "nothing comes through, so nothing was drawn"
 
     assert 'bm.set_points("suit", xyz, bind=True)' in good["next"], good["next"]
     knee = left & (np.abs(points[:, 1] - 45.0) < 5.0)
@@ -173,6 +175,14 @@ def check_clothes_over() -> str:
         first,
         deepest,
     )
+    drawn = over(limit=1, image=True, max_size=1600)
+    path, size = drawn.pop("path"), (drawn.pop("width"), drawn.pop("height"))
+    assert {**drawn, "seconds": 0} == {**bad, "seconds": 0}, "-o changed the reply"
+    pixels = pixels_of(path)
+    assert pixels.shape[:2] == size[::-1], (pixels.shape, size)
+    colors = pixels[:-60, :, :3].astype(int)
+    strong = np.ptp(colors, axis=2) > 90
+    assert strong[size[1] // 2 :].mean() > 0.001, "no skin in color close by"
     named = first.get("cloth", {}).get("verts") or first["cloth_near"]
     assert np.abs(points[named][:, 1] - 45.0).max() < 10.0, first
     assert first["place"] in bad["issues"][0] and SUIT in bad["next"], bad
