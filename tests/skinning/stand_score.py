@@ -12,6 +12,9 @@ from typing import NamedTuple
 
 import numpy as np
 from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles, helperjoints
+from bmaya_bridge.skinning import through
+from bmaya_bridge.skinning.sight import Sight
+from bmaya_bridge.wrapping.mesh import Mesh, vertex_normals
 from numpy.typing import NDArray
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
@@ -198,9 +201,12 @@ def score(case: Case, weights: Weights) -> Score:
 
 
 class Layers:
-    """Which cloth sinks under the skin it lay over at rest, in any pose looked at."""
+    """Which cloth sinks under the skin it lay over at rest, in any pose looked at, and can be
+    seen there. Inside a fold of the body or under another garment nobody sees it."""
 
     def __init__(self, case: Case, cloth: Mask) -> None:
+        self.every = case.skin.triangles
+        self.least = through.SEEN * float(np.linalg.norm(np.ptp(case.points[~cloth], axis=0)))
         self.cloth = np.flatnonzero(cloth)
         self.triangles = case.skin.triangles[~cloth[case.skin.triangles].any(axis=1)]
         self.over = nearest_middle(case, self.triangles, self.cloth)
@@ -213,7 +219,16 @@ class Layers:
         return np.einsum("ni,ni->n", points[self.cloth] - middles, normals)
 
     def look(self, posed: Points) -> None:
-        self.under |= (self.height(posed) < 0.0) & (self.rest > 0.0)
+        height = self.height(posed)
+        sunk = np.flatnonzero((height < 0.0) & (self.rest > 0.0) & ~self.under)
+        if len(sunk):
+            self.under[sunk] = self.seen(posed, self.cloth[sunk], -height[sunk])
+
+    def seen(self, posed: Points, verts: Index, depths: Points) -> Mask:
+        """Whether the skin over each sunk vertex can be seen, as `through.Clothes` tells it."""
+        normals = vertex_normals(Mesh(posed, self.every))[verts]
+        places = posed[verts] + (self.least + depths)[:, None] * normals
+        return Sight(posed, self.every).of(places, normals)
 
 
 def nearest_middle(case: Case, triangles: Index, cloth: Index) -> Index:
@@ -376,7 +391,8 @@ LIMITS = {
     "far": 17.0,  # В 16.6, the neck in the shoulders and the spine in the armpits
     "side": 0.1,  # none of them has any
     "torn": 2.0,  # В 1.9
-    "poke": 40.0,  # no finished skin wears clothes: the closest bones of the built case give 38
+    "poke": 14.0,  # no finished skin wears clothes: the closest bones of the built case give 13.4
+    # It was 40 over their 38 while cloth that nobody can see was counted too.
 }
 
 

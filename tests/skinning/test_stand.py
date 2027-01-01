@@ -25,6 +25,7 @@ from skinning.stand_score import (
     moved,
     score,
 )
+from skinning.test_worn import box
 
 CELLS = {"hands": 0.9, "pieces": 2.2}
 """Coarser than in the stand, for speed."""
@@ -159,6 +160,27 @@ def test_skin_that_comes_out_of_its_clothes_is_seen() -> None:
     swollen[~case.cloth] += 0.5 * (case.points[~case.cloth] - middle) * [1.0, 0.0, 1.0]
     layers.look(swollen)
     assert layers.under.mean() > 0.3
+
+
+def test_cloth_that_sank_is_counted_in_the_open_and_not_in_a_closed_crease() -> None:
+    """Two blocks of flesh side by side, and a patch of cloth over the side of one of them."""
+    made = stand_shapes.Pieces()
+    for x in (-15.0, 15.0):
+        points, quads = box((x, 60.0, 0.0), 10.0)
+        made.add(points, quads, stand_shapes.everywhere(points))
+    patch = np.array([[4.0, 60.0 + y, z] for y, z in ((-3, -3), (-3, 3), (3, 3), (3, -3))])
+    made.add(patch, np.array([[0, 1, 2, 3]]), stand_shapes.everywhere(patch))
+    case = made.case("blocks", stand_shapes.standing())
+    other, cloth = np.arange(8), np.arange(16, 20)
+    sunk = case.points.copy()
+    sunk[cloth, 0] += 2.0
+    closed = sunk.copy()
+    closed[other, 0] += 9.5
+
+    for posed, share in ((case.points, 0.0), (closed, 0.0), (sunk, 1.0)):
+        layers = Layers(case, np.arange(len(case.points)) >= cloth[0])
+        layers.look(posed)
+        assert layers.under.mean() == share
 
 
 @pytest.mark.parametrize("build", [stand_shapes.THIN, stand_shapes.HEAVY], ids=["thin", "heavy"])
