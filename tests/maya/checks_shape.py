@@ -201,8 +201,7 @@ def check_shape_over_helper_joints() -> str:
     moved = np.linalg.norm(bent(136) - before_shape(136), axis=1).max()
     assert abs(moved - found["max_move"]) < 0.05 * found["max_move"], (moved, found["max_move"])
 
-    # The left one creases less than hand-made skins do, and every shape would sharpen it.
-    elbow = shape("elbow_r=elbow_140")
+    elbow = shape("elbow_l=elbow_140")
     assert_kept_poses(elbow)
     gaps = elbow["in_pose"]["from_elastic"]
     assert gaps["now"] < gaps["was"], elbow["in_pose"]

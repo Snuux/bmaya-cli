@@ -17,9 +17,6 @@ from bmaya_bridge.bodyroles import unit
 
 LEAST = 0.05
 """The narrowest side of a passage: under this it is a step."""
-INSIDE = 1.6
-"""How far each way the skin has to pass on the inside of a bend to stay out of itself at a right
-angle. From 2.0 on a half bent limb gets a dent there."""
 SURE = 0.5
 """Skin whose nearest other bone is this share farther than its own belongs to the limb in full."""
 SAME_LIMB = 1.4

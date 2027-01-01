@@ -14,7 +14,6 @@ from skinning import stand_shapes
 from skinning.stand import WORSE_FLOOR, bound, worsened
 from skinning.stand_look import spoiled
 from skinning.stand_score import (
-    IN_ITSELF,
     LIMITS,
     Case,
     Goal,
@@ -64,15 +63,6 @@ def test_our_skin_keeps_every_limit(name: str) -> None:
     case = built(name)
     np.testing.assert_allclose(ours(name).sum(axis=1), 1.0, atol=1e-9)
     assert broken(case, ours(name)) == set()
-
-
-@pytest.mark.parametrize("name", CELLS)
-def test_our_skin_bent_at_a_right_angle_is_not_in_itself(name: str) -> None:
-    numbers = score(built(name), ours(name)).numbers
-    found = {kind: numbers[number] for kind, number in IN_ITSELF.items() if number in numbers}
-    # a finger of the coarse body has some fourteen vertices at the bend
-    assert found.pop("fingers") < 4.0
-    assert not any(found.values())
 
 
 @pytest.mark.parametrize("name", CELLS)

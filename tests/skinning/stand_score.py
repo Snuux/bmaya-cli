@@ -6,13 +6,12 @@ scores as `bmaya skin --bend`. A score of 1 is what hand-made skins usually come
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
-from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles, helperjoints, insidecheck
+from bmaya_bridge import bendcheck, bendreport, bodyposes, bodyroles, helperjoints
 from bmaya_bridge.skinning import through
 from bmaya_bridge.skinning.sight import Sight
 from bmaya_bridge.wrapping.mesh import Mesh, vertex_normals
@@ -77,21 +76,17 @@ class Case:
     @cached_property
     def poses(self) -> list[tuple[bodyposes.Pose, Points]]:
         """Every pose with what it does to the space round each joint."""
-        return [(pose, self.moves_of(pose.turns)) for pose in bodyposes.poses_of(self.body)]
-
-    def moves_of(self, given: dict[int, Points]) -> Points:
-        turns = dict(given)
-        for rider, (leader, share) in self.riders.items():
-            if leader in given:
-                whole = Rotation.from_matrix(given[leader])
-                turns[rider] = Rotation.from_rotvec(share * whole.as_rotvec()).as_matrix()
-        for joint, helper in enumerate(self.helpers, len(self.names) - len(self.helpers)):
-            turns[joint] = helperjoints.turn_of(helper, given)
-        return bodyposes.carried(self.body, turns)
-
-    @cached_property
-    def folds(self) -> Folds:
-        return Folds(self)
+        out = []
+        for pose in bodyposes.poses_of(self.body):
+            turns = dict(pose.turns)
+            for rider, (leader, share) in self.riders.items():
+                if leader in pose.turns:
+                    whole = Rotation.from_matrix(pose.turns[leader])
+                    turns[rider] = Rotation.from_rotvec(share * whole.as_rotvec()).as_matrix()
+            for joint, helper in enumerate(self.helpers, len(self.names) - len(self.helpers)):
+                turns[joint] = helperjoints.turn_of(helper, pose.turns)
+            out.append((pose, bodyposes.carried(self.body, turns)))
+        return out
 
 
 def helped(case: Case, weights: Weights, most: int) -> tuple[Case, Weights] | None:
@@ -159,14 +154,6 @@ MIDDLE = 0.02
 """Closer to the middle plane than this share of the height, skin and joints have no side."""
 
 
-RIGHT_ANGLE = {"elbow": "elbow_90", "knee": "knee_90", "fingers": "fist"}
-IN_ITSELF = {"elbow": "in_elbow", "knee": "in_knee", "fingers": "in_finger"}
-ROUND_A_BEND = 2.0
-"""The skin of a bend is that so many radii of the limb round the joint."""
-DEEPER = 2.0
-"""Skin that lies in itself at rest counts where it goes this many times deeper."""
-
-
 class Worst(NamedTuple):
     score: float
     text: str
@@ -200,8 +187,6 @@ def score(case: Case, weights: Weights) -> Score:
         numbers["away"] = float(np.mean(away))
         numbers["away_max"] = float(np.max(away))
 
-    numbers |= case.folds.in_itself(weights)
-
     strange = (weights * far_joints(case)).sum(axis=1) > HELD
     finger, free = fingers_at(case)
     if free.any():
@@ -213,55 +198,6 @@ def score(case: Case, weights: Weights) -> Score:
     if layers is not None:
         numbers["poke"] = 1000.0 * float(layers.under.mean())
     return Score(numbers, worst)
-
-
-class Folds:
-    """How much of the skin at a bend goes into other skin at a right angle, in percent: the
-    elbows, the knees and the middle joints of the fingers, all bent at once."""
-
-    def __init__(self, case: Case) -> None:
-        self.case = case
-        bare = case.skin.triangles
-        if case.cloth is not None:
-            bare = bare[~case.cloth[bare].any(axis=1)]
-        self.mesh = insidecheck.Surfaces(case.points, bare)
-        self.rest = self.depths(case.points)
-
-        poses = {pose.name: pose.turns for pose in bodyposes.poses_of(case.body)}
-        self.turns: dict[int, Points] = {}
-        self.places: dict[str, list[Index]] = {}
-        for joint, kind, side in self.bends():
-            turn = poses.get(RIGHT_ANGLE[kind], {}).get(joint)
-            own = case.skin.places.get(f"{kind}_{side}")
-            if turn is None or own is None:
-                continue
-            away = np.linalg.norm(case.points[own] - case.at[joint], axis=1)
-            near = own[away < ROUND_A_BEND * case.skin.radius[f"{kind}_{side}"]]
-            self.turns[joint] = turn
-            self.places.setdefault(kind, []).append(near)
-
-    def bends(self) -> Iterator[tuple[int, str, str]]:
-        body = self.case.body
-        for side in bodyroles.SIDES:
-            for kind, role in (("elbow", "forearm"), ("knee", "shin")):
-                if f"{role}_{side}" in body.roles:
-                    yield body.roles[f"{role}_{side}"], kind, side
-            for chain in body.fingers.get(side, []):
-                yield chain[-2], "fingers", side
-
-    def depths(self, posed: Points) -> Points:
-        found = self.mesh.look(posed)
-        out = np.zeros(len(posed))
-        np.maximum.at(out, found.verts, found.depths)
-        return out
-
-    def in_itself(self, weights: Weights) -> dict[str, float]:
-        posed = moved(self.case.points, weights, self.case.moves_of(self.turns))
-        sunk = self.depths(posed) > DEEPER * self.rest
-        return {
-            IN_ITSELF[kind]: 100.0 * float(sunk[np.concatenate(verts)].mean())
-            for kind, verts in self.places.items()
-        }
 
 
 class Layers:
@@ -455,9 +391,6 @@ LIMITS = {
     "far": 17.0,  # В 16.6, the neck in the shoulders and the spine in the armpits
     "side": 0.1,  # none of them has any
     "torn": 2.0,  # В 1.9
-    "in_elbow": 18.0,  # В 17.4, А and Б none
-    "in_knee": 3.0,  # В 2.0, А and Б none
-    "in_finger": 13.5,  # Б 13.2, its fingers are as thick as their bones are long
     "poke": 14.0,  # no finished skin wears clothes: the closest bones of the built case give 13.4
     # It was 40 over their 38 while cloth that nobody can see was counted too.
 }

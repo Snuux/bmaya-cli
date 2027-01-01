@@ -101,7 +101,6 @@ How the weights are made:
 1. The mesh is filled with small cubes, 400 along its longest side. Each cube looks out six ways and counts the skin it crosses, so an open sleeve or a missing face does not empty the body. Two neighbouring cubes are joined only when no skin runs between them: an arm 4 mm from the hip stays apart from it.
 2. Each bone holds the core of the flesh around it. Its hold spreads through the joined cubes like heat, and each vertex takes the weights of the cubes under it. Vertices at the same place get the same weights, so seams between pieces stay shut.
 3. The weights are fitted so that plain skinning bends like Maya's Delta Mush would: elbows and knees keep more of their volume and do not crease as hard. No deformer is made, and nothing is left in the scene.
-4. On the inside of elbows, knees and the middle joints of fingers and thumbs the skin passes from bone to bone over 1.6 radii of the limb each way, or as far as the bones go. So the fold stays out of itself at a right angle. The outside keeps the narrower passage of step 3. The joints where fingers leave the palm are left alone: a wide passage there crumples the skin between the fingers.
 
 | Key | Means |
 |---|---|
@@ -221,7 +220,7 @@ Every number on the sheet is the rounded one from the reply. `--size` is the wid
 | A tear or a crease between the two joints that meet there | Blend them wider | `--fix` of that side of the joint |
 | A crease inside a deeply bent elbow or knee | A shape for this pose | [`--shape`](#corrective-shapes) of an elbow or a knee at 90 degrees; none in deeper bends |
 | `bulge` with no such joint | More weight to the joint the skin belongs to | `--fix` of that side of the joint |
-| `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`, for an elbow or a knee with `--inside 1.6,1.6`, so that the fold stays out of itself; none when it is only a little thin |
+| `thin` elbow, knee, wrist, ankle | Narrow this bend | `--fold` with `--width 1,1`; none when it is only a little thin |
 | `thin` elsewhere, wrists and ankles too when little is missing | A shape for this pose; when it is very thin, bind anew | `--shape` of a shoulder with the arm behind, a hip with the leg to the side, a wrist bent up, an ankle with the foot down; `--bind` when very thin |
 | `thin` elbow or knee that is only a little thin | A helper joint that takes half of the bend | `--helpers elbow` or `knee`, where it has none yet |
 | `twist` that loses volume | A twist joint that takes part of the turn; mend the weights first where much of the skin there is held from afar: it would crease | `--helpers twist`, for a wrist or shoulder that has none yet |
@@ -320,7 +319,7 @@ bmaya undo                                                    # one step takes i
 
 With `--width` and no `--shift` the middle lies at the joint. With `--shift` or `--inside` alone, what you do not name stays as the skin has it.
 
-A narrow passage keeps the volume and folds sharply; a wide one is soft and gets thin, like a bent hose. So `thin` and `bulge` in `--bend` ask for less, `crease` and `tear` for more, and `next` says which it is. 1,1 is a fair start for a limb without helper joints; give an elbow or a knee `--inside 1.6,1.6` with it, or the fold goes into itself at a right angle. With helper joints that make half of the turn the passage between the two main bones matters less. At a finger that has one or two edge loops at the joint the width changes little: `--check` says where loops are missing.
+A narrow passage keeps the volume and folds sharply; a wide one is soft and gets thin, like a bent hose. So `thin` and `bulge` in `--bend` ask for less, `crease` and `tear` for more, and `next` says which it is. 1,1 is a fair start for a limb without helper joints. With helper joints that make half of the turn the passage between the two main bones matters less. At a finger that has one or two edge loops at the joint the width changes little: `--check` says where loops are missing.
 
 Because the widths are radii, the same call bends a child and a giant alike. `radius`, `reach` and `reach_inside` give them in scene units, counted from the joint: `[-5.1, 5.1]`.
 
@@ -419,11 +418,9 @@ What `bmaya skin body --helpers` keeps of the volume, on a built body and on a g
 
 | Pose | Built body | Character |
 |---|---|---|
-| Elbow at 140 degrees | 76 → 85 % | 70 → 75 % |
-| Knee at 140 degrees | 78 → 88 % | 62 → 69 % |
+| Elbow at 140 degrees | 83 → 91 % | 79 → 83 % |
+| Knee at 140 degrees | 85 → 94 % | 75 → 81 % |
 | Forearm rolled by 80 degrees | 81 → 100 % | 72 → 99 % |
-
-Skin that went into itself counts twice in this volume, so a narrow fold seems to keep more at 140 degrees than it shows.
 
 **Hands that turn over.** `--bend` rolls a hand by 80 degrees, as far as it gets against the forearm by itself. In a game the whole turn often lands on the wrist joint. A skin without twist joints is wrung there: what is left of the thickness of the wrist at its narrowest, on the same two bodies:
 

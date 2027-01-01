@@ -41,7 +41,6 @@ from bmaya_bridge.wrapping.mesh import Mesh, triangulate_polygons  # noqa: E402
 from bmaya_cli.launch import find_maya  # noqa: E402
 from skinning.stand_look import spoiled  # noqa: E402
 from skinning.stand_score import (  # noqa: E402
-    IN_ITSELF,
     PARTS,
     Case,
     Goal,
@@ -80,7 +79,6 @@ WORSE_FLOOR = {
     "side": 0.5,
     "torn": 0.3,
     "poke": 3.5,
-    **dict.fromkeys(IN_ITSELF.values(), 3.0),
 }
 """And at least by this much, so a change nobody can see is not reported."""
 COLUMNS = (*WORSE_FLOOR, "seconds")
@@ -283,7 +281,7 @@ def worsened(numbers: dict[str, float], before: dict[str, float]) -> list[str]:
 
 
 def head() -> str:
-    return f"{'case':14}{'method':9}{''.join(f'{name:>10}' for name in COLUMNS)}"
+    return f"{'case':14}{'method':9}{''.join(f'{name:>9}' for name in COLUMNS)}"
 
 
 def lines(outcome: Outcome) -> list[str]:
@@ -291,7 +289,7 @@ def lines(outcome: Outcome) -> list[str]:
     out = []
     for method, found in outcome.scores.items():
         cells = [
-            f"{found.numbers[name]:10.1f}" if name in found.numbers else f"{'':>10}"
+            f"{found.numbers[name]:9.1f}" if name in found.numbers else f"{'':>9}"
             for name in COLUMNS
         ]
         over = ", ".join(text.split()[0] for text in failures(found))
