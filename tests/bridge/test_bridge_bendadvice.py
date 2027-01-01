@@ -200,6 +200,7 @@ def test_a_wrung_wrist_gets_twist_joints_only_where_they_help() -> None:
     held_from_afar = moved(round_joint("hand_l", 9.0), "chest", 0.4)
     advice, score = advised(held_from_afar, "wrist_l", "volume", "forearm_roll_in")
     assert score > 1.0 and advice.flags(1.0) == ""
+    assert advice.text().startswith("Mend the weights here")
     for place, pose in (("wrist_l", "forearm_roll_in"), ("elbow_l", "elbow_140")):
         cause = bendadvice.cause_of(place, "volume", 1.1, pose, 0.0, "", set())
         assert RULES["volume", cause].mend == "", f"{place} has its helper already"
@@ -227,6 +228,28 @@ def test_places_a_zone_cannot_mend_get_words_alone() -> None:
     assert bendadvice.mends("ankle_r", "front")
     assert not bendadvice.mends("neck", "over") and not bendadvice.mends("hip_l", "under")
     assert not bendadvice.mends("spine", "")
+
+
+def test_no_command_is_said_where_none_helps() -> None:
+    """The skin between the thighs, with a helper joint that holds the thigh's."""
+    under = body_sample.off_joint(BODY, "thigh_l")
+    near = (np.linalg.norm(under, axis=1) < 14.0) & (under[:, 0] < -3.0) & (under[:, 1] < 0.0)
+    advice, score = advised(moved(near, "thigh_r", 0.7), "hip_l", "bulge", "leg_side")
+    assert score > 1.0 and advice.flags(1.0) == ""
+    assert advice.text() == bendadvice.NO_FIX and not advice.bones
+
+
+def test_weight_goes_to_the_helper_that_holds_the_skin() -> None:
+    body = body_sample.roles(BODY)
+    thigh = body.roles["thigh_l"]
+    twist = body.joints[thigh]._replace(path="|twist", name="twist_l", parent=thigh, rides=True)
+    helped = body._replace(joints=[*body.joints, twist])
+    skin = bendcheck.Skin(helped, BODY.points, np.array(BODY.counts), np.array(BODY.corners))
+    vertex = int(np.linalg.norm(BODY.points - np.array((16.0, 75.0, 0.5)), axis=1).argmin())
+    weights = np.c_[BODY.weights, np.zeros(len(BODY.weights))]
+    assert bendadvice.taker(skin, weights, vertex) == thigh
+    weights[:, -1], weights[:, thigh] = 0.8 * weights[:, thigh], 0.2 * weights[:, thigh]
+    assert bendadvice.taker(skin, weights, vertex) == len(body.joints)
 
 
 def test_a_spot_whose_surroundings_are_wrong_too_asks_for_a_new_bind() -> None:
