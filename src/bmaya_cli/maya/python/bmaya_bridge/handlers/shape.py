@@ -371,7 +371,8 @@ def skeleton_of(subject: Subject, before: _bend.Measured) -> Skeleton:
     ]
     at = np.array([joint.at for joint in body.joints])
     names = [joint.name for joint in body.joints]
-    return Skeleton(names, np.array(rig.parents), at, frozenset(idle))
+    riding = frozenset(index for index, path in enumerate(rig.paths) if path in rig.riders)
+    return Skeleton(names, np.array(rig.parents), at, frozenset(idle), riding)
 
 
 def image_of(subject: Subject, axis: int, at: float) -> Callable[[Points], Points]:
