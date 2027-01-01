@@ -16,12 +16,15 @@ from numpy.typing import NDArray
 from bmaya_bridge.wrapping.align import AsideTarget, Fit, Similarity, aside, fit
 from bmaya_bridge.wrapping.asked import Marks, Masks, Progress
 from bmaya_bridge.wrapping.cutends import Differ, differ, only_aside
-from bmaya_bridge.wrapping.landmarks import hints
+from bmaya_bridge.wrapping.folded import Evened
+from bmaya_bridge.wrapping.landmarks import hints, shows
 from bmaya_bridge.wrapping.lay import Laid, lay
+from bmaya_bridge.wrapping.layers import set_behind
 from bmaya_bridge.wrapping.lines import Line
 from bmaya_bridge.wrapping.mesh import Index, Mesh, Points
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.partplace import placed
+from bmaya_bridge.wrapping.pleats import PER_FOLD, pleats_at
 from bmaya_bridge.wrapping.pulls import REACH_BACK, REACH_FIRST
 from bmaya_bridge.wrapping.quality import Quality, measure
 from bmaya_bridge.wrapping.surface import Surface, prepare_target, without_specks
@@ -30,6 +33,12 @@ from bmaya_bridge.wrapping.turnups import outer
 
 SHOWN = 8
 """How many of the parts that ride along the reply names."""
+TORN = ("coarse", "flipped", "skewed", "uneven")
+"""What folds the solver cannot lay the base into look like."""
+SPOILED = 0.5
+"""And the vertices whose polygons are so far spoiled are in them."""
+FOLDED = 1.3
+"""A target with so many times the surface that runs through its middle has folds."""
 
 
 @dataclass(frozen=True)
@@ -223,11 +232,18 @@ def run(
     laid = lay(base, whole, marks, masks, morph, progress, **by_shape)
 
     free, quality = _measured(base, laid, surface, marks, masks)
+    folds = None
+    if not morph and (masks is None or (masks.keep is None and masks.mirror is None)):
+        folds = _through_folds(base, laid, quality, surface, marks, masks, progress)
+    if folds is not None:
+        laid, free, quality = folds.laid, folds.free, folds.quality
     extra: dict[str, Any] = {"free_vertices": int(free.sum())}
     if found is not None and found.names:
         extra["found"] = found.names
     if found is not None and found.fused:
         extra["fused"] = found.fused
+    if folds is not None:
+        extra["folds"] = folds.summary
     if quality.inner.any():
         extra["inner_side"] = int(quality.inner.sum())
     if laid.riding:
@@ -254,6 +270,60 @@ def _measured(
     pulled = ~free & (laid.held == 0)
     stepped = laid.passage is not None
     return free, measure(base, laid.points, surface, marks, pulled, held=laid.held, stepped=stepped)
+
+
+@dataclass(frozen=True)
+class _Folds:
+    laid: Laid
+    free: NDArray[np.bool_]
+    quality: Quality
+    summary: dict[str, Any]
+
+
+def _through_folds(
+    base: Net,
+    laid: Laid,
+    quality: Quality,
+    surface: Surface,
+    marks: Marks | None,
+    masks: Masks | None,
+    progress: Progress | None,
+) -> _Folds | None:
+    """The wrap by way of the evened target (`folded.py`), when the one that was `laid` tore in
+    the folds of the target, the base is fine enough for them and it comes out better."""
+    kinds = {problem["kind"] for problem in quality.problems}
+    if kinds.isdisjoint(TORN) or shows(base.mesh):
+        return None
+    torn = quality.spoiled > SPOILED
+    for problem in quality.problems:
+        if problem["kind"] in TORN:
+            torn[problem["sample"]] = True
+    folds = pleats_at(base, laid.points, surface.mesh, torn)
+    if folds is None or folds.surface < FOLDED or PER_FOLD * folds.polygon > 1.5 * folds.width:
+        return None
+    evened = Evened(surface.mesh, folds.width * folds.surface)
+    led = evened.marks(base, marks)
+    over = lay(base, evened.surface, led, masks, progress=progress)
+    points = evened.folded(base, over.points)
+    found = replace(over, points=points)
+    free, better = _measured(base, found, surface, marks, masks)
+    if better.inner.any():
+        found = replace(found, points=set_behind(base, points, better.inner))
+        free, better = _measured(base, found, surface, marks, masks)
+    if _wrong(better) > _wrong(quality) / 2:
+        return None
+    if any(better.metrics[name] > quality.metrics[name] for name in ("flipped", "uncovered")):
+        return None
+    told = folds.summary()
+    if folds.lie_down():
+        del told["times"]
+    return _Folds(found, free, better, {**told, "followed": True})
+
+
+def _wrong(quality: Quality) -> int:
+    """How many vertices the problems name together, a spot with two faults twice. The skewed ones
+    are left out: flat cloth stretches across folds even when it lies in them as it should."""
+    return sum(p.get("vertices", 1) for p in quality.problems if p["kind"] != "skewed")
 
 
 def _opened(result: Result, seams: Tied) -> Result:

@@ -15,14 +15,14 @@ from bmaya_bridge.wrapping.mesh import Mesh, Points, adjacency, on_open_edges
 from bmaya_bridge.wrapping.net import Net
 from bmaya_bridge.wrapping.surface import Hits, Surface
 
-SMOOTHED = 10
+SMOOTHED = (10, 40, 160, 640)
 """Rounds of the mean of the neighbours: the vertices of the base lie on ridges and in hollows by
 chance, and their mean runs through the middle of the folds."""
+FAR_ENOUGH = 1.2
+"""The first number of rounds that takes the mean over so many folds to each side is enough: the
+polygons of a fine base lie in the folds, and a few rounds leave them there."""
 PER_FOLD = 5
-"""So many polygons from ridge to ridge lie down in folds that are not too deep."""
-DEEP = 1.8
-"""Folds with more surface than this for every bit of the base do not take it however fine it is:
-walls that near each other pull the vertices to the wrong one."""
+"""So many polygons from ridge to ridge lie down in folds."""
 REACH = 0.1
 """The folds of a spot lie within this share of the base's diagonal of it."""
 
@@ -36,12 +36,13 @@ class Pleats:
     surface: float
     """How many times more surface the target has there than the one through the middle."""
 
-    def summary(self) -> dict[str, float | bool | int]:
-        """`times` is how many times the polygons have to be cut across the folds, 0 when no
-        cutting helps."""
-        times = (
-            0 if self.surface > DEEP else max(2, math.ceil(PER_FOLD * self.polygon / self.width))
-        )
+    def lie_down(self) -> bool:
+        """Whether the polygons are narrow enough to lie in the folds as they are."""
+        return PER_FOLD * self.polygon <= self.width
+
+    def summary(self) -> dict[str, float | int]:
+        """`times` is how many times the polygons have to be cut across the folds."""
+        times = max(2, math.ceil(PER_FOLD * self.polygon / self.width))
         return {
             "width": float(f"{self.width:.3g}"),
             "polygon": float(f"{self.polygon:.3g}"),
@@ -52,8 +53,21 @@ class Pleats:
 
 def pleats_at(base: Net, result: Points, target: Mesh, spots: NDArray[np.bool_]) -> Pleats | None:
     """The folds of `target` around the vertices `spots` of the wrapped base."""
+    found = None
+    for rounds in SMOOTHED:
+        found = _read(base, result, target, spots, rounds)
+        if found is None:
+            return None
+        if found.polygon * math.sqrt(rounds / 2) > FAR_ENOUGH * found.width:
+            break
+    return found
+
+
+def _read(
+    base: Net, result: Points, target: Mesh, spots: NDArray[np.bool_], rounds: int
+) -> Pleats | None:
     mesh = base.mesh
-    evened = _evening(mesh)
+    evened = _evening(mesh, rounds)
     middle = Surface(mesh.moved(evened(result)))
     at = middle.closest(target.points)
     height = ((target.points - at.points) * middle.normals[at.triangles]).sum(axis=1)
@@ -75,15 +89,15 @@ def pleats_at(base: Net, result: Points, target: Mesh, spots: NDArray[np.bool_])
     across = np.cross(middle.normals[under.triangles], along)
     across /= np.maximum(np.linalg.norm(across, axis=1, keepdims=True), 1e-30)
     polygon = _polygon_of(base)[under.triangles]
-    wide = _extent(base, result, polygon, across)
+    wide = _chord(base, middle.mesh.points, polygon, across, along)
     return Pleats(
         width=float(2.0 * level / long.sum()),
-        polygon=float((wide * long).sum() / long.sum()),
+        polygon=_middle(wide, long),
         surface=float(_areas(target.points[triangles]).sum() / level),
     )
 
 
-def _evening(mesh: Mesh) -> Callable[[Points], Points]:
+def _evening(mesh: Mesh, rounds: int) -> Callable[[Points], Points]:
     """A mean of the neighbours, round after round, of what every vertex has. An open border
     is evened along itself, or the mesh would draw back from it."""
     border = on_open_edges(mesh)
@@ -93,7 +107,7 @@ def _evening(mesh: Mesh) -> Callable[[Points], Points]:
     mean = sp.diags(1.0 / np.asarray(beside.sum(axis=1)).ravel()) @ beside
 
     def evened(values: Points) -> Points:
-        for _ in range(SMOOTHED):
+        for _ in range(rounds):
             values = mean @ values
         return np.asarray(values)
 
@@ -112,6 +126,13 @@ def _level(
     total, count = evened(sums).T
     mean = total / np.maximum(count, 1e-30)
     return np.asarray(mean[corners].mean(axis=1))
+
+
+def _middle(values: NDArray[np.float64], weights: NDArray[np.float64]) -> float:
+    """The weighted median: where the base tore, its polygons lie in every direction."""
+    order = np.argsort(values)
+    passed = np.cumsum(weights[order])
+    return float(values[order][np.searchsorted(passed, passed[-1] / 2)])
 
 
 def _areas(corners: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -139,16 +160,29 @@ def _polygon_of(base: Net) -> NDArray[np.int64]:
     return np.repeat(np.arange(len(base.counts)), base.counts - 2)
 
 
-def _extent(
-    base: Net, result: Points, polygon: NDArray[np.int64], along: Points
+def _chord(
+    base: Net, points: Points, polygon: NDArray[np.int64], across: Points, along: Points
 ) -> NDArray[np.float64]:
-    """How far each of these polygons reaches along its direction."""
-    first = np.cumsum(base.counts) - base.counts
-    low, high = np.full(len(polygon), np.inf), np.full(len(polygon), -np.inf)
+    """How long the line through the middle of each of these polygons is between its edges, in the
+    direction `across`; `along` is square to it. Not how far the polygon reaches that way: a long
+    narrow one that stands a little aslant reaches several times its width."""
+    first = (np.cumsum(base.counts) - base.counts)[polygon]
+    sides = base.counts[polygon]
+    owner = np.repeat(np.arange(len(base.counts)), base.counts)
+    middle = np.zeros((len(base.counts), 3))
+    np.add.at(middle, owner, points[base.indices])
+    middle /= base.counts[:, None]
+
+    def at(corner: int) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        off = points[base.indices[first + corner % sides]] - middle[polygon]
+        return (off * across).sum(axis=1), (off * along).sum(axis=1)
+
+    low, high = np.zeros(len(polygon)), np.zeros(len(polygon))
     for corner in range(int(base.counts.max())):
-        has = base.counts[polygon] > corner
-        at = result[base.indices[first[polygon[has]] + corner]]
-        reach = (at * along[has]).sum(axis=1)
-        low[has] = np.minimum(low[has], reach)
-        high[has] = np.maximum(high[has], reach)
+        here, over = at(corner)
+        there, under = at(corner + 1)
+        cut = (corner < sides) & ((over > 0) != (under > 0))
+        share = over / np.where(cut, over - under, 1.0)
+        meets = np.where(cut, here + (there - here) * share, 0.0)
+        low, high = np.minimum(low, meets), np.maximum(high, meets)
     return high - low
