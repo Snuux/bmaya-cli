@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -161,6 +163,17 @@ def test_bridge_path_is_first_on_the_child_python_path(monkeypatch: pytest.Monke
     assert (Path(first) / "bmaya_bridge" / "headless.py").is_file()
     assert rest == "elsewhere"
     assert env[launch.LAUNCH_ENV] == "t0ken"
+
+
+@pytest.mark.skipif(sys.version_info < (3, 11), reason="PYTHONSAFEPATH came with Python 3.11")
+def test_modules_in_the_callers_folder_are_not_imported(tmp_path: Path) -> None:
+    (tmp_path / "stray_module.py").write_text("", encoding="utf-8")
+    command = [sys.executable, "-c", "import stray_module"]
+    assert subprocess.run(command, cwd=tmp_path, check=False).returncode == 0
+    done = subprocess.run(
+        command, cwd=tmp_path, env=launch.bridge_env("t0ken"), capture_output=True, check=False
+    )
+    assert b"ModuleNotFoundError" in done.stderr
 
 
 def test_only_start_with_a_window_says_who_started_it(

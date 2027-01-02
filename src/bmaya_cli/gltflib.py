@@ -7,6 +7,7 @@ another release means changing VERSION, URL and SHA256 together.
 from __future__ import annotations
 
 import io
+import os
 import shutil
 import subprocess
 import zipfile
@@ -22,6 +23,7 @@ from bmaya_cli.install import (
     refuse_link,
     remove_module,
 )
+from bmaya_cli.launch import SAFE_PATH
 
 NAME = "maya-glb-io"
 MODULE_NAME = "maya_glb_io"
@@ -140,7 +142,12 @@ def install_draco(app_dir: Path, mayapy: Path, run: Run | None = None) -> str:
     command = [str(mayapy), "-c", DRACO_SCRIPT, str(scripts)]
     try:
         done = (run or subprocess.run)(
-            command, capture_output=True, text=True, timeout=DRACO_SECONDS, check=False
+            command,
+            capture_output=True,
+            text=True,
+            timeout=DRACO_SECONDS,
+            check=False,
+            env=os.environ | SAFE_PATH,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise InstallError(

@@ -31,6 +31,8 @@ LAUNCH_ENV = "BMAYA_LAUNCH"
 # Tells a Maya with a window which `bmaya start --gui` started it: PID:AGENT:CLIENT, the pid of
 # this process. bmaya_bridge.ownership reads it and compares the pid with its parent's.
 LAUNCHED_BY_ENV = "BMAYA_LAUNCHED_BY"
+# Without it a stray copy.py in the folder `bmaya` is called from replaces the standard module.
+SAFE_PATH = {"PYTHONSAFEPATH": "1"}
 LOCK_SECONDS = 30.0
 SLOW_SECONDS = 180.0
 STUCK_SECONDS = 3600.0
@@ -314,7 +316,7 @@ def headless_command(install: MayaInstall, scene: str = "") -> list[str]:
 
 
 def bridge_env(token: str, launched_by: str = "") -> dict[str, str]:
-    env = os.environ.copy()
+    env = os.environ | SAFE_PATH
     bridge = str(PACKAGED / "python")
     inherited = env.get("PYTHONPATH")
     env["PYTHONPATH"] = bridge + os.pathsep + inherited if inherited else bridge
